@@ -23,8 +23,8 @@ interface RunResult {
 
 declare module '@dsh-mini/cordis' {
   interface Context {
-    llm: FakeLlm
-    web: FakeWeb
+    fakeLlm: FakeLlm
+    fakeWeb: FakeWeb
     searchAgent: SearchAgent
   }
 }
@@ -37,7 +37,7 @@ class FakeLlm extends Service {
   readonly calls: Message[][] = []
 
   constructor(ctx: Context, private script: Reply[]) {
-    super(ctx, 'llm')
+    super(ctx, 'fakeLlm')
   }
 
   async request(messages: readonly Message[]): Promise<Reply> {
@@ -53,7 +53,7 @@ class FakeWeb extends Service {
   readonly queries: string[] = []
 
   constructor(ctx: Context) {
-    super(ctx, 'web')
+    super(ctx, 'fakeWeb')
   }
 
   async search(query: string): Promise<Source[]> {
@@ -67,7 +67,7 @@ class FakeWeb extends Service {
 }
 
 class SearchAgent extends Service {
-  static inject = ['llm', 'web']
+  static inject = ['fakeLlm', 'fakeWeb']
 
   constructor(ctx: Context) {
     super(ctx, 'searchAgent')
@@ -76,13 +76,13 @@ class SearchAgent extends Service {
   async run(question: string): Promise<RunResult> {
     const messages: Message[] = [{ role: 'user', content: question }]
 
-    const decision = await this.ctx.llm.request(messages)
+    const decision = await this.ctx.fakeLlm.request(messages)
     if (decision.type !== 'search') throw new Error('expected a search call')
 
-    const sources = await this.ctx.web.search(decision.query)
+    const sources = await this.ctx.fakeWeb.search(decision.query)
     messages.push({ role: 'tool', content: JSON.stringify(sources) })
 
-    const answer = await this.ctx.llm.request(messages)
+    const answer = await this.ctx.fakeLlm.request(messages)
     if (answer.type !== 'text') throw new Error('expected a text answer')
 
     return { answer: answer.text, sources }
@@ -101,17 +101,17 @@ test('composes an LLM request with web search through Cordis services', async ()
 
   const result = await ctx.searchAgent.run('What is Cordis?')
 
-  assert.deepEqual(ctx.web.queries, ['cordis plugin framework'])
-  assert.equal(ctx.llm.calls.length, 2)
-  assert.deepEqual(ctx.llm.calls[0], [
+  assert.deepEqual(ctx.fakeWeb.queries, ['cordis plugin framework'])
+  assert.equal(ctx.fakeLlm.calls.length, 2)
+  assert.deepEqual(ctx.fakeLlm.calls[0], [
     { role: 'user', content: 'What is Cordis?' },
   ])
-  assert.deepEqual(ctx.llm.calls[1]![0], {
+  assert.deepEqual(ctx.fakeLlm.calls[1]![0], {
     role: 'user',
     content: 'What is Cordis?',
   })
-  assert.equal(ctx.llm.calls[1]![1]!.role, 'tool')
-  assert.match(ctx.llm.calls[1]![1]!.content, /cordis\.example\/plugins/)
+  assert.equal(ctx.fakeLlm.calls[1]![1]!.role, 'tool')
+  assert.match(ctx.fakeLlm.calls[1]![1]!.content, /cordis\.example\/plugins/)
   assert.deepEqual(result, {
     answer: 'Cordis composes plugins through services.',
     sources: [{
