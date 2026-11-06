@@ -15,7 +15,6 @@ Agent 服务：活跃 Agent 注册表、工厂委托、进程内 initiator 作�
 | [dispatch.ts](dispatch.ts) | Agent 作用域分派器（`agentEvents`/`agentCarrier`/`emitAgentEvent`）与装配上下文 `assembleContextFor` |
 | [projection.ts](projection.ts) | `turnBoundary` 投影的纯 fold（turn/step 边界位置） |
 | [archive-admission.ts](archive-admission.ts) | workspace 归档准入：运行中的 turn 阻止归档、归档时取消 turn |
-| [consumed-work.ts](consumed-work.ts) | `foldConsumedWork` 纯函数：核算一段日志「消费掉的工作量」 |
 
 ## 内部依赖关系
 
@@ -30,7 +29,6 @@ flowchart LR
     dp["dispatch.ts<br/>作用域分派"]
     pj["projection.ts<br/>turn/step 边界投影"]
     aa["archive-admission.ts<br/>归档准入"]
-    cw["consumed-work.ts<br/>工作量核算"]
 
     idx --> ty
     idx --> rt
@@ -38,7 +36,6 @@ flowchart LR
     idx --> dp
     idx --> pj
     idx --> aa
-    idx --> cw
 
     rt --> ty
     ms --> ty
@@ -50,10 +47,9 @@ flowchart LR
 
 要点：
 
-- `types.ts` 是最底层叶子，仅含类型与声明合并，被除 `consumed-work.ts` 外的所有模块引用。
-- `index.ts` 是唯一聚合入口，import/re-export 其余 7 个模块。
+- `types.ts` 是最底层叶子，仅含类型与声明合并，被所有其他模块引用。
+- `index.ts` 是唯一聚合入口，import/re-export 其余 6 个模块。
 - `runtime-types.ts` 依赖 `types.ts` 且通过 `declare module './types.ts'` 反向扩展 `Agent` 接口。
-- `consumed-work.ts` 无内部依赖，是纯函数模块。
 
 ## 对外依赖
 
