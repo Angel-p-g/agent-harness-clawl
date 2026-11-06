@@ -11,7 +11,7 @@ Agent 服务：活跃 Agent 注册表、工厂委托、进程内 initiator 作�
 | [index.ts](index.ts) | `AgentRegistry` 服务（`ctx.agents`）：活跃 Agent 注册表、工厂委托（`create`/`resume`）、initiator 进程内因果上下文；聚合导出全部子模块 |
 | [types.ts](types.ts) | 纯类型 + 声明合并（`SessionEventMap`、`SessionProjectionMap`、typert 注册表）；最小 `Agent` 句柄 |
 | [runtime-types.ts](runtime-types.ts) | 公共运行时类型与事件：`AgentOptions`、`Model`/`Inbox` 接口、`agent/*` 事件词汇（module augmentation） |
-| [model-selection.ts](model-selection.ts) | `modelSelection` 持久化投影、`AgentModel` 实现、模型切换通知 |
+| [model-selection.ts](model-selection.ts) | `modelSelection` 持久化投影、`AgentModel` 实现 |
 | [dispatch.ts](dispatch.ts) | Agent 作用域分派器（`agentEvents`/`agentCarrier`/`emitAgentEvent`）与装配上下文 `assembleContextFor` |
 | [projection.ts](projection.ts) | `turnBoundary` 投影的纯 fold（turn/step 边界位置） |
 | [archive-admission.ts](archive-admission.ts) | workspace 归档准入：运行中的 turn 阻止归档、归档时取消 turn |
@@ -59,7 +59,7 @@ flowchart LR
 
 | 上游包名（代码内） | 本地对应 | 使用方 |
 |---|---|---|
-| `@deepseek-ai/cordis` | `@dsh-mini/cordis`（vendor/cordis） | index · dispatch · archive-admission · runtime-types · model-selection |
+| `@deepseek-ai/cordis` | `@dsh-mini/cordis`（vendor/cordis） | index · dispatch · archive-admission · runtime-types |
 | `@deepseek-ai/dsh-scope` | `@dsh-mini/scope`（packages/core/scope） | index · dispatch · runtime-types |
 | `@deepseek-ai/dsh-session` (+`/types`) | `@dsh-mini/session`（packages/core/session） | 全部模块 |
 | `@deepseek-ai/dsh-session-projection` (+`/types`) | `@dsh-mini/session-projection`（packages/session/session-projection） | index · projection · model-selection · types |
