@@ -14,7 +14,10 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "src"],
+  "files": [
+    "lib",
+    "src"
+  ],
   "peerDependencies": {
     "@dsh-mini/llm": "workspace:*",
     "@dsh-mini/session": "workspace:*",
@@ -24,5 +27,8 @@
     "@dsh-mini/llm": "workspace:*",
     "@dsh-mini/session": "workspace:*",
     "cordis": "4.0.0-rc.12"
+  },
+  "dependencies": {
+    "zod": "4.4.3"
   }
 }

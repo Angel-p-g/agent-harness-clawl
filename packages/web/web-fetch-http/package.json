@@ -14,13 +14,17 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "src"],
+  "files": [
+    "lib",
+    "src"
+  ],
   "peerDependencies": {
     "@dsh-mini/web": "workspace:*",
     "cordis": "4.0.0-rc.12"
   },
   "dependencies": {
-    "schemastery": "^3.18.0"
+    "schemastery": "^3.18.0",
+    "undici": "8.11.2"
   },
   "devDependencies": {
     "@dsh-mini/web": "workspace:*",
