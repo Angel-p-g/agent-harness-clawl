@@ -8,9 +8,9 @@
  * @module @deepseek-ai/dsh-tool-web
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-web'
+import type { Context } from '@dsh-mini/cordis'
+import z from '@dsh-mini/schemastery'
+import type {} from '@dsh-mini/web'
 import { applyWebSearchTool, WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, WEB_SEARCH_SUMMARY_MAX_CHARS } from './search.ts'
 import { applyWebFetchTool } from './fetch.ts'
 

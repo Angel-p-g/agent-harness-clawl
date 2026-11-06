@@ -4,10 +4,10 @@
  * @module @deepseek-ai/dsh-tool-fs/src/read
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { GenericCallView, ReadResultView, ToolResult } from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-fs'
+import type { Context } from '@dsh-mini/cordis'
+import { defineTool } from '@dsh-mini/tools'
+import type { GenericCallView, ReadResultView, ToolResult } from '@dsh-mini/tools'
+import type {} from '@dsh-mini/fs'
 import { buildWindow, formatReadOutput, langFromPath, readMetaFromMeta } from './read-render.ts'
 import { resolveRegularReadTarget } from './read-target.ts'
 

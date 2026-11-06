@@ -1,0 +1,17 @@
+{
+  "name": "@dsh-mini/cosmokit",
+  "version": "0.1.0-alpha.0",
+  "description": "A collection of common utilities (vendored fork)",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  }
+}

@@ -24,7 +24,7 @@
     "@dsh-mini/session": "workspace:*",
     "@dsh-mini/system-prompt": "workspace:*",
     "@dsh-mini/tools": "workspace:*",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   },
   "devDependencies": {
     "@dsh-mini/agent": "workspace:*",
@@ -32,7 +32,7 @@
     "@dsh-mini/session": "workspace:*",
     "@dsh-mini/system-prompt": "workspace:*",
     "@dsh-mini/tools": "workspace:*",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   },
   "dependencies": {
     "zod": "4.4.3"

@@ -14,16 +14,19 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "src"],
+  "files": [
+    "lib",
+    "src"
+  ],
   "peerDependencies": {
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   },
   "dependencies": {
     "@cordisjs/plugin-include": "1.2.0",
-    "@cordisjs/plugin-loader": "1.0.0-rc.9",
-    "node-addon-require-builtin": "^0.1.4"
+    "node-addon-require-builtin": "^0.1.4",
+    "@dsh-mini/cordis-plugin-loader": "workspace:*"
   },
   "devDependencies": {
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   }
 }

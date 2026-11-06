@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Context, Service } from 'cordis'
+import { Context, Service } from '@dsh-mini/cordis'
 
 type Message =
   | { role: 'user'; content: string }
@@ -21,7 +21,7 @@ interface RunResult {
   sources: Source[]
 }
 
-declare module 'cordis' {
+declare module '@dsh-mini/cordis' {
   interface Context {
     llm: FakeLlm
     web: FakeWeb

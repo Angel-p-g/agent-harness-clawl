@@ -5,14 +5,14 @@
  * @module @deepseek-ai/dsh-agent
  */
 
-import { Context, FiberState, getTraceable, Service, symbols } from '@deepseek-ai/cordis'
-import type { Fiber } from '@deepseek-ai/cordis'
+import { Context, FiberState, getTraceable, Service, symbols } from '@dsh-mini/cordis'
+import type { Fiber } from '@dsh-mini/cordis'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { isPromise } from 'node:util/types'
-import { scopeTarget } from '@deepseek-ai/dsh-scope'
-import type { Scoped } from '@deepseek-ai/dsh-scope'
-import type { Session, SessionEvent, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
-import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import { scopeTarget } from '@dsh-mini/scope'
+import type { Scoped } from '@dsh-mini/scope'
+import type { Session, SessionEvent, SessionId, SessionLogOffset } from '@dsh-mini/session'
+import type { ProjectionHandle } from '@dsh-mini/session-projection'
 import { installTurnArchiveAdmission } from './archive-admission.ts'
 import type { Agent, TurnBoundaryProjection } from './types.ts'
 import type { AgentOptions, SessionStartSource } from './runtime-types.ts'
@@ -27,7 +27,7 @@ export * from './consumed-work.ts'
 export { agentCarrier, agentEvents, assembleContextFor, emitAgentEvent } from './dispatch.ts'
 export type { AgentEventDispatch, AgentSubjectEvent } from './dispatch.ts'
 
-declare module '@deepseek-ai/cordis' {
+declare module '@dsh-mini/cordis' {
   interface Context {
     agents: AgentRegistry
   }
@@ -264,12 +264,12 @@ export class AgentRegistry extends Service {
         wire: 'agentId',
         resource: 'session',
         hostTypeSymbol: '@deepseek-ai/dsh-agent#Agent',
-        wireTypeSymbol: '@deepseek-ai/dsh-session/types#SessionId',
+        wireTypeSymbol: '@dsh-mini/session/types#SessionId',
         resolve: sessionId => this.get(sessionId),
       })
       typeCtx.typert.contexts.registerHost('agent', {
         wire: 'agentId',
-        wireTypeSymbol: '@deepseek-ai/dsh-session/types#SessionId',
+        wireTypeSymbol: '@dsh-mini/session/types#SessionId',
         resource: 'session',
         resolve: sessionId => this.get(sessionId)?.ctx,
       })

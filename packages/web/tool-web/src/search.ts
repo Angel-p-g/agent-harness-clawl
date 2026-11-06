@@ -5,12 +5,12 @@
  * never provider selection or network access.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { GenericCallView, ToolResult, WebSearchResultView, WebSource } from '@deepseek-ai/dsh-tools'
-import { truncateWithoutSplittingSurrogatePair } from '@deepseek-ai/dsh-output-retention'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web'
+import type { Context } from '@dsh-mini/cordis'
+import { defineTool } from '@dsh-mini/tools'
+import type { GenericCallView, ToolResult, WebSearchResultView, WebSource } from '@dsh-mini/tools'
+import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retention'
+import type { JsonValue } from '@dsh-mini/util-values'
+import type { WebSearchResult, WebSearchSource } from '@dsh-mini/web'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
 /**

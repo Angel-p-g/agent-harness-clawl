@@ -5,11 +5,11 @@
  * @module @deepseek-ai/dsh-tool-fs/src/write
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { DiffCallView, DiffResultView, ToolResult } from '@deepseek-ai/dsh-tools'
-import type { FsWriteOutcome } from '@deepseek-ai/dsh-fs'
-import type {} from '@deepseek-ai/dsh-fs'
+import type { Context } from '@dsh-mini/cordis'
+import { defineTool } from '@dsh-mini/tools'
+import type { DiffCallView, DiffResultView, ToolResult } from '@dsh-mini/tools'
+import type { FsWriteOutcome } from '@dsh-mini/fs'
+import type {} from '@dsh-mini/fs'
 import { computeHunkDiffs, diffsFromMeta, pathFromMeta } from './diff.ts'
 import { remediateFsError } from './error.ts'
 import { mutationResult } from './mutation-result.ts'

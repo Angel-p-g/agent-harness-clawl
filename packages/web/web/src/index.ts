@@ -6,9 +6,9 @@
  * @module @deepseek-ai/dsh-web
  */
 
-import { Context, type Volatile } from '@deepseek-ai/cordis'
-import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import z from '@deepseek-ai/schemastery'
+import { Context, type Volatile } from '@dsh-mini/cordis'
+import { Remote, TypertRemoteService } from '@dsh-mini/typert-protocol'
+import z from '@dsh-mini/schemastery'
 import type {
   WebFetchProvider,
   WebFetchRequest,
@@ -37,7 +37,7 @@ export type {
   WebSearchSource,
 } from './types.ts'
 
-declare module '@deepseek-ai/cordis' {
+declare module '@dsh-mini/cordis' {
   interface Context {
     web: WebRuntime
   }

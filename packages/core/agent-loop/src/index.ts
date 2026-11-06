@@ -4,12 +4,12 @@
  *
  * @module @deepseek-ai/dsh-agent-loop
  */
-import type { Volatile } from '@deepseek-ai/cosmokit'
+import type { Volatile } from '@dsh-mini/cosmokit'
 
-import { Context, FiberState, Service } from '@deepseek-ai/cordis'
+import { Context, FiberState, Service } from '@dsh-mini/cordis'
 import { randomUUID } from 'node:crypto'
-import z from '@deepseek-ai/schemastery'
-import { brandString } from '@deepseek-ai/dsh-brand'
+import z from '@dsh-mini/schemastery'
+import { brandString } from '@dsh-mini/brand'
 import type {
   Agent,
   AgentFactory,
@@ -22,16 +22,16 @@ import type {
   ModelSelection,
   ModelSelectionProjectionState,
   InboxState,
-} from '@deepseek-ai/dsh-agent'
-import { modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
-import { errorChain, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import { interruptedTurnClosers, SessionLogOffset, SessionPreparation } from '@deepseek-ai/dsh-session'
-import type { Session, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
-import type {} from '@deepseek-ai/dsh-system-prompt'
-import type {} from '@deepseek-ai/dsh-tools'
-import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
-import type { SessionHandle, SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
+} from '@dsh-mini/agent'
+import { modelSelectionProjectionDefinition } from '@dsh-mini/agent'
+import { errorChain, ReasoningEffortId } from '@dsh-mini/llm'
+import { interruptedTurnClosers, SessionLogOffset, SessionPreparation } from '@dsh-mini/session'
+import type { Session, SessionHeader, SessionId } from '@dsh-mini/session'
+import type {} from '@dsh-mini/system-prompt'
+import type {} from '@dsh-mini/tools'
+import type { ProjectionHandle } from '@dsh-mini/session-projection'
+import { SessionPersistenceNotFoundError } from '@dsh-mini/session-persistence'
+import type { SessionHandle, SessionPersistence } from '@dsh-mini/session-persistence'
 import { ReactLoopAgent } from './agent.ts'
 import { inboxProjectionDefinition } from './inbox.ts'
 import { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from './constants.ts'
@@ -172,7 +172,7 @@ interface AgentInitializationOptions {
   readonly signal?: AbortSignal | undefined
 }
 
-declare module '@deepseek-ai/cordis' {
+declare module '@dsh-mini/cordis' {
   interface Context {
     agentLoop: AgentLoop
     /**

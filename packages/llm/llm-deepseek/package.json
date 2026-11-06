@@ -20,16 +20,16 @@
   ],
   "peerDependencies": {
     "@dsh-mini/llm": "workspace:*",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   },
   "dependencies": {
     "eventsource-parser": "^3.1.1",
-    "schemastery": "^3.18.0",
-    "semver": "^7.8.5"
+    "semver": "^7.8.5",
+    "@dsh-mini/schemastery": "workspace:*"
   },
   "devDependencies": {
     "@dsh-mini/llm": "workspace:*",
     "@types/semver": "^7.8.0",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   }
 }

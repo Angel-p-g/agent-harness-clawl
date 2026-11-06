@@ -8,6 +8,18 @@ importers:
 
   .:
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:vendor/cordis
+      '@dsh-mini/cordis-plugin-loader':
+        specifier: workspace:*
+        version: link:vendor/cordis-plugin-loader
+      '@dsh-mini/cosmokit':
+        specifier: workspace:*
+        version: link:vendor/cosmokit
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:vendor/schemastery
       '@joplin/turndown-plugin-gfm':
         specifier: ^1.0.68
         version: 1.0.68
@@ -20,9 +32,6 @@ importers:
       '@types/turndown':
         specifier: ^5.0.6
         version: 5.0.6
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
       js-beautify:
         specifier: ^2.0.3
         version: 2.0.3
@@ -41,46 +50,58 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.12(@types/node@22.20.5)(vite@8.3.5(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
 
   apps/cli:
     dependencies:
       '@cordisjs/plugin-include':
         specifier: 1.2.0
         version: 1.2.0(@cordisjs/plugin-loader@1.0.0-rc.9)(cordis@4.0.0-rc.12)
-      '@cordisjs/plugin-loader':
-        specifier: 1.0.0-rc.9
-        version: 1.0.0-rc.9(cordis@4.0.0-rc.12)(node-addon-require-builtin@0.1.9)
       '@dsh-mini/app-boot':
         specifier: workspace:*
         version: link:../../packages/boot/app-boot
       '@dsh-mini/bundle-base':
         specifier: workspace:*
         version: link:../../packages/bundle/base
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
+      '@dsh-mini/cordis-plugin-loader':
+        specifier: workspace:*
+        version: link:../../vendor/cordis-plugin-loader
       '@dsh-mini/profile-headless':
         specifier: workspace:*
         version: link:../../profiles/headless
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
       node-addon-require-builtin:
         specifier: ^0.1.4
         version: 0.1.9
+
+  packages/attachment/attachment:
+    devDependencies:
+      '@dsh-mini/brand':
+        specifier: workspace:*
+        version: link:../../utils/brand
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/boot/app-boot:
     dependencies:
       '@cordisjs/plugin-include':
         specifier: 1.2.0
         version: 1.2.0(@cordisjs/plugin-loader@1.0.0-rc.9)(cordis@4.0.0-rc.12)
-      '@cordisjs/plugin-loader':
-        specifier: 1.0.0-rc.9
-        version: 1.0.0-rc.9(cordis@4.0.0-rc.12)(node-addon-require-builtin@0.1.9)
+      '@dsh-mini/cordis-plugin-loader':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis-plugin-loader
       node-addon-require-builtin:
         specifier: ^0.1.4
         version: 0.1.9
     devDependencies:
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/bundle/base:
     dependencies:
@@ -133,9 +154,9 @@ importers:
         specifier: workspace:*
         version: link:../../web/web-search-brave
     devDependencies:
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/core/agent:
     dependencies:
@@ -143,15 +164,15 @@ importers:
         specifier: 4.4.3
         version: 4.4.3
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/llm':
         specifier: workspace:*
         version: link:../../llm/llm
       '@dsh-mini/session':
         specifier: workspace:*
         version: link:../session
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
 
   packages/core/agent-loop:
     dependencies:
@@ -162,6 +183,9 @@ importers:
       '@dsh-mini/agent':
         specifier: workspace:*
         version: link:../agent
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -174,27 +198,27 @@ importers:
       '@dsh-mini/tools':
         specifier: workspace:*
         version: link:../tools
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
 
   packages/core/scope:
     devDependencies:
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/core/session:
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/llm':
         specifier: workspace:*
         version: link:../../llm/llm
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
 
   packages/core/system-prompt:
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -204,107 +228,397 @@ importers:
       '@dsh-mini/tools':
         specifier: workspace:*
         version: link:../tools
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
 
   packages/core/tools:
     dependencies:
-      schemastery:
-        specifier: ^3.18.0
-        version: 3.18.0
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
     devDependencies:
       '@dsh-mini/agent':
         specifier: workspace:*
         version: link:../agent
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/llm':
         specifier: workspace:*
         version: link:../../llm/llm
       '@dsh-mini/session':
         specifier: workspace:*
         version: link:../session
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+
+  packages/credentials/credentials:
+    dependencies:
+      '@dsh-mini/brand':
+        specifier: workspace:*
+        version: link:../../utils/brand
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/credentials/deepseek-account:
+    devDependencies:
+      '@dsh-mini/agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@dsh-mini/brand':
+        specifier: workspace:*
+        version: link:../../utils/brand
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@dsh-mini/util-values':
+        specifier: workspace:*
+        version: link:../../utils/values
 
   packages/fs/fs:
     devDependencies:
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/fs/fs-local:
     dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
       chokidar:
         specifier: 5.0.0
         version: 5.0.0
       koffi:
         specifier: 3.1.1
         version: 3.1.1
-      schemastery:
-        specifier: ^3.18.0
-        version: 3.18.0
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/fs':
         specifier: workspace:*
         version: link:../fs
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+
+  packages/fs/fs-patch:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/fs/tool-fs:
     dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
       diff:
         specifier: ^9.0.0
         version: 9.0.0
-      schemastery:
-        specifier: ^3.18.0
-        version: 3.18.0
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/fs':
         specifier: workspace:*
         version: link:../fs
       '@dsh-mini/tools':
         specifier: workspace:*
         version: link:../../core/tools
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+
+  packages/identity/anonymous-user-id:
+    devDependencies:
+      '@dsh-mini/brand':
+        specifier: workspace:*
+        version: link:../../utils/brand
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/home-paths':
+        specifier: workspace:*
+        version: link:../../utils/home-paths
+
+  packages/interaction/user-approval:
+    dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      zod:
+        specifier: 4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@dsh-mini/agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@dsh-mini/brand':
+        specifier: workspace:*
+        version: link:../../utils/brand
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@dsh-mini/scope':
+        specifier: workspace:*
+        version: link:../../core/scope
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@dsh-mini/session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@dsh-mini/system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+
+  packages/llm/deepseek-llm-api-extensions:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/llm/llm:
     devDependencies:
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/llm/llm-deepseek:
     dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
       eventsource-parser:
         specifier: ^3.1.1
         version: 3.1.1
-      schemastery:
-        specifier: ^3.18.0
-        version: 3.18.0
       semver:
         specifier: ^7.8.5
         version: 7.8.5
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/llm':
         specifier: workspace:*
         version: link:../llm
       '@types/semver':
         specifier: ^7.8.0
         version: 7.8.0
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+
+  packages/sandbox/sandbox:
+    dependencies:
+      '@dsh-mini/util-values':
+        specifier: workspace:*
+        version: link:../../utils/values
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+
+  packages/sandbox/sandbox-policy:
+    dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      zod:
+        specifier: 4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@dsh-mini/agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@dsh-mini/session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@dsh-mini/system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+
+  packages/session/session-persistence:
+    dependencies:
+      '@dsh-mini/util-values':
+        specifier: workspace:*
+        version: link:../../utils/values
+    devDependencies:
+      '@dsh-mini/brand':
+        specifier: workspace:*
+        version: link:../../utils/brand
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/scope':
+        specifier: workspace:*
+        version: link:../../core/scope
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@dsh-mini/timeout':
+        specifier: workspace:*
+        version: link:../../utils/timeout
+
+  packages/session/session-projection:
+    dependencies:
+      zod:
+        specifier: 4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@dsh-mini/app-boot':
+        specifier: workspace:*
+        version: link:../../boot/app-boot
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+
+  packages/session/working-directory:
+    dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@dsh-mini/agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@dsh-mini/fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@dsh-mini/sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@dsh-mini/session-projection':
+        specifier: workspace:*
+        version: link:../session-projection
+      '@dsh-mini/system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@dsh-mini/tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@dsh-mini/user-approval':
+        specifier: workspace:*
+        version: link:../../interaction/user-approval
+
+  packages/settings/settings:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/typert/protocol:
+    dependencies:
+      '@dsh-mini/brand':
+        specifier: workspace:*
+        version: link:../../utils/brand
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/atomic-write:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/brand:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/code-language:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/crypto:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/home-paths:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/launch-environment:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/output-retention:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/package-manifest:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/timeout:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+
+  packages/utils/values:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/web/tool-web:
     dependencies:
-      schemastery:
-        specifier: ^3.18.0
-        version: 3.18.0
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
@@ -314,54 +628,54 @@ importers:
       '@dsh-mini/web':
         specifier: workspace:*
         version: link:../web
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
 
   packages/web/web:
     devDependencies:
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
 
   packages/web/web-fetch-http:
     dependencies:
-      schemastery:
-        specifier: ^3.18.0
-        version: 3.18.0
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
       undici:
         specifier: 8.11.2
         version: 8.11.2
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/web':
         specifier: workspace:*
         version: link:../web
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
 
   packages/web/web-search-brave:
     dependencies:
-      schemastery:
-        specifier: ^3.18.0
-        version: 3.18.0
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
     devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/web':
         specifier: workspace:*
         version: link:../web
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
 
   packages/web/web-search-deepseek:
     dependencies:
-      schemastery:
-        specifier: ^3.18.0
-        version: 3.18.0
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
     devDependencies:
       '@dsh-mini/agent':
         specifier: workspace:*
         version: link:../../core/agent
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
       '@dsh-mini/llm-deepseek':
         specifier: workspace:*
         version: link:../../llm/llm-deepseek
@@ -371,15 +685,53 @@ importers:
       '@dsh-mini/web':
         specifier: workspace:*
         version: link:../web
-      cordis:
-        specifier: 4.0.0-rc.12
-        version: 4.0.0-rc.12(@cordisjs/plugin-include@1.2.0)(@cordisjs/plugin-loader@1.0.0-rc.9)
+
+  packages/workspace/workspace:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
 
   profiles/headless:
     dependencies:
       '@dsh-mini/bundle-base':
         specifier: workspace:*
         version: link:../../packages/bundle/base
+
+  vendor/cordis:
+    dependencies:
+      '@dsh-mini/cosmokit':
+        specifier: workspace:*
+        version: link:../cosmokit
+      '@standard-schema/spec':
+        specifier: ^1.1.0
+        version: 1.1.0
+
+  vendor/cordis-plugin-loader:
+    dependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../cordis
+      '@dsh-mini/cosmokit':
+        specifier: workspace:*
+        version: link:../cosmokit
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../schemastery
+
+  vendor/cosmokit: {}
+
+  vendor/schemastery:
+    dependencies:
+      '@dsh-mini/cosmokit':
+        specifier: workspace:*
+        version: link:../cosmokit
+      '@standard-schema/spec':
+        specifier: ^1.1.0
+        version: 1.1.0
 
 packages:
 
@@ -1118,9 +1470,6 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
-  schemastery@3.18.0:
-    resolution: {integrity: sha512-Jw2uxjoyyqc/yeurmChUEc/jbi8GsrdXV/KmqRUDZXJAXAmrJiPsz8vKa17l/VckyzljHZ9oGaul443CQiXxtA==}
-
   semver@7.8.5:
     resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
     engines: {node: '>=10'}
@@ -1836,11 +2185,6 @@ snapshots:
       '@rolldown/binding-openharmony-arm64': 1.2.16
       '@rolldown/binding-win32-arm64-msvc': 1.2.16
       '@rolldown/binding-win32-x64-msvc': 1.2.16
-
-  schemastery@3.18.0:
-    dependencies:
-      '@standard-schema/spec': 1.1.0
-      cosmokit: 1.8.1
 
   semver@7.8.5: {}
 

@@ -1,10 +1,10 @@
 /** Tool definitions and invocation data shared by registries and executors. @module */
-import { HarnessError } from '@deepseek-ai/dsh-llm'
-import type { ToolCallId, ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
-import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
-import type { ScopeKey } from '@deepseek-ai/dsh-scope'
-import type { UserMessage } from '@deepseek-ai/dsh-session'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { HarnessError } from '@dsh-mini/llm'
+import type { ToolCallId, ContentBlock, ToolSchema } from '@dsh-mini/llm'
+import type { Agent, ModelSelection } from '@dsh-mini/agent'
+import type { ScopeKey } from '@dsh-mini/scope'
+import type { UserMessage } from '@dsh-mini/session'
+import type { JsonValue } from '@dsh-mini/util-values'
 import type { JsonSchemaNode } from './json-schema.ts'
 import type { ToolCallView, ToolResultView } from './presentation.ts'
 

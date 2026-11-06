@@ -21,12 +21,12 @@
   "peerDependencies": {
     "@dsh-mini/llm": "workspace:*",
     "@dsh-mini/session": "workspace:*",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   },
   "devDependencies": {
     "@dsh-mini/llm": "workspace:*",
     "@dsh-mini/session": "workspace:*",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   },
   "dependencies": {
     "zod": "4.4.3"

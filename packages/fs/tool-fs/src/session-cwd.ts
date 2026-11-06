@@ -4,9 +4,9 @@
  * @module @deepseek-ai/dsh-tool-fs/session-cwd
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-working-directory'
+import type { Context } from '@dsh-mini/cordis'
+import type { ToolExecution } from '@dsh-mini/tools'
+import type {} from '@dsh-mini/working-directory'
 
 /**
  * Resolve the current directory and cancellation for a filesystem call.

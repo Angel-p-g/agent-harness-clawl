@@ -8,9 +8,9 @@
  * @module @deepseek-ai/dsh-fs
  */
 
-import { Context, Service } from '@deepseek-ai/cordis'
-import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import type { PatchHunk } from '@deepseek-ai/dsh-fs-patch'
+import { Context, Service } from '@dsh-mini/cordis'
+import type { SandboxExecutionPolicy, SandboxMode } from '@dsh-mini/sandbox'
+import type { PatchHunk } from '@dsh-mini/fs-patch'
 import { FsError } from './types.ts'
 import type {
   FsDeleteOutcome,
@@ -49,7 +49,7 @@ export type {
   FsWriteOutcome,
 } from './types.ts'
 
-declare module '@deepseek-ai/cordis' {
+declare module '@dsh-mini/cordis' {
   interface Context {
     fs: FileSystem
   }

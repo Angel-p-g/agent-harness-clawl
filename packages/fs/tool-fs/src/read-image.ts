@@ -12,13 +12,13 @@
  */
 
 import { basename, extname } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
-import { AttachmentError, AttachmentId } from '@deepseek-ai/dsh-attachment'
-import type { AttachmentStore, ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { GenericCallView, ToolExecution } from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-fs'
+import type { Context } from '@dsh-mini/cordis'
+import { AttachmentError, AttachmentId } from '@dsh-mini/attachment'
+import type { AttachmentStore, ImageAttachmentRef, ImageMediaType } from '@dsh-mini/attachment'
+import type { ContentBlock } from '@dsh-mini/llm'
+import { defineTool } from '@dsh-mini/tools'
+import type { GenericCallView, ToolExecution } from '@dsh-mini/tools'
+import type {} from '@dsh-mini/fs'
 import { resolveRegularReadTarget } from './read-target.ts'
 
 /** Extensions `read_image` accepts; magic-byte validation at the attachment service stays authoritative. */

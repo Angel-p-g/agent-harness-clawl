@@ -6,9 +6,9 @@
  * @module @deepseek-ai/dsh-web-fetch-http/provider
  */
 
-import { WebError } from '@deepseek-ai/dsh-web'
-import type { WebFetchBody, WebFetchProvider, WebFetchRequest, WebFetchResult } from '@deepseek-ai/dsh-web'
-import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
+import { WebError } from '@dsh-mini/web'
+import type { WebFetchBody, WebFetchProvider, WebFetchRequest, WebFetchResult } from '@dsh-mini/web'
+import { deadline, timeoutOf } from '@dsh-mini/timeout'
 import type { Response } from 'undici'
 import { classifyContentType, decoderForCharset, isSameOrigin, parseCharset, validateFetchUrl } from './policy.ts'
 

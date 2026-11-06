@@ -1,0 +1,27 @@
+{
+  "name": "@dsh-mini/util-values",
+  "version": "0.1.0-alpha.0",
+  "description": "util-values (ported)",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src"
+  ],
+  "peerDependencies": {
+    "@dsh-mini/cordis": "workspace:*"
+  },
+  "devDependencies": {
+    "@dsh-mini/cordis": "workspace:*"
+  }
+}

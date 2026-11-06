@@ -4,13 +4,13 @@
  * @module @deepseek-ai/dsh-system-prompt
  */
 
-import { Context, Service } from '@deepseek-ai/cordis'
-import z from '@deepseek-ai/schemastery'
-import { AnonymousEntries, NamedEntries, ScopedLayers, scopeTarget } from '@deepseek-ai/dsh-scope'
-import type { ScopeKey, ScopeLayer, Scoped } from '@deepseek-ai/dsh-scope'
-import type { ContextSnapshotSection, ToolSchema } from '@deepseek-ai/dsh-llm'
+import { Context, Service } from '@dsh-mini/cordis'
+import z from '@dsh-mini/schemastery'
+import { AnonymousEntries, NamedEntries, ScopedLayers, scopeTarget } from '@dsh-mini/scope'
+import type { ScopeKey, ScopeLayer, Scoped } from '@dsh-mini/scope'
+import type { ContextSnapshotSection, ToolSchema } from '@dsh-mini/llm'
 
-declare module '@deepseek-ai/cordis' {
+declare module '@dsh-mini/cordis' {
   interface Context {
     systemPrompt: SystemPrompt
   }

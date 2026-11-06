@@ -5,13 +5,13 @@
  * signal. A provider timeout remains a backstop for direct service callers.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context } from '@dsh-mini/cordis'
 import TurndownService from 'turndown'
 import { gfm } from '@joplin/turndown-plugin-gfm'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { GenericCallView, ToolResult, WebFetchResultView } from '@deepseek-ai/dsh-tools'
-import type { WebFetchBody, WebFetchResult } from '@deepseek-ai/dsh-web'
-import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
+import { defineTool } from '@dsh-mini/tools'
+import type { GenericCallView, ToolResult, WebFetchResultView } from '@dsh-mini/tools'
+import type { WebFetchBody, WebFetchResult } from '@dsh-mini/web'
+import { assertNever, type JsonValue } from '@dsh-mini/util-values'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
 /**

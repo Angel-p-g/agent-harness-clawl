@@ -5,17 +5,17 @@
  * @module @deepseek-ai/dsh-agent
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { Scoped } from '@deepseek-ai/dsh-scope'
+import type { Context } from '@dsh-mini/cordis'
+import type { Scoped } from '@dsh-mini/scope'
 import type {
   LlmAttemptId, LlmCallConfig, LlmFailure, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk,
-} from '@deepseek-ai/dsh-llm'
-import type { AgentCancelCause, Session, SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
-export type { AgentCancelCause } from '@deepseek-ai/dsh-session'
+} from '@dsh-mini/llm'
+import type { AgentCancelCause, Session, SessionSeq, UserMessage } from '@dsh-mini/session'
+export type { AgentCancelCause } from '@dsh-mini/session'
 import type { Agent, InboxTarget, ModelSelection } from './types.ts'
 export type { Agent } from './types.ts'
-import type {} from '@deepseek-ai/dsh-system-prompt'
-declare module '@deepseek-ai/dsh-system-prompt' {
+import type {} from '@dsh-mini/system-prompt'
+declare module '@dsh-mini/system-prompt' {
   interface AssembleContext {
     /** Agent for this assembly; absent on diagnostics. When present, `scope` must identify the same agent. */
     agent?: Agent
@@ -271,7 +271,7 @@ declare module './types.ts' {
   }
 }
 
-declare module '@deepseek-ai/cordis' {
+declare module '@dsh-mini/cordis' {
   interface Events {
     // ---- lifecycle ----
     /**

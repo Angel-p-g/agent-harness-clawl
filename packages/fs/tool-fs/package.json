@@ -21,15 +21,15 @@
   "peerDependencies": {
     "@dsh-mini/fs": "workspace:*",
     "@dsh-mini/tools": "workspace:*",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   },
   "dependencies": {
     "diff": "^9.0.0",
-    "schemastery": "^3.18.0"
+    "@dsh-mini/schemastery": "workspace:*"
   },
   "devDependencies": {
     "@dsh-mini/fs": "workspace:*",
     "@dsh-mini/tools": "workspace:*",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   }
 }

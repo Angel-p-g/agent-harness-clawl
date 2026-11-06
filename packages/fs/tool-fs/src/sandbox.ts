@@ -10,12 +10,12 @@
  * @module @deepseek-ai/dsh-tool-fs/sandbox
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
-import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
-import { FsError } from '@deepseek-ai/dsh-fs'
+import type { Context } from '@dsh-mini/cordis'
+import type { ToolExecution } from '@dsh-mini/tools'
+import type { SandboxExecutionPolicy, SandboxMode } from '@dsh-mini/sandbox'
+import { ESCALATION_TARGETS, approveEscalation, escalationHintMarker, sandboxDenialMarker, sandboxPermissionsDescription, validateEscalationArgs } from '@dsh-mini/sandbox'
+import type { SandboxPolicyService } from '@dsh-mini/sandbox-policy'
+import { FsError } from '@dsh-mini/fs'
 
 /** The two escalation arguments a mutating tool may carry (advertised only under a confining backend). */
 export interface FsEscalationArgs {

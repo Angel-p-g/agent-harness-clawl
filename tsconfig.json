@@ -2,10 +2,10 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "rootDir": "."
+    "rootDir": ".",
+    "composite": false
   },
   "include": [
-    "src/**/*.ts",
     "packages/*/*/src/**/*.ts",
     "apps/*/src/**/*.ts",
     "tests/**/*.ts"

@@ -20,27 +20,217 @@
     "noFallthroughCasesInSwitch": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "paths": {
-      "@dsh-mini/agent": ["./packages/core/agent/src/index.ts"],
-      "@dsh-mini/agent-loop": ["./packages/core/agent-loop/src/index.ts"],
-      "@dsh-mini/app-boot": ["./packages/boot/app-boot/src/index.ts"],
-      "@dsh-mini/bundle-base": ["./packages/bundle/base/src/index.ts"],
-      "@dsh-mini/cli": ["./apps/cli/src/index.ts"],
-      "@dsh-mini/fs": ["./packages/fs/fs/src/index.ts"],
-      "@dsh-mini/fs-local": ["./packages/fs/fs-local/src/index.ts"],
-      "@dsh-mini/llm": ["./packages/llm/llm/src/index.ts"],
-      "@dsh-mini/llm-deepseek": ["./packages/llm/llm-deepseek/src/index.ts"],
-      "@dsh-mini/scope": ["./packages/core/scope/src/index.ts"],
-      "@dsh-mini/session": ["./packages/core/session/src/index.ts"],
-      "@dsh-mini/system-prompt": ["./packages/core/system-prompt/src/index.ts"],
-      "@dsh-mini/tool-fs": ["./packages/fs/tool-fs/src/index.ts"],
-      "@dsh-mini/tool-web": ["./packages/web/tool-web/src/index.ts"],
-      "@dsh-mini/tools": ["./packages/core/tools/src/index.ts"],
-      "@dsh-mini/web": ["./packages/web/web/src/index.ts"],
-      "@dsh-mini/web-fetch-http": ["./packages/web/web-fetch-http/src/index.ts"],
-      "@dsh-mini/web-search-brave": ["./packages/web/web-search-brave/src/index.ts"],
-      "@dsh-mini/web-search-deepseek": ["./packages/web/web-search-deepseek/src/index.ts"]
+      "@dsh-mini/agent": [
+        "./packages/core/agent/src/index.ts"
+      ],
+      "@dsh-mini/agent-loop": [
+        "./packages/core/agent-loop/src/index.ts"
+      ],
+      "@dsh-mini/agent-loop/*": [
+        "./packages/core/agent-loop/src/*"
+      ],
+      "@dsh-mini/agent/*": [
+        "./packages/core/agent/src/*"
+      ],
+      "@dsh-mini/anonymous-user-id": [
+        "./packages/identity/anonymous-user-id/src/index.ts"
+      ],
+      "@dsh-mini/app-boot": [
+        "./packages/boot/app-boot/src/index.ts"
+      ],
+      "@dsh-mini/atomic-write": [
+        "./packages/utils/atomic-write/src/index.ts"
+      ],
+      "@dsh-mini/attachment": [
+        "./packages/attachment/attachment/src/index.ts"
+      ],
+      "@dsh-mini/attachment/*": [
+        "./packages/attachment/attachment/src/*"
+      ],
+      "@dsh-mini/brand": [
+        "./packages/utils/brand/src/index.ts"
+      ],
+      "@dsh-mini/bundle-base": [
+        "./packages/bundle/base/src/index.ts"
+      ],
+      "@dsh-mini/cli": [
+        "./apps/cli/src/index.ts"
+      ],
+      "@dsh-mini/cordis": [
+        "./vendor/cordis/src/index.ts"
+      ],
+      "@dsh-mini/cordis-plugin-loader": [
+        "./vendor/cordis-plugin-loader/src/index.ts"
+      ],
+      "@dsh-mini/cordis-plugin-loader/*": [
+        "./vendor/cordis-plugin-loader/src/*"
+      ],
+      "@dsh-mini/cordis/*": [
+        "./vendor/cordis/src/*"
+      ],
+      "@dsh-mini/cosmokit": [
+        "./vendor/cosmokit/src/index.ts"
+      ],
+      "@dsh-mini/cosmokit/*": [
+        "./vendor/cosmokit/src/*"
+      ],
+      "@dsh-mini/credentials": [
+        "./packages/credentials/credentials/src/index.ts"
+      ],
+      "@dsh-mini/credentials/*": [
+        "./packages/credentials/credentials/src/*"
+      ],
+      "@dsh-mini/deepseek-account": [
+        "./packages/credentials/deepseek-account/src/index.ts"
+      ],
+      "@dsh-mini/deepseek-llm-api-extensions": [
+        "./packages/llm/deepseek-llm-api-extensions/src/index.ts"
+      ],
+      "@dsh-mini/fs": [
+        "./packages/fs/fs/src/index.ts"
+      ],
+      "@dsh-mini/fs-local": [
+        "./packages/fs/fs-local/src/index.ts"
+      ],
+      "@dsh-mini/fs-patch": [
+        "./packages/fs/fs-patch/src/index.ts"
+      ],
+      "@dsh-mini/fs/*": [
+        "./packages/fs/fs/src/*"
+      ],
+      "@dsh-mini/home-paths": [
+        "./packages/utils/home-paths/src/index.ts"
+      ],
+      "@dsh-mini/launch-environment": [
+        "./packages/utils/launch-environment/src/index.ts"
+      ],
+      "@dsh-mini/llm": [
+        "./packages/llm/llm/src/index.ts"
+      ],
+      "@dsh-mini/llm-deepseek": [
+        "./packages/llm/llm-deepseek/src/index.ts"
+      ],
+      "@dsh-mini/llm-deepseek/*": [
+        "./packages/llm/llm-deepseek/src/*"
+      ],
+      "@dsh-mini/llm/*": [
+        "./packages/llm/llm/src/*"
+      ],
+      "@dsh-mini/output-retention": [
+        "./packages/utils/output-retention/src/index.ts"
+      ],
+      "@dsh-mini/package-manifest": [
+        "./packages/utils/package-manifest/src/index.ts"
+      ],
+      "@dsh-mini/sandbox": [
+        "./packages/sandbox/sandbox/src/index.ts"
+      ],
+      "@dsh-mini/sandbox-policy": [
+        "./packages/sandbox/sandbox-policy/src/index.ts"
+      ],
+      "@dsh-mini/sandbox/*": [
+        "./packages/sandbox/sandbox/src/*"
+      ],
+      "@dsh-mini/schemastery": [
+        "./vendor/schemastery/src/index.ts"
+      ],
+      "@dsh-mini/schemastery/*": [
+        "./vendor/schemastery/src/*"
+      ],
+      "@dsh-mini/scope": [
+        "./packages/core/scope/src/index.ts"
+      ],
+      "@dsh-mini/scope/*": [
+        "./packages/core/scope/src/*"
+      ],
+      "@dsh-mini/session": [
+        "./packages/core/session/src/index.ts"
+      ],
+      "@dsh-mini/session-persistence": [
+        "./packages/session/session-persistence/src/index.ts"
+      ],
+      "@dsh-mini/session-persistence/*": [
+        "./packages/session/session-persistence/src/*"
+      ],
+      "@dsh-mini/session-projection": [
+        "./packages/session/session-projection/src/index.ts"
+      ],
+      "@dsh-mini/session-projection/*": [
+        "./packages/session/session-projection/src/*"
+      ],
+      "@dsh-mini/session/*": [
+        "./packages/core/session/src/*"
+      ],
+      "@dsh-mini/settings": [
+        "./packages/settings/settings/src/index.ts"
+      ],
+      "@dsh-mini/system-prompt": [
+        "./packages/core/system-prompt/src/index.ts"
+      ],
+      "@dsh-mini/system-prompt/*": [
+        "./packages/core/system-prompt/src/*"
+      ],
+      "@dsh-mini/timeout": [
+        "./packages/utils/timeout/src/index.ts"
+      ],
+      "@dsh-mini/tool-fs": [
+        "./packages/fs/tool-fs/src/index.ts"
+      ],
+      "@dsh-mini/tool-web": [
+        "./packages/web/tool-web/src/index.ts"
+      ],
+      "@dsh-mini/tools": [
+        "./packages/core/tools/src/index.ts"
+      ],
+      "@dsh-mini/tools/*": [
+        "./packages/core/tools/src/*"
+      ],
+      "@dsh-mini/typert-protocol": [
+        "./packages/typert/protocol/src/index.ts"
+      ],
+      "@dsh-mini/typert-protocol/*": [
+        "./packages/typert/protocol/src/*"
+      ],
+      "@dsh-mini/user-approval": [
+        "./packages/interaction/user-approval/src/index.ts"
+      ],
+      "@dsh-mini/util-code-language": [
+        "./packages/utils/code-language/src/index.ts"
+      ],
+      "@dsh-mini/util-crypto": [
+        "./packages/utils/crypto/src/index.ts"
+      ],
+      "@dsh-mini/util-values": [
+        "./packages/utils/values/src/index.ts"
+      ],
+      "@dsh-mini/web": [
+        "./packages/web/web/src/index.ts"
+      ],
+      "@dsh-mini/web-fetch-http": [
+        "./packages/web/web-fetch-http/src/index.ts"
+      ],
+      "@dsh-mini/web-search-brave": [
+        "./packages/web/web-search-brave/src/index.ts"
+      ],
+      "@dsh-mini/web-search-deepseek": [
+        "./packages/web/web-search-deepseek/src/index.ts"
+      ],
+      "@dsh-mini/web/*": [
+        "./packages/web/web/src/*"
+      ],
+      "@dsh-mini/working-directory": [
+        "./packages/session/working-directory/src/index.ts"
+      ],
+      "@dsh-mini/workspace": [
+        "./packages/workspace/workspace/src/index.ts"
+      ],
+      "@dsh-mini/workspace/*": [
+        "./packages/workspace/workspace/src/*"
+      ]
     }
   }
 }

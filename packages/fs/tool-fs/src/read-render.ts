@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-tool-fs/read-render
  */
 
-import { FsError } from '@deepseek-ai/dsh-fs'
+import { FsError } from '@dsh-mini/fs'
 
 /** Default maximum characters returned for a single line (the `readMaxLineLength` config). */
 export const READ_MAX_LINE_LENGTH = 2000
@@ -179,7 +179,7 @@ ${body}
  * @param path - the model-facing path the read reported.
  * @returns the persisted language hint, or `undefined` when the extension maps to none.
  */
-export { readLangHintForPath as langFromPath } from '@deepseek-ai/dsh-util-code-language'
+export { readLangHintForPath as langFromPath } from '@dsh-mini/util-code-language'
 
 /**
  * The `read` tool's private `tool/result` `meta` payload: the structured

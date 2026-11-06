@@ -1,13 +1,13 @@
 /** Agent-owned model selection, its durable projection, and scoped switch notices.
- * @module @deepseek-ai/dsh-agent/model-selection
+ * @module @dsh-mini/agent/model-selection
  */
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context } from '@dsh-mini/cordis'
 import type { Model, AgentOptions, PreStepDecision } from './runtime-types.ts'
 import type { ModelSelection } from './types.ts'
-import { boundContextSummary, createUserMessage, type ContextFormed } from '@deepseek-ai/dsh-llm'
-import { ReasoningEffortId } from '@deepseek-ai/dsh-llm/brand'
-import type { Session, EpochHeader } from '@deepseek-ai/dsh-session'
-import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
+import { boundContextSummary, createUserMessage, type ContextFormed } from '@dsh-mini/llm'
+import { ReasoningEffortId } from '@dsh-mini/llm/brand'
+import type { Session, EpochHeader } from '@dsh-mini/session'
+import type { ProjectionDefinition } from '@dsh-mini/session-projection'
 import { z } from 'zod'
 
 /**
@@ -120,7 +120,7 @@ export class AgentModel implements Model {
   }
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@dsh-mini/llm' {
   interface MessageSourceMap {
     'model-selection': { kind: 'model-selection' } & ContextFormed
   }

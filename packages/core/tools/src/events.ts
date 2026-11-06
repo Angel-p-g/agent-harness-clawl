@@ -1,9 +1,9 @@
 /** Tool contribution changes and shared execution policy events. @module */
-import type { Scoped } from '@deepseek-ai/dsh-scope'
+import type { Scoped } from '@dsh-mini/scope'
 import type { ToolExecution, ToolDispatchExecution, ToolExecutionResult, PreToolDecision, PostToolDecision } from './contracts.ts'
 import type { ToolsService } from './index.ts'
 
-declare module '@deepseek-ai/cordis' {
+declare module '@dsh-mini/cordis' {
   interface Events {
     /**
      * Allow, deny, cancel, or ask before dispatch. `next()` delegates to allow;

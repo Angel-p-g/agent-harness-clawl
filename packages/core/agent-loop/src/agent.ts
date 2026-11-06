@@ -17,26 +17,26 @@ import type {
   InboxState,
   PreStepDecision,
   RequestErrorAction,
-} from '@deepseek-ai/dsh-agent'
-import { AgentModel, agentEvents, assembleContextFor } from '@deepseek-ai/dsh-agent'
-import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@deepseek-ai/dsh-llm'
+} from '@dsh-mini/agent'
+import { AgentModel, agentEvents, assembleContextFor } from '@dsh-mini/agent'
+import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@dsh-mini/llm'
 import {
   LlmError,
   createAssistantMessage,
   createDeveloperMessage,
   errorChain,
   markAgentLoopRequest,
-} from '@deepseek-ai/dsh-llm'
-import { assertNever, deepFreeze } from '@deepseek-ai/dsh-util-values'
-import type { Scope } from '@deepseek-ai/dsh-scope'
-import { createScope } from '@deepseek-ai/dsh-scope'
-import type { EpochHeader, RequestContext, Session, SessionId, SessionSeq, TurnEndReason, UserMessage } from '@deepseek-ai/dsh-session'
-import { canonicalHeader, headerEquals, ToolCallRecovery } from '@deepseek-ai/dsh-session'
-import { joinContextSections, renderContextSections, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
-import { ToolActivationError, ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
-import type { ResolvedToolSet } from '@deepseek-ai/dsh-tools'
-import type { Context } from '@deepseek-ai/cordis'
+} from '@dsh-mini/llm'
+import { assertNever, deepFreeze } from '@dsh-mini/util-values'
+import type { Scope } from '@dsh-mini/scope'
+import { createScope } from '@dsh-mini/scope'
+import type { EpochHeader, RequestContext, Session, SessionId, SessionSeq, TurnEndReason, UserMessage } from '@dsh-mini/session'
+import { canonicalHeader, headerEquals, ToolCallRecovery } from '@dsh-mini/session'
+import { joinContextSections, renderContextSections, renderPrompt } from '@dsh-mini/system-prompt'
+import type { PromptAssembly } from '@dsh-mini/system-prompt'
+import { ToolActivationError, ToolBatchExecutionError } from '@dsh-mini/tools'
+import type { ResolvedToolSet } from '@dsh-mini/tools'
+import type { Context } from '@dsh-mini/cordis'
 import { ReactLoopInbox } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'

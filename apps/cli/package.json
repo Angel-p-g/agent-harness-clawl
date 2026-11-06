@@ -17,14 +17,17 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "src"],
+  "files": [
+    "lib",
+    "src"
+  ],
   "dependencies": {
     "@cordisjs/plugin-include": "1.2.0",
-    "@cordisjs/plugin-loader": "1.0.0-rc.9",
     "@dsh-mini/app-boot": "workspace:*",
     "@dsh-mini/bundle-base": "workspace:*",
     "@dsh-mini/profile-headless": "workspace:*",
-    "cordis": "4.0.0-rc.12",
-    "node-addon-require-builtin": "^0.1.4"
+    "node-addon-require-builtin": "^0.1.4",
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/cordis-plugin-loader": "workspace:*"
   }
 }

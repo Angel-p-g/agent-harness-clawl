@@ -3,10 +3,10 @@
  * @module @deepseek-ai/dsh-tool-fs/src/read-target
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import { FsError } from '@deepseek-ai/dsh-fs'
-import type { FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
-import type { ToolExecution } from '@deepseek-ai/dsh-tools'
+import type { Context } from '@dsh-mini/cordis'
+import { FsError } from '@dsh-mini/fs'
+import type { FsInfo, FsTarget } from '@dsh-mini/fs'
+import type { ToolExecution } from '@dsh-mini/tools'
 import { sessionResolveOptions } from './session-cwd.ts'
 
 /**

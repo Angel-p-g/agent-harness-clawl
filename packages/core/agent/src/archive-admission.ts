@@ -7,9 +7,9 @@
  * @module @deepseek-ai/dsh-agent
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-import type { SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionActivity } from '@deepseek-ai/dsh-workspace'
+import type { Context } from '@dsh-mini/cordis'
+import type { SessionId } from '@dsh-mini/session'
+import type { SessionActivity } from '@dsh-mini/workspace'
 import type { Agent } from './types.ts'
 
 /**

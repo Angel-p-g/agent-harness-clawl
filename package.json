@@ -9,9 +9,10 @@
     "node": ">=24.9.0"
   },
   "workspaces": [
-    "packages/*/*",
     "apps/*",
-    "profiles/*"
+    "packages/*/*",
+    "profiles/*",
+    "vendor/*"
   ],
   "scripts": {
     "dsh": "node --import tsx/esm apps/cli/src/bin.ts",
@@ -26,12 +27,16 @@
     "@types/js-beautify": "^1.14.3",
     "@types/node": "^22.20.1",
     "@types/turndown": "^5.0.6",
-    "cordis": "4.0.0-rc.12",
     "js-beautify": "^2.0.3",
     "pnpm": "11.28.5",
     "tsx": "^4.23.13",
     "turndown": "^7.2.4",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "zod": "^4.4.3",
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/schemastery": "workspace:*",
+    "@dsh-mini/cosmokit": "workspace:*",
+    "@dsh-mini/cordis-plugin-loader": "workspace:*"
   }
 }

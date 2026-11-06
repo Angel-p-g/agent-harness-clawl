@@ -20,14 +20,14 @@
   ],
   "peerDependencies": {
     "@dsh-mini/web": "workspace:*",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   },
   "dependencies": {
-    "schemastery": "^3.18.0",
-    "undici": "8.11.2"
+    "undici": "8.11.2",
+    "@dsh-mini/schemastery": "workspace:*"
   },
   "devDependencies": {
     "@dsh-mini/web": "workspace:*",
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   }
 }

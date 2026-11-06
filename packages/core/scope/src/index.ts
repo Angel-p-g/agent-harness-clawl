@@ -5,8 +5,8 @@
  * @module @deepseek-ai/dsh-scope
  */
 
-import type { Context, Fiber } from '@deepseek-ai/cordis'
-import { Context as CordisContext } from '@deepseek-ai/cordis'
+import type { Context, Fiber } from '@dsh-mini/cordis'
+import { Context as CordisContext } from '@dsh-mini/cordis'
 
 export { AnonymousEntries, NamedEntries, ScopedLayers } from './store.ts'
 export type { ScopeLayer } from './store.ts'

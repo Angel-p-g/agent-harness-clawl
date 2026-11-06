@@ -15,14 +15,18 @@
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
-  "files": ["cordis.patch.yml", "lib", "src"],
+  "files": [
+    "cordis.patch.yml",
+    "lib",
+    "src"
+  ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
   },
   "peerDependencies": {
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   },
   "dependencies": {
     "@cordisjs/plugin-timer": "^1.1.4",
@@ -43,6 +47,6 @@
     "@dsh-mini/web-search-brave": "workspace:*"
   },
   "devDependencies": {
-    "cordis": "4.0.0-rc.12"
+    "@dsh-mini/cordis": "workspace:*"
   }
 }

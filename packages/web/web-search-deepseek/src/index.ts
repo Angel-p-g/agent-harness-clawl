@@ -7,20 +7,20 @@
  * model request whose search would have no credential.
  * @module @deepseek-ai/dsh-web-search-deepseek
  */
-import type { Volatile } from '@deepseek-ai/cordis'
+import type { Volatile } from '@dsh-mini/cordis'
 
-import type { Context } from '@deepseek-ai/cordis'
-import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-agent'
-import { credentialRef } from '@deepseek-ai/dsh-credentials'
-import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
-import type {} from '@deepseek-ai/dsh-deepseek-account'
-import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
+import type { Context } from '@dsh-mini/cordis'
+import z from '@dsh-mini/schemastery'
+import type {} from '@dsh-mini/agent'
+import { credentialRef } from '@dsh-mini/credentials'
+import type { CredentialRef } from '@dsh-mini/credentials'
+import type {} from '@dsh-mini/deepseek-account'
+import { launchEnvironmentOf } from '@dsh-mini/launch-environment'
 import {
   deepSeekApiKeyConfigured, rejectDeepSeekAccountToken, resolveDeepSeekAccountToken, resolveDeepSeekApiKey,
-} from '@deepseek-ai/dsh-llm-deepseek'
-import type {} from '@deepseek-ai/dsh-session'
-import type {} from '@deepseek-ai/dsh-web'
+} from '@dsh-mini/llm-deepseek'
+import type {} from '@dsh-mini/session'
+import type {} from '@dsh-mini/web'
 import {
   DeepSeekSearchProvider,
   DEEPSEEK_DEFAULT_API_VERSION,

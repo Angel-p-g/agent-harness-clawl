@@ -2,6 +2,7 @@ packages:
   - 'packages/*/*'
   - 'apps/*'
   - 'profiles/*'
+  - 'vendor/*'
 
 # Keep pnpm's content-addressable store and cache inside the repository.
 storeDir: .local/pnpm-store
