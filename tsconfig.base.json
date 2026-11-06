@@ -39,7 +39,8 @@
       "@dsh-mini/tools": ["./packages/core/tools/src/index.ts"],
       "@dsh-mini/web": ["./packages/web/web/src/index.ts"],
       "@dsh-mini/web-fetch-http": ["./packages/web/web-fetch-http/src/index.ts"],
-      "@dsh-mini/web-search-brave": ["./packages/web/web-search-brave/src/index.ts"]
+      "@dsh-mini/web-search-brave": ["./packages/web/web-search-brave/src/index.ts"],
+      "@dsh-mini/web-search-deepseek": ["./packages/web/web-search-deepseek/src/index.ts"]
     }
   }
 }
