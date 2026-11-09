@@ -8,13 +8,13 @@ Agent 服务：活跃 Agent 注册表、工厂委托、进程内 initiator 作�
 
 | 文件 | 职责 |
 |---|---|
-| [index.ts](index.ts) | `AgentRegistry` 服务（`ctx.agents`）：活跃 Agent 注册表、工厂委托（`create`/`resume`）、initiator 进程内因果上下文；聚合导出全部子模块 |
-| [types.ts](types.ts) | 纯类型 + 声明合并（`SessionEventMap`、`SessionProjectionMap`、typert 注册表）；最小 `Agent` 句柄 |
-| [runtime-types.ts](runtime-types.ts) | 公共运行时类型与事件：`AgentOptions`、`Model`/`Inbox` 接口、`agent/*` 事件词汇（module augmentation） |
-| [model-selection.ts](model-selection.ts) | `modelSelection` 持久化投影、`AgentModel` 实现 |
-| [dispatch.ts](dispatch.ts) | Agent 作用域分派器（`agentEvents`/`agentCarrier`/`emitAgentEvent`）与装配上下文 `assembleContextFor` |
-| [projection.ts](projection.ts) | `turnBoundary` 投影的纯 fold（turn/step 边界位置） |
-| [archive-admission.ts](archive-admission.ts) | workspace 归档准入：运行中的 turn 阻止归档、归档时取消 turn |
+| [index.ts](src/index.ts) | `AgentRegistry` 服务（`ctx.agents`）：活跃 Agent 注册表、工厂委托（`create`/`resume`）、initiator 进程内因果上下文；聚合导出全部子模块 |
+| [types.ts](src/types.ts) | 纯类型 + 声明合并（`SessionEventMap`、`SessionProjectionMap`、typert 注册表）；最小 `Agent` 句柄 |
+| [runtime-types.ts](src/runtime-types.ts) | 公共运行时类型与事件：`AgentOptions`、`Model`/`Inbox` 接口、`agent/*` 事件词汇（module augmentation） |
+| [model-selection.ts](src/model-selection.ts) | `modelSelection` 持久化投影、`AgentModel` 实现 |
+| [dispatch.ts](src/dispatch.ts) | Agent 作用域分派器（`agentEvents`/`agentCarrier`/`emitAgentEvent`）与装配上下文 `assembleContextFor` |
+| [projection.ts](src/projection.ts) | `turnBoundary` 投影的纯 fold（turn/step 边界位置） |
+| [archive-admission.ts](src/archive-admission.ts) | workspace 归档准入：运行中的 turn 阻止归档、归档时取消 turn |
 
 ## 内部依赖关系
 

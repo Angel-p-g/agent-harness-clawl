@@ -8,9 +8,7 @@
   "include": [
     "packages/*/*/src/**/*.ts",
     "apps/*/src/**/*.ts",
-    "tests/**/*.ts",
-    "src/env.d.ts",
-    "src/main.ts"
+    "tests/**/*.ts"
   ],
   "exclude": [
     "**/node_modules/**",
