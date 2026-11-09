@@ -59,9 +59,6 @@ importers:
       '@cordisjs/plugin-include':
         specifier: 1.2.0
         version: 1.2.0(@cordisjs/plugin-loader@1.0.0-rc.9)(cordis@4.0.0-rc.12)
-      '@dsh-mini/app-boot':
-        specifier: workspace:*
-        version: link:../../packages/boot/app-boot
       '@dsh-mini/bundle-base':
         specifier: workspace:*
         version: link:../../packages/bundle/base
@@ -83,22 +80,6 @@ importers:
       '@dsh-mini/brand':
         specifier: workspace:*
         version: link:../../utils/brand
-      '@dsh-mini/cordis':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis
-
-  packages/boot/app-boot:
-    dependencies:
-      '@cordisjs/plugin-include':
-        specifier: 1.2.0
-        version: 1.2.0(@cordisjs/plugin-loader@1.0.0-rc.9)(cordis@4.0.0-rc.12)
-      '@dsh-mini/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis-plugin-loader
-      node-addon-require-builtin:
-        specifier: ^0.1.4
-        version: 0.1.9
-    devDependencies:
       '@dsh-mini/cordis':
         specifier: workspace:*
         version: link:../../../vendor/cordis
@@ -478,9 +459,6 @@ importers:
         specifier: 4.4.3
         version: 4.4.3
     devDependencies:
-      '@dsh-mini/app-boot':
-        specifier: workspace:*
-        version: link:../../boot/app-boot
       '@dsh-mini/cordis':
         specifier: workspace:*
         version: link:../../../vendor/cordis

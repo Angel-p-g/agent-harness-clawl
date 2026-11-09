@@ -22,4 +22,4 @@ argv
   → agent-loop handles turns
 ```
 
-CLI 不直接 import 任何工具或模型适配器；它只依赖 `app-boot` 和 profile 包。
+CLI 不直接 import 任何工具或模型适配器；它只依赖 `bundle-base`、profile 包和 loader。

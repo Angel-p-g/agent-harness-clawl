@@ -26,7 +26,6 @@
     "@dsh-mini/cordis": "workspace:*"
   },
   "devDependencies": {
-    "@dsh-mini/app-boot": "workspace:*",
     "@dsh-mini/session": "workspace:*",
     "@dsh-mini/cordis": "workspace:*"
   }

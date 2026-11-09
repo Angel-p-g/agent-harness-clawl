@@ -34,7 +34,7 @@
 
 实现：
 
-- `boot/app-boot`：读取 profile、展开 bundle、按层应用 patch。
+- `apps/cli/src/boot.ts`：读取 profile、展开 bundle、按层应用 patch。
 - `apps/cli`：`dsh-mini headless`、`--patch`、`--dump-config`、`--once`。
 - `--dump-config` 输出最终 entry 列表，便于调试层叠。
 

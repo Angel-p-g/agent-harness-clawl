@@ -59,11 +59,9 @@ Cordis 插件树是唯一的运行时结构。CLI 只负责选择 profile、按�
 
 ```text
 dsh-mini/
-├── apps/cli/                    # 可执行入口：参数、profile 解析、loader 启动
+├── apps/cli/                    # 可执行入口：参数、profile/bundle/patch 装配、loader 启动
 ├── profiles/headless/           # profile：列出 bundle，持有 profile 级 patch
-├── src/                         # 根级示例：main.ts、env.d.ts、core 占位接口
 ├── packages/
-│   ├── boot/app-boot/           # profile → bundle → patch 的装配逻辑
 │   ├── bundle/base/             # 共享基础层：全部核心插件行
 │   ├── core/scope/              # 按 agent 隔离的 scoped registration
 │   ├── core/session/            # append-only SessionEvent log（最小实现为内存）

@@ -269,8 +269,7 @@ llm/llm ← llm/llm-deepseek                               │
 fs/fs ← fs/fs-local ← fs/tool-fs ────────────────────────┤
 web/web ← web providers ← web/tool-web ──────────────────┘
 
-boot/app-boot → @cordisjs/plugin-loader
-apps/cli → boot/app-boot + profiles/headless
+apps/cli → @cordisjs/plugin-loader + profiles/headless + bundle-base
 ```
 
 禁止反向依赖：provider 不 import 工具，工具不 import 具体 provider，driver 不 import 具体适配器。

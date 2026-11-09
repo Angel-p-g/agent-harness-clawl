@@ -23,7 +23,6 @@
   ],
   "dependencies": {
     "@cordisjs/plugin-include": "1.2.0",
-    "@dsh-mini/app-boot": "workspace:*",
     "@dsh-mini/bundle-base": "workspace:*",
     "@dsh-mini/profile-headless": "workspace:*",
     "node-addon-require-builtin": "^0.1.4",

@@ -39,9 +39,6 @@
       "@dsh-mini/anonymous-user-id": [
         "./packages/identity/anonymous-user-id/src/index.ts"
       ],
-      "@dsh-mini/app-boot": [
-        "./packages/boot/app-boot/src/index.ts"
-      ],
       "@dsh-mini/atomic-write": [
         "./packages/utils/atomic-write/src/index.ts"
       ],

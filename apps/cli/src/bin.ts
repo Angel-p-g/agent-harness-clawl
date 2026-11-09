@@ -4,7 +4,7 @@
  *
  * Planned flow:
  * 1. parse arguments (`args.ts`)
- * 2. resolve the profile and compose the entry list (`profile-boot.ts`)
+ * 2. resolve the profile and compose the entry list (`boot.ts`)
  * 3. start the Cordis loader
  * 4. run one prompt (`--once`) or open the headless REPL
  *
