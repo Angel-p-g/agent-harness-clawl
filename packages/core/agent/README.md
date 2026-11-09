@@ -14,7 +14,6 @@ Agent 服务：活跃 Agent 注册表、工厂委托、进程内 initiator 作�
 | [model-selection.ts](src/model-selection.ts) | `modelSelection` 持久化投影、`AgentModel` 实现 |
 | [dispatch.ts](src/dispatch.ts) | Agent 作用域分派器（`agentEvents`/`agentCarrier`/`emitAgentEvent`）与装配上下文 `assembleContextFor` |
 | [projection.ts](src/projection.ts) | `turnBoundary` 投影的纯 fold（turn/step 边界位置） |
-| [archive-admission.ts](src/archive-admission.ts) | workspace 归档准入：运行中的 turn 阻止归档、归档时取消 turn |
 
 ## 内部依赖关系
 
@@ -28,27 +27,24 @@ flowchart LR
     ms["model-selection.ts<br/>模型选择折叠"]
     dp["dispatch.ts<br/>作用域分派"]
     pj["projection.ts<br/>turn/step 边界投影"]
-    aa["archive-admission.ts<br/>归档准入"]
 
     idx --> ty
     idx --> rt
     idx --> ms
     idx --> dp
     idx --> pj
-    idx --> aa
 
     rt --> ty
     ms --> ty
     ms --> rt
     dp --> ty
     pj --> ty
-    aa --> ty
 ```
 
 要点：
 
 - `types.ts` 是最底层叶子，仅含类型与声明合并，被所有其他模块引用。
-- `index.ts` 是唯一聚合入口，import/re-export 其余 6 个模块。
+- `index.ts` 是唯一聚合入口，import/re-export 其余 5 个模块。
 - `runtime-types.ts` 依赖 `types.ts` 且通过 `declare module './types.ts'` 反向扩展 `Agent` 接口。
 
 ## 对外依赖
@@ -59,12 +55,11 @@ flowchart LR
 
 | 上游包名（代码内） | 本地对应 | 使用方 |
 |---|---|---|
-| `@deepseek-ai/cordis` | `@dsh-mini/cordis`（vendor/cordis） | index · dispatch · archive-admission · runtime-types |
+| `@deepseek-ai/cordis` | `@dsh-mini/cordis`（vendor/cordis） | index · dispatch · runtime-types |
 | `@deepseek-ai/dsh-scope` | `@dsh-mini/scope`（packages/core/scope） | index · dispatch · runtime-types |
 | `@deepseek-ai/dsh-session` (+`/types`) | `@dsh-mini/session`（packages/core/session） | 全部模块 |
 | `@deepseek-ai/dsh-session-projection` (+`/types`) | `@dsh-mini/session-projection`（packages/session/session-projection） | index · projection · model-selection · types |
 | `@deepseek-ai/dsh-llm` (+`/brand`、`/types`) | `@dsh-mini/llm`（packages/llm/llm） | model-selection · runtime-types · types |
-| `@deepseek-ai/dsh-workspace` (+`/types`) | `@dsh-mini/workspace`（packages/workspace/workspace） | archive-admission · types |
 | `@deepseek-ai/dsh-system-prompt` | `@dsh-mini/system-prompt`（packages/core/system-prompt） | dispatch · runtime-types |
 | `@deepseek-ai/dsh-typert-protocol` | `@dsh-mini/typert-protocol`（packages/typert/protocol） | types |
 | `@deepseek-ai/dsh-util-values` | `@dsh-mini/util-values`（packages/utils/values） | types |

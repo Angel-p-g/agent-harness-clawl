@@ -13,7 +13,6 @@ import { scopeTarget } from '@dsh-mini/scope'
 import type { Scoped } from '@dsh-mini/scope'
 import type { Session, SessionEvent, SessionId, SessionLogOffset } from '@dsh-mini/session'
 import type { ProjectionHandle } from '@dsh-mini/session-projection'
-import { installTurnArchiveAdmission } from './archive-admission.ts'
 import type { Agent, TurnBoundaryProjection } from './types.ts'
 import type { AgentOptions, SessionStartSource } from './runtime-types.ts'
 import { turnBoundaryProjectionDefinition } from './projection.ts'
@@ -282,9 +281,6 @@ export class AgentRegistry extends Service {
       yield () => this.disposeInitiators()
       yield () => { this.closeInitiators() }
     }.bind(this), 'agents.initiatorLifecycle()')
-    // Archive admission: the Workspace registry asks what still runs for a
-    // Session before hiding it; a running turn answers here, for every Agent.
-    installTurnArchiveAdmission(ctx, sessionId => this.get(sessionId))
   }
 
   protected async [Service.init](): Promise<void> {

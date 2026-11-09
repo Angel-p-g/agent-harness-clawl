@@ -218,12 +218,6 @@
       ],
       "@dsh-mini/working-directory": [
         "./packages/session/working-directory/src/index.ts"
-      ],
-      "@dsh-mini/workspace": [
-        "./packages/workspace/workspace/src/index.ts"
-      ],
-      "@dsh-mini/workspace/*": [
-        "./packages/workspace/workspace/src/*"
       ]
     }
   }

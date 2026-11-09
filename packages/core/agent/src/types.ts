@@ -6,8 +6,6 @@
 
 import type { ReasoningEffortId } from '@dsh-mini/llm/brand'
 import type { UserMessage } from '@dsh-mini/llm/types'
-// Type-only: the Workspace registry's archive-admission family map this registry merges `turn` into.
-import type {} from '@dsh-mini/workspace/types'
 import type { OptionalSessionSeq, SessionId, SessionSeq } from '@dsh-mini/session/types'
 import type { TypertContext, TypertLookup } from '@dsh-mini/typert-protocol'
 import type { JsonValue } from '@dsh-mini/util-values'
@@ -16,13 +14,6 @@ import type { JsonValue } from '@dsh-mini/util-values'
 export interface Agent {
   /** Session-backed Agent identity. */
   readonly id: SessionId
-}
-
-declare module '@dsh-mini/workspace/types' {
-  interface SessionActivityKindMap {
-    /** The session's own Agent is inside a turn, including one waiting for an approval or an answer. */
-    turn: true
-  }
 }
 
 declare module '@dsh-mini/typert-protocol' {

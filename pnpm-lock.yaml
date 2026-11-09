@@ -655,15 +655,6 @@ importers:
         specifier: workspace:*
         version: link:../web
 
-  packages/workspace/workspace:
-    devDependencies:
-      '@dsh-mini/cordis':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis
-      '@dsh-mini/typert-protocol':
-        specifier: workspace:*
-        version: link:../../typert/protocol
-
   profiles/headless:
     dependencies:
       '@dsh-mini/bundle-base':
