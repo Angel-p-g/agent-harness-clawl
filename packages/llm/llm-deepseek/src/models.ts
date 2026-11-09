@@ -10,7 +10,6 @@ export const DEFAULT_MODELS: DeepSeekCatalogModel[] = [
     id: 'deepseek-flash',
     name: 'DeepSeek-V4.1-Flash',
     contextWindow: OFFICIAL_CONTEXT_WINDOW,
-    inputModalities: ['text', 'image'],
     systemPromptUpdate: 'in-history',
     toolUpdate: 'addition-only',
   },

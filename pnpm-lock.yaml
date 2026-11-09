@@ -364,9 +364,6 @@ importers:
       eventsource-parser:
         specifier: ^3.1.1
         version: 3.1.1
-      semver:
-        specifier: ^7.8.5
-        version: 7.8.5
     devDependencies:
       '@dsh-mini/cordis':
         specifier: workspace:*
@@ -374,9 +371,6 @@ importers:
       '@dsh-mini/llm':
         specifier: workspace:*
         version: link:../llm
-      '@types/semver':
-        specifier: ^7.8.0
-        version: 7.8.0
 
   packages/sandbox/sandbox:
     dependencies:
@@ -1064,9 +1058,6 @@ packages:
 
   '@types/node@22.20.5':
     resolution: {integrity: sha512-U2+DNr+wSjpsTS/wZGYHq7GcwfuSmKiKvoPvK22zwTlRhU91yOniN4qRR5KhIjvif7ysw/dz/hKmfDH0Ris4aA==}
-
-  '@types/semver@7.8.0':
-    resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
 
   '@types/turndown@5.0.6':
     resolution: {integrity: sha512-ru00MoyeeouE5BX4gRL+6m/BsDfbRayOskWqUvh7CLGW+UXxHQItqALa38kKnOiZPqJrtzJUgAC2+F0rL1S4Pg==}
@@ -1785,8 +1776,6 @@ snapshots:
   '@types/node@22.20.5':
     dependencies:
       undici-types: 6.21.0
-
-  '@types/semver@7.8.0': {}
 
   '@types/turndown@5.0.6': {}
 

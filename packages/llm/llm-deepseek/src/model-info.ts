@@ -1,7 +1,7 @@
 /** Protocol-independent model capabilities and reasoning choices. */
 import { ReasoningEffortId } from '@dsh-mini/llm'
-import type { LlmModelBadge, LlmModelInfo, LlmResolvedModelInfo } from '@dsh-mini/llm'
-import type { DeepSeekCatalogModel, DeepSeekConnectionOptions } from './types.ts'
+import type { LlmResolvedModelInfo } from '@dsh-mini/llm'
+import type { DeepSeekConnectionOptions } from './types.ts'
 
 const OFF_REASONING_EFFORT = ReasoningEffortId('off')
 const LOW_REASONING_EFFORT = ReasoningEffortId('low')
@@ -37,23 +37,6 @@ const OFF_ONLY_REASONING_EFFORTS = [
   },
 ] as const
 
-/** Advertise one catalog entry.
- * @param provider - registered provider id.
- * @param model - advisory catalog entry.
- * @param badge - selector badge a model listing declares for the entry.
- * @returns selector metadata.
- */
-export function catalogModelInfo(provider: string, model: DeepSeekCatalogModel, badge?: LlmModelBadge): LlmModelInfo {
-  return {
-    provider,
-    id: model.id,
-    name: model.name ?? model.id,
-    ...model.description === undefined ? {} : { description: model.description },
-    inputModalities: model.inputModalities ?? ['text'],
-    ...badge === undefined ? {} : { badge },
-  }
-}
-
 /** Resolve model capabilities against one configuration generation.
  * @param connection - validated connection facts.
  * @param provider - registered provider id.
@@ -69,12 +52,17 @@ export function modelInfo(
   const contextWindow = configured?.contextWindow
     ?? connection.defaultContextWindow
   return {
-    // An uncatalogued endpoint is safely treated as text-only. Declaring an
-    // unverified image capability would let the host persist input that the
-    // endpoint may reject on every later turn.
+    // The direct-fetch adapter is text-only; an uncatalogued endpoint is
+    // treated the same as a catalogued one.
     ...configured === undefined
-      ? { provider, id: model, name: model, inputModalities: ['text' as const] }
-      : catalogModelInfo(provider, configured),
+      ? { provider, id: model, name: model }
+      : {
+        provider,
+        id: configured.id,
+        name: configured.name ?? configured.id,
+        ...configured.description === undefined ? {} : { description: configured.description },
+      },
+    inputModalities: ['text' as const],
     context: { contextWindow },
     defaultMaxTokens: configured?.maxTokens ?? connection.maxTokens,
     ...configured?.systemPromptUpdate === undefined ? {} : { systemPromptUpdate: configured.systemPromptUpdate },

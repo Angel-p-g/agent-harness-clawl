@@ -1,10 +1,8 @@
 /** Map system snapshots, tool changes, and conversation turns to Messages using the configured route capability. */
 
-import { LlmError, requestImageHandleText } from '@dsh-mini/llm'
-import type { ContentBlock, GenerateOptions, ImageAttachmentAccessResolver, Message, RequestMessage } from '@dsh-mini/llm'
-import type { ImageAttachmentRef, RequestImageAttachment } from '@dsh-mini/attachment'
+import { LlmError } from '@dsh-mini/llm'
+import type { ContentBlock, GenerateOptions, Message, RequestMessage } from '@dsh-mini/llm'
 import type { DeepSeekConnectionOptions as Connection } from './types.ts'
-import type { DeepSeekFileId } from './file-id.ts'
 import { readReplay } from './replay.ts'
 import type { WireBlock, WireInput, WireMessage, WireRequest } from './wire-types.ts'
 
@@ -38,44 +36,28 @@ function assistant(message: Message, model: string, onReplayDegrade?: (reason: s
   })
 }
 
-/** Serialize one complete request using already prepared image bytes.
- * User and tool-result content omits reasoning and tool-call blocks.
- * Empty assistant text blocks and empty user/assistant messages are skipped;
- * empty tool results retain their call ids.
+/** Serialize one complete request. User and tool-result content omits reasoning
+ * and tool-call blocks; empty assistant text blocks and empty user/assistant
+ * messages are skipped, while empty tool results retain their call ids.
  * Developer messages, already projected for this route by `LlmRuntime`, become
  * system-role updates after the preceding user turn, with tool changes as
  * `tool_addition` and `tool_removal` references to the declared tool.
  * @param options - provider-neutral request.
  * @param connection - validated defaults and thinking policy.
- * @param history - image-projected history with complete system snapshots; durable messages remain unchanged.
- * @param images - request versions for retained images.
- * @param access - execution-world paths for image descriptions.
+ * @param history - complete system snapshots and conversation turns.
  * @param onReplayDegrade - diagnostic for discarded native replay metadata.
- * @param fileIds - resolved Files references; omission selects inline image bytes.
  * @returns the Messages API JSON body.
  */
 export function serialize(
   options: GenerateOptions<string>, connection: Connection, history: readonly RequestMessage[],
-  images: ReadonlyMap<ImageAttachmentRef['attachmentId'], RequestImageAttachment>, access: ImageAttachmentAccessResolver,
   onReplayDegrade?: (reason: string) => void,
-  fileIds?: ReadonlyMap<ImageAttachmentRef['attachmentId'], DeepSeekFileId>,
 ): WireRequest {
   const model = connection.models.find(entry => entry.id === options.model)
   const inHistory = model?.systemPromptUpdate === 'in-history'
   const input = (blocks: readonly ContentBlock[]): WireInput[] => blocks.flatMap((block): WireInput[] => {
     if (block.type === 'text') return block.text ? [{ type: 'text', text: block.text }] : []
     if (block.type === 'reasoning' || block.type === 'tool-call') return []
-    if (block.type !== 'image') return unsupported(`user/tool-result content ${block.type}`)
-    const version = images.get(block.attachment.attachmentId)
-    if (version === undefined) throw new LlmError('DeepSeek Messages request image is missing', 'INVALID_REQUEST')
-    const fileId = fileIds?.get(block.attachment.attachmentId)
-    if (fileIds !== undefined && fileId === undefined) throw new LlmError('DeepSeek Messages request file id is missing', 'INVALID_REQUEST')
-    return [
-      { type: 'text', text: requestImageHandleText(block.attachment, version, access(block.attachment)) },
-      fileId === undefined
-        ? { type: 'image', source: { type: 'base64', media_type: version.mediaType, data: Buffer.from(version.data).toString('base64') } }
-        : { type: 'image', source: { type: 'file', file_id: fileId } },
-    ]
+    return unsupported(`user/tool-result content ${block.type}`)
   })
   const messages: WireMessage[] = []
   let historySystem: string | undefined

@@ -1,49 +1,26 @@
 /** Direct Messages transport with one cancellable lifecycle per model request. */
 
 import { attributionHeaders, LlmAdapter, LlmError } from '@dsh-mini/llm'
-import type { GenerateOptions, ImageAttachmentAccessResolver, PreparedAdapterCall, StreamChunk } from '@dsh-mini/llm'
+import type { GenerateOptions, PreparedAdapterCall, StreamChunk } from '@dsh-mini/llm'
 import { idleWatchdog, timeoutOf } from '@dsh-mini/timeout'
 import { modelInfo } from './model-info.ts'
 import type { DeepSeekAdapterOptions, DeepSeekConnectionOptions as Connection } from './types.ts'
-import { DeepSeekFileStore } from './file-store.ts'
-import { MESSAGES_FILES_BETA, MESSAGES_TOOL_CHANGES_BETA, messagesApiRoot } from './messages-api.ts'
-import { FileResolutionFailure, RequestFiles } from './request-files.ts'
-import { imagePricing, inlineImages, prepareFileIds, prepareImages } from './images.ts'
+import { MESSAGES_TOOL_CHANGES_BETA, messagesApiRoot } from './messages-api.ts'
 import { serialize } from './serialize.ts'
 import { parseSse } from './sse.ts'
 import { translate } from './translate.ts'
-import { providerError, providerErrorDetail } from './transport.ts'
-import type { ImageAttachmentRef } from '@dsh-mini/attachment'
-import { resolveRequestImageTarget } from './request-pricing.ts'
+import { providerError } from './transport.ts'
 
 /** DeepSeek provider using Messages content and native thinking replay. */
 export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapter {
-  private readonly files: DeepSeekFileStore
-  private readonly imageAccess: ImageAttachmentAccessResolver = (ref) => {
-    const attachments = this.dependencies.resolveAttachments?.()
-    return attachments === undefined ? undefined : this.dependencies.resolveImageAccess?.(attachments, ref)
-  }
-
   constructor(private readonly dependencies: DeepSeekAdapterOptions<C>) {
     super()
-    this.files = dependencies.resolveFiles?.() ?? new DeepSeekFileStore()
   }
 
   override providerInfo(provider: string) { return { id: provider, name: this.dependencies.providerName ?? 'DeepSeek' } }
   override providerRetryPolicy(_provider: string) { return this.dependencies.options().retryPolicy }
-  override async listModels(provider: string) {
-    return this.dependencies.discoverModels?.(provider) ?? []
-  }
   override async resolveModel(provider: string, model: string, signal?: AbortSignal) {
     return modelInfo(await this.connection(signal), provider, model)
-  }
-  override imageRequestPricing(_provider: string, model: string) {
-    return imagePricing(this.dependencies.options(), model, this.imageAccess)
-  }
-  override imageRequestTarget(_provider: string, model: string, image: ImageAttachmentRef) {
-    const entry = this.dependencies.options().models.find(entry => entry.id === model)
-    if (entry === undefined) throw new LlmError(`DeepSeek model "${model}" has no declared image projection`, 'UNKNOWN_MODEL')
-    return resolveRequestImageTarget(entry, image)
   }
   override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
     const connection = await this.connection(signal)
@@ -90,70 +67,40 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     options: GenerateOptions<string>, connection: C, signal: AbortSignal, activity: () => void,
   ): AsyncGenerator<StreamChunk> {
     signal.throwIfAborted()
-    const { messages, versions } = await prepareImages(
-      options.messages, connection, options.model, this.dependencies.resolveAttachments?.(), this.imageAccess, signal,
-    )
     const auth = await this.dependencies.resolveAuth(connection)
     try {
-      const files = new RequestFiles(this.files, {
-        baseURL: connection.baseURL, headers: auth.headers,
-      },
-      connection.filePolicy, connection.filesApiTimeoutMs, signal, activity)
-      let inline = false
-      while (true) {
-        signal.throwIfAborted()
-        files.beginAttempt()
-        let fileIds: Awaited<ReturnType<typeof prepareFileIds>> | undefined
-        if (!inline) {
-          try {
-            fileIds = await prepareFileIds(messages, versions, files)
-          } catch (error) {
-            if (!(error instanceof FileResolutionFailure)) throw error
-            inline = true
-            continue
-          }
+      const body = serialize(options, connection, options.messages, (reason) => {
+        this.dependencies.onReplayDegrade?.({ provider: options.provider, model: options.model, reason })
+      })
+      const payload = JSON.stringify(body)
+      signal.throwIfAborted()
+      const betas = body.messages.some(message => message.content.some(block => block.type === 'tool_addition' || block.type === 'tool_removal'))
+        ? [MESSAGES_TOOL_CHANGES_BETA]
+        : []
+      const response = await fetch(`${messagesApiRoot(connection.baseURL)}/messages`, {
+        method: 'POST', signal, body: payload, redirect: 'error',
+        headers: {
+          ...attributionHeaders(),
+          'content-type': 'application/json', 'accept': 'text/event-stream',
+          ...auth.headers,
+          'anthropic-version': '2023-06-01',
+          ...betas.length === 0 ? {} : { 'anthropic-beta': betas.join(',') },
+          'x-deepseek-harness-user-id': this.dependencies.resolveUserId(),
+          ...options.sessionId === undefined ? {} : { 'x-deepseek-harness-session-id': String(options.sessionId) },
+          ...options.purpose === 'compaction' ? { 'x-deepseek-harness-compact': '1' } : {},
+        },
+      })
+      if (!response.ok) {
+        const text = await response.text()
+        let raw: unknown
+        try { raw = JSON.parse(text) } catch (_nonJsonGatewayError) {
+          // HTTP status is authoritative when a gateway does not return JSON.
         }
-        const history = inline ? inlineImages(messages, versions, connection) : messages
-        const body = serialize(options, connection, history, versions, this.imageAccess, (reason) => {
-          this.dependencies.onReplayDegrade?.({ provider: options.provider, model: options.model, reason })
-        }, fileIds)
-        const payload = JSON.stringify(body)
-        signal.throwIfAborted()
-        const betas = [
-          ...fileIds !== undefined && fileIds.size > 0 ? [MESSAGES_FILES_BETA] : [],
-          ...body.messages.some(message => message.content.some(block => block.type === 'tool_addition' || block.type === 'tool_removal'))
-            ? [MESSAGES_TOOL_CHANGES_BETA]
-            : [],
-        ]
-        const response = await fetch(`${messagesApiRoot(connection.baseURL)}/messages`, {
-          method: 'POST', signal, body: payload, redirect: 'error',
-          headers: {
-            ...attributionHeaders(),
-            'content-type': 'application/json', 'accept': 'text/event-stream',
-            ...auth.headers,
-            'anthropic-version': '2023-06-01',
-            ...betas.length === 0 ? {} : { 'anthropic-beta': betas.join(',') },
-            'x-deepseek-harness-user-id': this.dependencies.resolveUserId(),
-            ...options.sessionId === undefined ? {} : { 'x-deepseek-harness-session-id': String(options.sessionId) },
-            ...options.purpose === 'compaction' ? { 'x-deepseek-harness-compact': '1' } : {},
-          },
-        })
-        if (!response.ok) {
-          const text = await response.text()
-          let raw: unknown
-          try { raw = JSON.parse(text) } catch (_nonJsonGatewayError) {
-            // HTTP status is authoritative when a gateway does not return JSON.
-          }
-          const detail = providerErrorDetail(raw)
-          if (await files.retry(detail)) continue
-          const failure = providerError(raw, response.status, response.headers)
-          const message = files.errorMessage(response.status, failure.message, detail)
-          throw new LlmError(message, failure.code, { ...failure.failure, cause: new Error(text) })
-        }
-        if (response.body === null) throw new LlmError('DeepSeek Messages returned no response body', 'EMPTY_RESPONSE')
-        yield* translate(parseSse(response.body, activity), options.model)
-        return
+        const failure = providerError(raw, response.status, response.headers)
+        throw new LlmError(failure.message, failure.code, { ...failure.failure, cause: new Error(text) })
       }
+      if (response.body === null) throw new LlmError('DeepSeek Messages returned no response body', 'EMPTY_RESPONSE')
+      yield* translate(parseSse(response.body, activity), options.model)
     } catch (error) {
       if (auth.onRequestError !== undefined) {
         let mapped: unknown

@@ -2,48 +2,20 @@
 import type { Context } from '@dsh-mini/cordis'
 import type {} from '@dsh-mini/settings'
 import type {} from '@dsh-mini/cordis-plugin-loader'
-import type {} from '@dsh-mini/fs'
-import { resolveImageAttachmentAccess } from '@dsh-mini/llm'
 import { getOrCreateAnonymousUserId, type AnonymousUserId } from '@dsh-mini/anonymous-user-id'
 import { deepEqualJson } from '@dsh-mini/util-values'
 import { DeepSeekAdapter } from './adapter.ts'
 import type { DeepSeekAdapterOptions, DeepSeekConnectionOptions } from './types.ts'
-import { ModelListingCache, type ListingCacheDependencies } from './listing-cache.ts'
-
-/**
- * Own a route's listing refreshes, stderr diagnostics, and catalog-change notifications.
- * @param ctx - provider plugin lifetime.
- * @param owner - plugin name used in diagnostics.
- * @param provider - route whose catalog changes.
- * @param dependencies - current configuration, credentials, and listing transport.
- * @returns the cache, disposed with the provider after its active work settles.
- */
-export function createModelListingCache(
-  ctx: Context, owner: string, provider: string,
-  dependencies: Pick<ListingCacheDependencies, 'settings' | 'credential' | 'load'>,
-): ModelListingCache {
-  const tag = `[${owner}]`
-  const cache = new ModelListingCache({
-    ...dependencies,
-    now: () => Date.now(),
-    // ACP reserves stdout for protocol messages, including during successful catalog loads.
-    info: (message) => { console.error(tag, message) },
-    warn: (message) => { console.warn(tag, message) },
-    changed: () => { ctx.emit('llm/models-updated', provider) },
-  })
-  ctx.effect(() => () => cache.dispose(), `${owner}: model listing`)
-  return cache
-}
 
 /**
  * Register one provider with request-local transport services and live retry policy.
  * @param ctx - provider plugin lifetime with the LLM registry injected.
  * @param provider - exact route owned by this plugin.
- * @param dependencies - provider-owned discovery, credential, and configuration callbacks.
+ * @param dependencies - provider-owned credential and configuration callbacks.
  */
 export function registerDeepSeekProvider<C extends DeepSeekConnectionOptions>(
   ctx: Context, provider: string, dependencies: Pick<DeepSeekAdapterOptions<C>,
-  'options' | 'resolveAuth' | 'providerName' | 'discoverModels' | 'connect' | 'admit'>): void {
+  'options' | 'resolveAuth' | 'providerName' | 'connect' | 'admit'>): void {
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
   let userId: AnonymousUserId | undefined
   // These conditions repeat on every request of a route; log each first occurrence only.
@@ -57,10 +29,6 @@ export function registerDeepSeekProvider<C extends DeepSeekConnectionOptions>(
       degradedReplays.add(key)
       ctx.logger.warn(`llm-deepseek: unusable Messages replay state on assistant history for route "${provider}/${model}"; sending provider-neutral content (${reason})`)
     },
-    resolveAttachments: () => ctx.get('attachments'),
-    resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(
-      attachments, hostPath => ctx.get('fs')?.processPathFromHostPath(hostPath), ref,
-    ),
   })
   const registration = ctx.llm.registerAdapter([provider], adapter)
   let registeredPolicy = dependencies.options().retryPolicy

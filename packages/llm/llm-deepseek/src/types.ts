@@ -1,8 +1,6 @@
 /** Model catalog and request-local dependencies for DeepSeek Messages. */
-import type { LlmModelInfo, ModelModality, SystemPromptUpdate, ToolUpdate, ResolvedRetryPolicy, ImageAttachmentAccess } from '@dsh-mini/llm'
-import type { AttachmentStore, ImageAttachmentRef } from '@dsh-mini/attachment'
+import type { SystemPromptUpdate, ToolUpdate, ResolvedRetryPolicy } from '@dsh-mini/llm'
 import type { AnonymousUserId } from '@dsh-mini/anonymous-user-id'
-import type { DeepSeekFileStore, DeepSeekFilePolicy } from './file-store.ts'
 
 /** One optional model entry advertised by the direct-fetch adapter. */
 export interface DeepSeekCatalogModel {
@@ -16,16 +14,6 @@ export interface DeepSeekCatalogModel {
   contextWindow?: number
   /** Per-request output cap for this model; omission falls back to the profile's {@link DeepSeekConnectionOptions.maxTokens}. */
   maxTokens?: number
-  /** Accepted request modalities; omission is text-only. */
-  inputModalities?: ModelModality[]
-  /**
-   * Total-pixel budget replacing the published token-grid projection for one
-   * deterministic request preview, or the 512-by-512 `low` preset; omission
-   * projects onto the token grid.
-   */
-  imagePixelBudget?: number | 'low'
-  /** Encoded-byte target for one deterministic request preview; the smallest quality-ladder output is used when no quality fits. */
-  imageMaxBytes?: number
   /**
    * `'in-history'` declares that the endpoint reads the latest `system`
    * message at any position of the conversation as the complete effective
@@ -60,27 +48,11 @@ export interface DeepSeekConnectionOptions {
   models: readonly DeepSeekCatalogModel[]
   /** Maximum provider idle time while one stream read is outstanding. */
   streamIdleTimeoutMs: number
-  /** Maximum accumulated file-referenced image bytes in one request. */
-  maxRequestFilesBytes: number
-  /** Maximum accumulated base64 image payload after Files API fallback. */
-  maxInlineRequestImageBytes: number
-  /** Maximum number of represented images in one request. */
-  maxImagesPerRequest: number
-  /** Raw-byte removal step after the file-reference bound is exceeded. */
-  imageOffloadByteQuantum: number
-  /** Base64-byte removal step after the inline fallback bound is exceeded. */
-  inlineImageOffloadByteQuantum: number
-  /** Image-count removal step after the count bound is exceeded. */
-  imageOffloadCountQuantum: number
-  /** Maximum duration of one request-image Files API resolution. */
-  filesApiTimeoutMs: number
-  /** Upload expiry, refresh, and quota-recovery policy. */
-  filePolicy: DeepSeekFilePolicy
   /** Provider-owned model-request retry policy, already resolved. */
   retryPolicy: ResolvedRetryPolicy
 }
 
-/** Authentication captured by the provider for one request and its file operations. */
+/** Authentication captured by the provider for one request. */
 export interface DeepSeekRequestAuth {
   /** Credential headers sent unchanged to the resolved endpoint. */
   headers: Readonly<Record<string, string>>
@@ -94,8 +66,6 @@ export interface DeepSeekAdapterOptions<Connection extends DeepSeekConnectionOpt
   onReplayDegrade?: (detail: { provider: string; model: string; reason: string }) => void
   /** Provider label for selectors; omission uses the protocol family name. */
   providerName?: string
-  /** Provider-owned catalog availability; omission exposes no discovery entries. */
-  discoverModels?: (provider: string) => Promise<LlmModelInfo[]>
   /** Current validated connection facts; called once per operation. */
   options: () => Connection
   /**
@@ -110,14 +80,7 @@ export interface DeepSeekAdapterOptions<Connection extends DeepSeekConnectionOpt
   resolveAuth: (connection: Connection) => Promise<DeepSeekRequestAuth>
   /** Resolve the harness-home anonymous id sent to the provider as a stable end-user identifier. */
   resolveUserId: () => AnonymousUserId
-  /** Resolve the current durable attachment service; absence rejects image input. */
-  resolveAttachments?: () => AttachmentStore | undefined
-  /** Bridge one attachment reference into the current model-tool execution world. */
-  resolveImageAccess?: (attachments: AttachmentStore, ref: ImageAttachmentRef) => ImageAttachmentAccess | undefined
-  /** Resolve the process-wide upload reuse store. */
-  resolveFiles?: () => DeepSeekFileStore
 }
-
 
 /** Adapter-level request defaults (from plugin config). */
 export interface RequestDefaults {

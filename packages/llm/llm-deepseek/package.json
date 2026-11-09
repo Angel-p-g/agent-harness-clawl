@@ -24,12 +24,10 @@
   },
   "dependencies": {
     "eventsource-parser": "^3.1.1",
-    "semver": "^7.8.5",
     "@dsh-mini/schemastery": "workspace:*"
   },
   "devDependencies": {
     "@dsh-mini/llm": "workspace:*",
-    "@types/semver": "^7.8.0",
     "@dsh-mini/cordis": "workspace:*"
   }
 }
