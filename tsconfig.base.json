@@ -84,9 +84,6 @@
       "@dsh-mini/deepseek-account": [
         "./packages/credentials/deepseek-account/src/index.ts"
       ],
-      "@dsh-mini/deepseek-llm-api-extensions": [
-        "./packages/llm/deepseek-llm-api-extensions/src/index.ts"
-      ],
       "@dsh-mini/fs": [
         "./packages/fs/fs/src/index.ts"
       ],

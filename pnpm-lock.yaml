@@ -350,12 +350,6 @@ importers:
         specifier: workspace:*
         version: link:../../core/system-prompt
 
-  packages/llm/deepseek-llm-api-extensions:
-    devDependencies:
-      '@dsh-mini/cordis':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis
-
   packages/llm/llm:
     devDependencies:
       '@dsh-mini/cordis':
