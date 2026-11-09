@@ -113,7 +113,7 @@ export interface DeepSeekAdapterOptions<Connection extends DeepSeekConnectionOpt
   admit?: (connection: Connection, model: string) => void
   /** Resolve authentication from this request's connection snapshot; never re-read the endpoint. */
   resolveAuth: (connection: Connection) => Promise<DeepSeekRequestAuth>
-  /** Resolve the harness-home anonymous id shared with telemetry and feedback. */
+  /** Resolve the harness-home anonymous id sent to the provider as a stable end-user identifier. */
   resolveUserId: () => AnonymousUserId
   /** Resolve the current durable attachment service; absence rejects image input. */
   resolveAttachments?: () => AttachmentStore | undefined

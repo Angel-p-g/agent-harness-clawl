@@ -20,12 +20,10 @@
   ],
   "peerDependencies": {
     "@dsh-mini/brand": "workspace:*",
-    "@dsh-mini/home-paths": "workspace:*",
-    "@dsh-mini/cordis": "workspace:*"
+    "@dsh-mini/home-paths": "workspace:*"
   },
   "devDependencies": {
     "@dsh-mini/brand": "workspace:*",
-    "@dsh-mini/home-paths": "workspace:*",
-    "@dsh-mini/cordis": "workspace:*"
+    "@dsh-mini/home-paths": "workspace:*"
   }
 }

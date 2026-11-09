@@ -312,9 +312,6 @@ importers:
       '@dsh-mini/brand':
         specifier: workspace:*
         version: link:../../utils/brand
-      '@dsh-mini/cordis':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis
       '@dsh-mini/home-paths':
         specifier: workspace:*
         version: link:../../utils/home-paths
