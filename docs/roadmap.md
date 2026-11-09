@@ -80,7 +80,7 @@
 
 - `web/web`：provider 注册与就绪检查。
 - `web/web-fetch-http`：重定向、大小上限、超时、HTML 抽取。
-- `web/web-search-brave`：Brave Search API 映射。
+- `web/web-search-deepseek`：DeepSeek Search API 映射。
 - `web/tool-web`：`web_search` / `web_fetch` schema、渲染、结构化错误。
 - `web/*` 事件的默认策略（禁止私有地址等）。
 

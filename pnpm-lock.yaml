@@ -131,9 +131,9 @@ importers:
       '@dsh-mini/web-fetch-http':
         specifier: workspace:*
         version: link:../../web/web-fetch-http
-      '@dsh-mini/web-search-brave':
+      '@dsh-mini/web-search-deepseek':
         specifier: workspace:*
-        version: link:../../web/web-search-brave
+        version: link:../../web/web-search-deepseek
     devDependencies:
       '@dsh-mini/cordis':
         specifier: workspace:*
@@ -612,19 +612,6 @@ importers:
       undici:
         specifier: 8.11.2
         version: 8.11.2
-    devDependencies:
-      '@dsh-mini/cordis':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis
-      '@dsh-mini/web':
-        specifier: workspace:*
-        version: link:../web
-
-  packages/web/web-search-brave:
-    dependencies:
-      '@dsh-mini/schemastery':
-        specifier: workspace:*
-        version: link:../../../vendor/schemastery
     devDependencies:
       '@dsh-mini/cordis':
         specifier: workspace:*

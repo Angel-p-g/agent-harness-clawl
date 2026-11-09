@@ -50,7 +50,7 @@
 
 ## `web_search`
 
-由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 search provider（骨架默认 Brave）。
+由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 search provider（骨架默认 DeepSeek）。
 
 参数：
 

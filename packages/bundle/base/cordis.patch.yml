@@ -56,12 +56,10 @@
         timeoutMs: 30000
         maxBodyBytes: 2097152
 
-    - id: web-search-brave
-      name: '@dsh-mini/web-search-brave'
+    - id: web-search-deepseek
+      name: '@dsh-mini/web-search-deepseek'
       config:
-        apiKeyEnv: BRAVE_SEARCH_API_KEY
-        maxResults: 5
-        timeoutMs: 30000
+        apiKeyEnv: DEEPSEEK_API_KEY
 
     # --- model-facing tools -------------------------------------------------
     - id: tool-fs

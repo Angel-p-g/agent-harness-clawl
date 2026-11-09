@@ -49,7 +49,7 @@ apps/cli
             ├─ kernel services    core/{scope,session,system-prompt,tools,agent,agent-loop}
             ├─ model seam         llm/llm + llm/llm-deepseek
             ├─ capability seams   fs/fs + fs/fs-local
-            │                     web/web + web/web-fetch-http + web/web-search-brave
+            │                     web/web + web/web-fetch-http + web/web-search-deepseek
             └─ model-facing tools fs/tool-fs, web/tool-web
 ```
 
@@ -76,7 +76,7 @@ dsh-mini/
 │   ├── fs/tool-fs/              # read_file 工具
 │   ├── web/web/                 # search/fetch provider seam
 │   ├── web/web-fetch-http/      # HTTP fetch provider（HTML → text）
-│   ├── web/web-search-brave/    # Brave Search provider
+│   ├── web/web-search-deepseek/ # DeepSeek Search provider
 │   └── web/tool-web/            # web_search + web_fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
 ├── docs/tool-catalog.md         # 三个工具的模型契约
@@ -94,7 +94,7 @@ session
 system-prompt
 tools
 fs                   fs-local
-web                  web-fetch-http, web-search-brave
+web                  web-fetch-http, web-search-deepseek
 tool-fs              → read_file
 tool-web             → web_search, web_fetch
 scope
@@ -160,8 +160,7 @@ pnpm dsh headless   # 目前按设计抛出 not implemented
 
 ## 运行时要求
 
-- `DEEPSEEK_API_KEY`（模型）
-- `BRAVE_SEARCH_API_KEY`（搜索；`web_fetch` 不需要）
+- `DEEPSEEK_API_KEY`（模型与搜索）
 
 参考 [.env.example](.env.example)。
 
@@ -257,7 +256,7 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 为了保持“最小”，骨架主动丢掉了很多东西，但保留了它们的 seam 形状：
 
 - session 只有内存实现，后续可加 JSONL persistence
-- 每个 seam 只提供一个 provider（DeepSeek / local fs / HTTP fetch / Brave）
+- 每个 seam 只提供一个 provider（DeepSeek / local fs / HTTP fetch / DeepSeek Search）
 - 没有 HMR、plugin market、settings UI
 - 没有 MCP、subagent、agent team、workflow、compaction
 - 没有 sandbox / approval / credentials 层；`fs-local` 直接访问进程可访问的路径
