@@ -513,12 +513,6 @@ importers:
         specifier: workspace:*
         version: link:../../../vendor/cordis
 
-  packages/utils/atomic-write:
-    devDependencies:
-      '@dsh-mini/cordis':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis
-
   packages/utils/brand:
     devDependencies:
       '@dsh-mini/cordis':
