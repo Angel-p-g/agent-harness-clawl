@@ -4,12 +4,5 @@
  */
 
 export type {
-  DshBundleManifest,
-  DshClientManifest,
-  DshEnginesManifest,
-  DshManifest,
-  DshPackageManifest,
-  DshProfileManifest,
   LocalizedText,
-  PluginLocalizedMeta,
 } from './types.ts'
