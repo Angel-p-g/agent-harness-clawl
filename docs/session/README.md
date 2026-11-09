@@ -9,7 +9,6 @@
 | [surface](surface.md) | 模型可见表面折叠与消息投影 | `foldSurface` 重放日志 |
 | [request-header](request-header.md) | 请求头折叠与逐字段比较 | `foldRequestHeader`/`headerEquals` |
 | [repair](repair.md) | 尾部工具恢复与 turn/step 闭合 | `ToolCallRecovery`/`interruptedTurnClosers` |
-| [fork](fork.md) | 分叉种子构建 | `buildForkSeed` |
 | [preparation](preparation.md) | 未发布会话的所有权 | `SessionPreparation` |
 | [tool-history](tool-history.md) | 工具定义历史投影（内部） | `ToolHistoryProjection` |
 | [known-event-types](known-event-types.md) | 已知事件目录（生成） | `KNOWN_SESSION_EVENT_TYPES` |

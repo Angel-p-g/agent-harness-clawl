@@ -1,6 +1,6 @@
 /**
- * Pending tool-result recovery shared by failed live steps, interrupted logs,
- * and fork seeds. Tail repair preserves closed steps and supplies only missing
+ * Pending tool-result recovery shared by failed live steps and interrupted
+ * logs. Tail repair preserves closed steps and supplies only missing
  * tool results and lifecycle boundaries, with cause-specific retry guidance.
  * @module @dsh-mini/session/repair
  */
@@ -19,24 +19,20 @@ export const TOOL_OUTCOME_UNKNOWN = 'TOOL_OUTCOME_UNKNOWN'
 
 /**
  * Why an open tail turn is closed with synthetic events: `interrupted` is
- * crash recovery over a persisted log; `forked` is a fork seed cut inside the
- * source's open turn. The cause selects the synthetic `turn/end` reason, the
- * model-visible wording of synthetic error tool results, and the
- * deterministic synthetic message-id prefix. The error codes
- * ({@link TOOL_NOT_STARTED} / {@link TOOL_OUTCOME_UNKNOWN}) are shared: both
- * causes state the same fact about the call's recorded lifecycle.
+ * crash recovery over a persisted log. The cause selects the synthetic
+ * `turn/end` reason, the model-visible wording of synthetic error tool
+ * results, and the deterministic synthetic message-id prefix. The error codes
+ * ({@link TOOL_NOT_STARTED} / {@link TOOL_OUTCOME_UNKNOWN}) state the same
+ * fact about the call's recorded lifecycle, differing only in whether the
+ * call was recorded as started.
  */
-export type OpenTurnCloseCause = { readonly kind: 'interrupted' } | { readonly kind: 'forked' }
+export type OpenTurnCloseCause = { readonly kind: 'interrupted' }
 
 /** Model-visible wording of the synthetic error tool results, keyed by cause. */
 const CLOSER_TEXT = {
   interrupted: {
     started: 'The tool call was interrupted after it was recorded, but no result was durably recorded. Its outcome is unknown. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.',
     notStarted: 'The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.',
-  },
-  forked: {
-    started: 'The history inherited by this branch records this tool call starting but does not include its result. The parent session may have completed it after the fork point. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.',
-    notStarted: 'The history inherited by this branch has no record of this tool call starting. The parent session may have executed it after the fork point. Decide whether to retry from the tool semantics: retry only if the operation is read-only or idempotent; if it may have side effects, first verify external state or ask the user. Do not retry blindly.',
   },
 } as const
 
@@ -106,7 +102,7 @@ export class ToolCallRecovery {
   private readonly pendingCalls = new Map<ToolCallId, { turn: number; step: number; callSeq?: SessionSeqType }>()
   private last: Pick<SessionEvent, 'seq' | 'time'> | undefined
 
-  /** @param cause - defaults to interrupted live/crash recovery; fork-seed construction supplies its own cause. */
+  /** @param cause - defaults to interrupted live/crash recovery. */
   constructor(private readonly cause: OpenTurnCloseCause = { kind: 'interrupted' }) {}
 
   /**
@@ -199,9 +195,7 @@ export class ToolCallRecovery {
 
 /**
  * Crash-recovery entry point: synthetic closers that balance a persisted log
- * whose tail turn was interrupted. Used by crash-recovery callers; fork
- * seeds receive their `forked`-cause closers through `buildForkSeed` in
- * `./fork.ts`.
+ * whose tail turn was interrupted.
  *
  * @param events - the persisted log to scan, possibly ending inside an open turn.
  * @returns the synthetic `interrupted` closer events to append after `events`; empty when the log is already balanced.

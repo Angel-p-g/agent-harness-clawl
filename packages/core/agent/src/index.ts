@@ -58,15 +58,15 @@ export type AgentSetup = (
  * Options for programmatically creating an agent through the registry factory
  * ({@link AgentRegistry.create}). The caller supplies the single live
  * `sessionId` shared by the agent registry and session log (e.g. an
- * ACP-generated id), plus optional session metadata (the validated `cwd`, fork
- * lineage); the factory creates the session and agent under that identity.
+ * ACP-generated id), plus optional session metadata (the validated `cwd`,
+ * inherited lineage); the factory creates the session and agent under that identity.
  */
 export interface CreateAgentOptions {
   /** The live agent/session identity. */
   readonly sessionId: SessionId
   /**
    * Session creation metadata: validated absolute `cwd`, `parentSession`
-   * fork lineage, the `isSeeded` fork marker, the coarse `origin`
+   * lineage, the `isSeeded` seed marker, the coarse `origin`
    * classification, and the `delegationDepth` recursion budget. Mirrors the
    * `cwd`/`parentSession`/`isSeeded`/`origin`/`delegationDepth` fields of
    * {@link CreateSessionOptions.meta} in dsh-session (the internal-only
@@ -83,11 +83,11 @@ export interface CreateAgentOptions {
     readonly delegationDepth?: number
     readonly agentPreset?: string
   }
-  /** Exact fork-inherited prefix length when the session metadata sets `isSeeded`. */
+  /** Exact inherited prefix length when the session metadata sets `isSeeded`. */
   readonly inheritedEventCount?: SessionLogOffset
   /**
-   * Initial replay/fork history, contiguous from seq 0 with lossless-JSON data.
-   * A fork supplies an exact parent prefix, its inherited marker, and closers
+   * Initial replay history, contiguous from seq 0 with lossless-JSON data.
+   * A restored seed supplies an exact parent prefix, its inherited marker, and closers
    * for the open tail. Previously closed steps and turns remain unchanged.
    * The factory validates and snapshots the seed before publication.
    */

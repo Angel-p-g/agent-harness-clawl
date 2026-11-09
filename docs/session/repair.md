@@ -20,5 +20,4 @@ console.log(closers.map(e => e.type))            // ['tool/result', 'step/end', 
 ## 说明
 
 - `ToolCallRecovery.observe` 消费提交事件，`results()` 按 assistant 顺序产出合成错误 `tool/result`，错误码为 `TOOL_NOT_STARTED` / `TOOL_OUTCOME_UNKNOWN`。
-- 合成结果的措辞由 `OpenTurnCloseCause` 决定：`interrupted`（崩溃恢复）与 `forked`（分叉种子）给出不同的重试建议。
-- `buildForkSeed`（见 fork 文档）用 `{ kind: 'forked' }` 复用同一套闭合逻辑。
+- 合成结果的措辞由 `OpenTurnCloseCause` 决定：`interrupted`（崩溃恢复）给出重试建议。

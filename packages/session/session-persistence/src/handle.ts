@@ -62,7 +62,7 @@ export interface SessionHandle extends AsyncDisposable {
   /** The immutable stored header, fixed at `create`/`open`. */
   readonly header: SessionHeader
   /**
-   * Exact fork-inherited prefix length stored with the log; `0` when
+   * Exact inherited prefix length stored with the log; `0` when
    * `header.isSeeded` is false. Storage metadata paired with the header for
    * every body read, never part of the replayable event log.
    */

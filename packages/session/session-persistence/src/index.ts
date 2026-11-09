@@ -72,7 +72,7 @@ export interface SessionPersistenceCreateOptions {
   /** Optional cancellation observed before backend work starts. */
   readonly signal?: AbortSignal
   /**
-   * Exact fork-inherited prefix length. Required when `header.isSeeded` is
+   * Exact inherited prefix length. Required when `header.isSeeded` is
    * true and must be omitted (or `0`) otherwise; the backend refuses a
    * mismatch at create.
    */
@@ -81,13 +81,13 @@ export interface SessionPersistenceCreateOptions {
 
 /**
  * Logical Session header paired with its exact inherited cut for body-bearing
- * storage operations. `isSeeded` marks fork lineage on the header; the
+ * storage operations. `isSeeded` marks inherited lineage on the header; the
  * numeric cut travels beside it, never inside the replayable event log.
  */
 export interface SessionStorageMetadata {
   /** Validated immutable Session header. */
   readonly meta: SessionHeader
-  /** Number of leading events inherited from the Session's fork parent. */
+  /** Number of leading events inherited from the Session's seed source. */
   readonly inheritedEventCount: SessionLogOffset
 }
 

@@ -252,7 +252,7 @@ agent-loop
 - MCP 与外部工具协议
 - subagent、agent team、workflow
 - 上下文压缩、token meter、session title
-- 会话持久化与 fork/resume
+- 会话持久化与 resume（崩溃恢复）
 - sandbox、approval、credentials、telemetry
 - plugin market、HMR、settings
 

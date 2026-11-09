@@ -88,7 +88,7 @@ export interface ProjectionDefinition<K extends string, S> {
   /**
    * State for the empty log and its immutable Session metadata.
    * @param header - immutable metadata for the Session being projected.
-   * @param inheritedEventCount - exact fork-inherited prefix length.
+   * @param inheritedEventCount - exact inherited prefix length.
    * @returns the initial state.
    */
   init(header: SessionHeader, inheritedEventCount: SessionLogOffset): NoInfer<S>
@@ -701,7 +701,7 @@ export class SessionProjectionRegistry extends Service {
    * @param events - the stored events with `seq >= baseSeq`, in seq order.
    * @param baseSeq - the seq `events` starts at (its first event's seq when non-empty).
    * @param header - immutable metadata for the Session being restored.
-   * @param inheritedEventCount - exact fork-inherited prefix length supplied to unit initialization.
+   * @param inheritedEventCount - exact inherited prefix length supplied to unit initialization.
    * @returns the snapshot cut at the supplied log end (`asOfSeq` is the last
    *   supplied event's seq, `baseSeq - 1` for an empty tail) plus the
    *   refreshed checkpoint rows at that cut, ready for a durable write-back.

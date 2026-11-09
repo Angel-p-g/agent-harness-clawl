@@ -1,6 +1,6 @@
 # index — Session 与 SessionStore
 
-事件溯源会话服务：`Session` 是一份只追加的事件日志与派生出的 LLM 消息历史；`SessionStore` 是内存存储，负责会话的创建、进入、发布与分叉。持久化是插件职责（订阅 `session/event`、在 `session/flush` 落盘）。
+事件溯源会话服务：`Session` 是一份只追加的事件日志与派生出的 LLM 消息历史；`SessionStore` 是内存存储，负责会话的创建、进入与发布。持久化是插件职责（订阅 `session/event`、在 `session/flush` 落盘）。
 
 对应源码：[packages/core/session/src/index.ts](../../packages/core/session/src/index.ts)
 

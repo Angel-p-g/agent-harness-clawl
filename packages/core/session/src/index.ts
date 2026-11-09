@@ -22,9 +22,6 @@ import { foldRequestHeader } from './request-header.ts'
 import { ToolHistoryProjection } from './tool-history.ts'
 import type { ToolHistory } from '@dsh-mini/llm'
 
-import { buildForkSeed } from './fork.ts'
-
-export { buildForkSeed } from './fork.ts'
 export * from './types.ts'
 export { SessionPreparation } from './preparation.ts'
 export type { SessionPreparationOptions } from './preparation.ts'
@@ -471,7 +468,7 @@ let commitPluginRecord: (session: Session, type: PluginRecordType, data: unknown
  * type is declared in {@link PluginRecordMap}, outside {@link SessionEventMap}.
  * The plugin record catalog lists it separately from released event schemas.
  * A reader that does not recognize the type retains and skips the record, which never
- * enters the model-visible surface, and fork and resume carry it with the rest
+ * enters the model-visible surface, and restore and resume carry it with the rest
  * of the log. A Session format migration retains records on a best-effort
  * basis, so a record holds plugin-owned state that its owner can lose without
  * changing how the rest of the log is interpreted.
@@ -519,7 +516,7 @@ export function pluginRecordOf(event: SessionEvent): PluginRecord | undefined {
  *
  * Plain class (not a Service) — create live instances via
  * `ctx.sessions.create()` and detached instances via {@link create}.
- * Seeding with an existing event log replays/forks a session.
+ * Seeding with an existing event log replays a session.
  * @typert object
  */
 export class Session {
@@ -534,7 +531,7 @@ export class Session {
 
   /**
    * Detached, deep-frozen creation metadata (format version, cwd, lineage,
-   * and whether fork history exists). Supplied by the store via `ctx.sessions.create()`. When a
+   * and whether inherited history exists). Supplied by the store via `ctx.sessions.create()`. When a
    * `Session` is created without a store-owned header, a minimal header is
    * synthesized (stamped with the current {@link SESSION_FORMAT_VERSION}) so
    * `session.header` is always present. Kept out of the event log — it is a
@@ -542,7 +539,7 @@ export class Session {
    */
   readonly header: SessionHeader
 
-  /** Number of leading events inherited from this Session's fork parent. */
+  /** Number of leading events inherited from this Session's seed source. */
   readonly inheritedEventCount: SessionLogOffset
 
   /** The session identity, derived from its durable header's single copy. */
@@ -556,17 +553,17 @@ export class Session {
    * marker appended before the store attaches occupies this seq without
    * publishing either; otherwise this seq is available for the next append.
    *
-   * This in-process offset is not persisted. A fork seed can already contain
+   * This in-process offset is not persisted. A restored seed can already contain
    * the child's inherited marker and synthetic closers, so its child-owned
    * history starts at {@link inheritedEventCount}, before this offset. A
    * resumed Session's seed contains its full stored log, while its inherited
-   * count keeps the durable fork cut. Consumers needing complete canonical
+   * count keeps the durable inherited cut. Consumers needing complete canonical
    * history start at seq 0.
    */
   readonly firstLiveSeq: SessionLogOffset
 
   /**
-   * First event produced for this object lifecycle. A new fork includes its
+   * First event produced for this object lifecycle. A new seeded session includes its
    * child-owned seed marker and closers; a restored Session starts after its
    * complete stored prefix. This in-process capture offset is not persisted.
    */
@@ -576,9 +573,9 @@ export class Session {
    * Create a detached session by validating and snapshotting borrowed seed
    * events and storage metadata.
    * @param id - session identity.
-   * @param seed - optional borrowed replay or fork events.
+   * @param seed - optional borrowed replay events.
    * @param header - optional borrowed storage metadata.
-   * @param inheritedEventCount - exact fork-inherited prefix length for a seeded header.
+   * @param inheritedEventCount - exact inherited prefix length for a seeded header.
    * @param projections - pure interpreters for plugin-owned message changes.
    * @returns a detached session.
    * @throws when a seed event requires a missing message interpreter or fails validation.
@@ -602,7 +599,7 @@ export class Session {
    * @param id - restored session identity.
    * @param seed - independently owned or deeply frozen events.
    * @param header - independently owned storage metadata.
-   * @param inheritedEventCount - exact fork-inherited prefix length decoded from storage.
+   * @param inheritedEventCount - exact inherited prefix length decoded from storage.
    * @param eventState - aliasing state carried from the operation that produced the seed.
    * @param projections - pure interpreters for plugin-owned message changes.
    * @returns a restored detached session.
@@ -638,7 +635,7 @@ export class Session {
     const restoredHeader = mode === 'snapshot' ? undefined : validateRestoredSessionHeader(id, header)
     if (seed !== undefined) {
       // Validate the seed to the SAME invariants `append` enforces, so a
-      // replay/fork (`ctx.sessions.create(id, { seed })`) cannot construct a
+      // replay (`ctx.sessions.create(id, { seed })`) cannot construct a
       // live log that no persistence backend could store: each event's `data`
       // must be JSON-serializable, and `seq` must be contiguous from 0 (the
       // `seq = log.length` contract the whole system relies on). Without this,
@@ -737,7 +734,7 @@ export class Session {
   }
 
   /**
-   * Return this Session's events after its fork-inherited prefix.
+   * Return this Session's events after its inherited prefix.
    * @deprecated Existing logic may remain unmigrated for now, but new calls are prohibited.
    * See the [Agent Note](../../../../.agents/notes/implemented/architecture/2026-09-09-deprecate-synchronous-session-event-reads.md).
    * @returns a fresh array containing child-owned events in log order.
@@ -748,7 +745,7 @@ export class Session {
   }
 
   /**
-   * Whether one existing event position is outside the fork-inherited prefix.
+   * Whether one existing event position is outside the inherited prefix.
    * @param seq - event position in this Session.
    * @returns true when the event belongs to this Session rather than its parent.
    */
@@ -1030,30 +1027,6 @@ export class Session {
   }
 }
 
-/** A fork source: either the live session object or its live store id. */
-export type SessionForkSource = Session | SessionId
-
-/**
- * Rejection codes for session forking: the fork source id is unknown to the
- * live store (`SESSION_NOT_FOUND`) or names a session object that is not the
- * store's live instance (`SESSION_NOT_LIVE`); the requested child id is
- * already taken (`SESSION_ALREADY_EXISTS`); or the boundary is not a contiguous
- * existing seq (`INVALID_BOUNDARY`).
- */
-export type SessionForkErrorCode =
-  | 'SESSION_NOT_FOUND'
-  | 'SESSION_NOT_LIVE'
-  | 'SESSION_ALREADY_EXISTS'
-  | 'INVALID_BOUNDARY'
-
-/** Typed error for session fork rejections. */
-export class SessionForkError extends Error {
-  constructor(message: string, public readonly code: SessionForkErrorCode) {
-    super(message)
-    this.name = 'SessionForkError'
-  }
-}
-
 /**
  * In-memory session store (`ctx.sessions`).
  *
@@ -1072,7 +1045,7 @@ export class SessionStore extends Service {
   }
 
   /**
-   * Register one event interpreter for live creation, restore, and fork.
+   * Register one event interpreter for live creation and restore.
    * Disposing the contribution makes sessions that used it refuse further derivation.
    * @param projection - pure definition owned by the event's plugin.
    * @returns the fiber-owned disposer.
@@ -1105,7 +1078,7 @@ export class SessionStore extends Service {
   /**
    * Create a session owned by the calling fiber: disposing that fiber stops
    * event notification and removes the session from the store. `options.seed`
-   * populates the session with a copy of those events (replay/fork);
+   * populates the session with a copy of those events (replay);
    * `options.meta` attaches creation metadata (validated absolute `cwd`, seed
    * and parent lineage, and delegation depth) as the immutable
    * {@link SessionHeader} (the store fills `version`/`id`/`createdAt`).
@@ -1382,91 +1355,6 @@ export class SessionStore extends Service {
    */
   list(): Session[] {
     return [...this.store.values()].map(entry => entry.session)
-  }
-
-  /**
-   * Create an independent live session from an exact prefix of a live source.
-   * `boundary` is an inclusive source event seq; omitted means the source's
-   * current last event. An open tail receives synthetic tool results and
-   * step/turn closers with the forked cause. Closed steps and turns remain
-   * unchanged, including any failed tool calls already missing results.
-   * `inheritedEventCount` counts only copied source events, excluding these closers.
-   *
-   * @param source - Live source session object or id.
-   * @param boundary - Inclusive source event seq to fork through; omitted means
-   *   the source's current last event, and omitted on an empty source forks an
-   *   empty child.
-   * @param childSessionId - Optional child session id; omitted delegates to
-   *   `SessionStore`'s id policy.
-   * @returns The created live child session.
-   */
-  fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionId): Session {
-    if (childSessionId !== undefined && this.get(childSessionId) !== undefined) {
-      throw new SessionForkError(`session "${childSessionId}" already exists`, 'SESSION_ALREADY_EXISTS')
-    }
-    const liveSource = this._resolveForkSource(source)
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing fork snapshot read; migration deferred.
-    const events = liveSource.snapshotEvents()
-    const resolved = this._forkBoundary(liveSource.id, events, boundary)
-    const seed = resolved === undefined ? [] : buildForkSeed(events, resolved)
-    return this.create(childSessionId, {
-      seed,
-      inheritedEventCount: SessionLogOffset(resolved === undefined ? 0 : resolved + 1),
-      meta: {
-        ...liveSource.header.cwd !== undefined ? { cwd: liveSource.header.cwd } : {},
-        isSeeded: true,
-      },
-    })
-  }
-
-  private _forkBoundary(
-    sessionId: SessionId, events: readonly SessionEvent[], requestedBoundary: SessionSeq | undefined,
-  ): SessionSeq | undefined {
-    const lastEvent = events.at(-1)
-    let boundary: SessionSeq
-    if (requestedBoundary !== undefined) {
-      boundary = requestedBoundary
-    } else {
-      if (lastEvent === undefined) return undefined
-      boundary = lastEvent.seq
-    }
-    if (!Number.isSafeInteger(boundary) || boundary < 0) {
-      throw new SessionForkError(
-        `fork boundary for session "${sessionId}" must be a non-negative safe integer, got ${String(boundary)}`,
-        'INVALID_BOUNDARY',
-      )
-    }
-    if (boundary >= events.length) {
-      const lastSeq = lastEvent?.seq
-      throw new SessionForkError(
-        `fork boundary ${boundary} does not exist in session "${sessionId}" (last seq: ${lastSeq ?? 'none'})`,
-        'INVALID_BOUNDARY',
-      )
-    }
-
-    const boundaryEvent = events[boundary]
-    if (boundaryEvent === undefined || boundaryEvent.seq !== boundary) {
-      throw new SessionForkError(
-        `fork boundary ${boundary} does not match a contiguous event seq in session "${sessionId}"`,
-        'INVALID_BOUNDARY',
-      )
-    }
-    return boundary
-  }
-
-  private _resolveForkSource(source: SessionForkSource): Session {
-    if (typeof source === 'string') {
-      const session = this.get(source)
-      if (session === undefined) throw new SessionForkError(`session "${source}" not found`, 'SESSION_NOT_FOUND')
-      return session
-    }
-
-    const live = this.get(source.id)
-    if (live === undefined) {
-      throw new SessionForkError(`session "${source.id}" not found`, 'SESSION_NOT_FOUND')
-    }
-    if (live !== source) throw new SessionForkError(`session "${source.id}" is not the live store instance`, 'SESSION_NOT_LIVE')
-    return source
   }
 
 }

@@ -105,13 +105,14 @@ export interface SessionHeader {
   /** Absolute working directory the session was created in (if any). */
   readonly cwd?: string
   /**
-   * Direct creator of a subagent Session. Ordinary forks omit this field;
-   * historical ordinary forks may retain their source id here. Presence alone
-   * does not classify a Session as a subagent; use `origin` for that distinction.
+   * Direct creator of a subagent Session. Non-subagent sessions omit this
+   * field; historical non-subagent sessions may retain their source id here.
+   * Presence alone does not classify a Session as a subagent; use `origin` for
+   * that distinction.
    */
   readonly parentSession?: SessionId
   /**
-   * Whether this Session contains a fork-inherited event prefix. The exact prefix
+   * Whether this Session contains an inherited event prefix. The exact prefix
    * length is Session state rather than ordinary header metadata.
    */
   readonly isSeeded: boolean
@@ -136,21 +137,21 @@ export interface SessionHeader {
 }
 
 /**
- * Options for creating a {@link Session} via the store. `seed` replays/forks
+ * Options for creating a {@link Session} via the store. `seed` replays
  * an existing event log; `meta` carries the caller-supplied storage fields the
  * store folds into a {@link SessionHeader}.
  */
 export interface CreateSessionOptions {
-  /** Initial replay or fork history supplied at construction. */
+  /** Initial replay history supplied at construction. */
   readonly seed?: readonly SessionEvent[]
   /**
-   * Exact fork-inherited prefix length when `meta.isSeeded` is true. The
+   * Exact inherited prefix length when `meta.isSeeded` is true. The
    * constructor appends the child-owned tagged marker at the cut unless
-   * the seed already includes it followed by child-owned fork closers.
+   * the seed already includes it followed by child-owned closers.
    */
   readonly inheritedEventCount?: SessionLogOffset
   /**
-   * Storage metadata read once before publication. `isSeeded` marks fork
+   * Storage metadata read once before publication. `isSeeded` marks inherited
    * lineage; supplying replay history alone does not make it inherited.
    */
   readonly meta?: {
@@ -179,7 +180,7 @@ export interface RestoredSessionOptions {
   readonly seed: SessionEvent[]
   /** Independently owned storage metadata to validate and freeze in place. */
   readonly meta: SessionHeader
-  /** Exact number of fork-inherited leading events decoded from storage. */
+  /** Exact number of inherited leading events decoded from storage. */
   readonly inheritedEventCount: SessionLogOffset
   /** Aliasing state carried from the operation that produced the seed. */
   readonly eventState: SessionSeedEventState
@@ -225,13 +226,6 @@ export interface TurnEndReasonMap {
    * the events recorded before the crash remain intact.
    */
   interrupted: { kind: 'interrupted' }
-  /**
-   * Fork-seed construction closed a turn that was still open at the fork
-   * boundary in the source session. Only fork seeds carry this marker — the
-   * loop never emits it — and the source events before the boundary remain
-   * intact in the child.
-   */
-  forked: { kind: 'forked' }
 }
 
 /** The union over {@link TurnEndReasonMap} — why a turn ended; plugins extend it by merging variants into the map. */
@@ -271,7 +265,7 @@ export interface RequestContext {
 /**
  * Why a `request/header` snapshot was appended: `'initial'` — the log's first
  * header (a new conversation); `'resume'` — a loop instance's first request
- * over a log that already has header events (process restart, fork seed);
+ * over a log that already has header events (process restart, restored seed);
  * `'change'` — a later request used a different header; `'series'` — an unchanged
  * header began an explicitly distinct message series or followed a surface
  * replacement. Other reasons carry `startsSeries` when a new series coincides.
@@ -410,20 +404,19 @@ export interface SessionEventMap {
   'request/context': RequestContext
   /**
    * Separates inherited or restored history from later lifecycle-owned work.
-   * This log-only marker need not be at {@link Session.firstLiveSeq}: a fork
-   * seed can already contain its tagged marker and child-owned synthetic
-   * closers before construction.
+   * This log-only marker need not be at {@link Session.firstLiveSeq}: a
+   * restored log can already contain its tagged marker and synthetic closers
+   * before construction.
    *
-   * A fresh fork child owns one `{ inherited: true }` marker at its exact
+   * A restored session owns one `{ inherited: true }` marker at its exact
    * inherited-prefix cut, even when that prefix ends in an ancestor marker.
-   * `buildForkSeed` appends that marker before any synthetic closers; the
-   * `Session` constructor supplies it when given only the inherited prefix.
-   * The last tagged marker is the current Session's cut; untagged markers
-   * keep ordinary restore and replay lifecycle boundaries.
+   * The `Session` constructor supplies it when given only the inherited
+   * prefix. The last tagged marker is the current Session's cut; untagged
+   * markers keep ordinary restore and replay lifecycle boundaries.
    *
-   * Only the `Session` constructor and `buildForkSeed` may create this marker.
-   * Session append does not reject other writers, so a plugin appending one
-   * would silently classify every live bracket before it as seed history.
+   * Only the `Session` constructor may create this marker. Session append
+   * does not reject other writers, so a plugin appending one would silently
+   * classify every live bracket before it as seed history.
    *
    * An owner of a standalone open/close bracket (`compaction/start` …
    * `compaction/end`) reads it because seed history and live work are otherwise
