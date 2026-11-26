@@ -5,6 +5,7 @@ import { SessionId } from '@dsh-mini/session'
 import { bootProfile } from '../apps/cli/src/boot.ts'
 import { parseArgs } from '../apps/cli/src/args.ts'
 import { displayWidth, stripAnsi, truncate } from '../apps/cli/src/format.ts'
+import { createEditorTheme, createMarkdownTheme, createPalette } from '../apps/cli/src/theme.ts'
 
 test('parseArgs defaults to the headless profile', () => {
   const options = parseArgs([])
@@ -26,6 +27,21 @@ test('truncate keeps ANSI styling and respects the column budget', () => {
   assert.equal(displayWidth(clipped), 6)
   assert.ok(stripAnsi(clipped).endsWith('…'))
   assert.ok(clipped.startsWith('\x1b[38;5;245m'))
+})
+
+test('pi-tui themes resolve through the shared palette', () => {
+  const palette = createPalette('truecolor')
+  const markdown = createMarkdownTheme(palette)
+  assert.equal(markdown.code('x'), palette.code('x'))
+  assert.equal(markdown.link('x'), palette.link('x'))
+  assert.equal(markdown.listBullet('x'), palette.muted('x'))
+  const editor = createEditorTheme(palette)
+  assert.equal(editor.borderColor('x'), palette.faint('x'))
+  assert.equal(editor.selectList.selectedText('x'), palette.text('x'))
+
+  const plain = createMarkdownTheme(createPalette('none'))
+  assert.equal(plain.code('x'), 'x')
+  assert.equal(plain.link('x'), 'x')
 })
 
 test('bootProfile starts every plugin and resolves agent tools', async () => {

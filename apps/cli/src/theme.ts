@@ -1,4 +1,5 @@
 /** TUI color tokens and ANSI styling. @module */
+import type { EditorTheme, MarkdownTheme, SelectListTheme } from '@earendil-works/pi-tui'
 
 /** Terminal color capability. */
 export type ColorLevel = 'none' | '16' | '256' | 'truecolor'
@@ -40,8 +41,12 @@ export interface Palette {
   error(value: string): string
   /** User-message band: secondary text on the surface background. */
   band(value: string): string
-  /** Input band with the same surface background. */
-  input(value: string): string
+  /** Inline code: text on the surface background. */
+  code(value: string): string
+  /** Code block body: secondary text on the surface background. */
+  codeBlock(value: string): string
+  /** Link text: accent plus underline. */
+  link(value: string): string
 }
 
 /** Build the palette for one terminal. */
@@ -67,6 +72,15 @@ export function createPalette(level: ColorLevel = detectColorLevel()): Palette {
   const bandStyle = enabled
     ? (value: string) => `${bg(TOKENS.surface)}${fg(TOKENS.secondary)}${value}\x1b[0m`
     : (value: string) => value
+  const codeStyle = enabled
+    ? (value: string) => `${bg(TOKENS.surface)}${fg(TOKENS.text)}${value}\x1b[0m`
+    : (value: string) => value
+  const codeBlockStyle = enabled
+    ? (value: string) => `${bg(TOKENS.surface)}${fg(TOKENS.secondary)}${value}\x1b[0m`
+    : (value: string) => value
+  const linkStyle = enabled
+    ? (value: string) => `${fg(TOKENS.accent)}\x1b[4m${value}\x1b[24m\x1b[0m`
+    : (value: string) => value
   return {
     level,
     enabled,
@@ -79,7 +93,44 @@ export function createPalette(level: ColorLevel = detectColorLevel()): Palette {
     warning: style(TOKENS.warning),
     error: style(TOKENS.error),
     band: bandStyle,
-    input: bandStyle,
+    code: codeStyle,
+    codeBlock: codeBlockStyle,
+    link: linkStyle,
+  }
+}
+
+/** pi-tui editor colors; autocomplete is unused, but its theme is required. */
+export function createEditorTheme(palette: Palette): EditorTheme {
+  const selectList: SelectListTheme = {
+    selectedPrefix: value => palette.accent(value),
+    selectedText: value => palette.text(value),
+    description: value => palette.muted(value),
+    scrollInfo: value => palette.faint(value),
+    noMatch: value => palette.faint(value),
+  }
+  return { borderColor: value => palette.faint(value), selectList }
+}
+
+/** Markdown element styles mapped onto the TUI palette. */
+export function createMarkdownTheme(palette: Palette): MarkdownTheme {
+  const bold = (value: string): string => `\x1b[1m${value}\x1b[22m`
+  const italic = (value: string): string => `\x1b[3m${value}\x1b[23m`
+  return {
+    heading: value => palette.text(bold(value)),
+    link: value => palette.link(value),
+    linkUrl: value => palette.faint(value),
+    code: value => palette.code(value),
+    codeBlock: value => palette.codeBlock(value),
+    codeBlockBorder: value => palette.faint(value),
+    quote: value => palette.secondary(value),
+    quoteBorder: value => palette.muted(value),
+    hr: value => palette.faint(value),
+    listBullet: value => palette.muted(value),
+    bold,
+    italic,
+    strikethrough: value => `\x1b[9m${value}\x1b[29m`,
+    underline: value => `\x1b[4m${value}\x1b[24m`,
+    codeBlockIndent: '  ',
   }
 }
 

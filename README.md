@@ -2,7 +2,7 @@
 
 一个按 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 架构风格组织、基于 [Cordis](https://github.com/cordiverse/cordis) v4 的最小 Agent Harness。
 
-> 非官方项目，与 DeepSeek 无关。仓库目前可启动一个最小可用的交互式 TUI：本地文件工具、网页工具、DeepSeek / 豆包 Seed 路由都由 Cordis 插件行装配。
+> 非官方项目，与 DeepSeek 无关。仓库目前可启动一个最小可用的交互式 TUI：本地文件工具、网页工具、DeepSeek / 豆包 Seed 路由都由 Cordis 插件行装配；界面由 [pi-tui](https://github.com/earendil-works/pi) 渲染。
 
 ## 目标
 
@@ -29,6 +29,7 @@
 | `pnpm typecheck` / `pnpm test` | ✅ 通过 |
 | `src/**` 实现 | ✅ 核心 seam、工具与 agent loop 已实现 |
 | 可运行 CLI / TUI | ✅ `pnpm tui` 启动交互界面；`--once` 单轮运行 |
+| TUI 渲染 | ✅ pi-tui `TuiAltScreen` + `ScrollView` / `Editor` / `Markdown` |
 
 ## 设计原则
 
@@ -60,7 +61,7 @@ Cordis 插件树是唯一的运行时结构。CLI 只负责选择 profile、按�
 
 ```text
 dsh-mini/
-├── apps/cli/                    # 可执行入口：参数、profile/bundle/patch 装配、loader 启动
+├── apps/cli/                    # 可执行入口：参数、profile/bundle/patch 装配、loader 启动、pi-tui 界面
 ├── profiles/headless/           # profile：列出 bundle，持有 profile 级 patch
 ├── packages/
 │   ├── bundle/base/             # 共享基础层：全部核心插件行
@@ -177,7 +178,8 @@ pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
 
 界面为全屏交互：输入问题回车发送，`/help` 查看快捷键，`/exit` 或 Ctrl+C
-退出。非交互场景可单轮运行：
+退出。转录区由 pi-tui 的 `ScrollView` 管理，可用鼠标滚轮或 PgUp/PgDn 滚动；
+输入框支持多行编辑，`Shift+Enter` 换行。非交互场景可单轮运行：
 
 ```sh
 pnpm dsh --once "用一句话介绍这个仓库"
@@ -274,6 +276,7 @@ console.log(markdown.filePath) // 绝对路径，例如 output/example.com_index
 - **Node / pnpm 已对齐。** 24.22.2 落在 harness 支持的 Node 24 线上；pnpm 版本逐字一致，依赖安装、frozen lockfile 和构建脚本白名单行为相同。
 - **编译器语义已对齐。** `tsconfig.base.json` 现在使用 harness 的 `target`、`module`、`moduleResolution`、严格性开关和 `@dsh-mini/*` 源路径映射。相对导入按 harness 习惯写显式 `.ts` 后缀，由 `rewriteRelativeImportExtensions` 在构建时改写为 `.js`。根 `tsconfig.json` 仍是 `noEmit` 的单程序检查；harness 的 solution + project references 构建拓扑属于后续生产构建阶段，不影响当前源码开发。
 - **node_modules 使用扁平布局。** `pnpm-workspace.yaml` 设置 `nodeLinker: hoisted`，依赖直接出现在根 `node_modules/`，不再有 `.pnpm/<pkg>/node_modules` 的逐层嵌套；workspace 包自己的 `node_modules/` 只保留指向兄弟包的符号链接。代价是不再严格隔离 peer 依赖。
+- **TUI 使用 pi-tui。** `@earendil-works/pi-tui@1.6.1` 是纯 ESM、无安装脚本，要求 Node ≥22.19（当前 `.local` 的 24.22.2 满足）。界面使用 `TuiAltScreen` 承担备用屏、差分渲染、滚动与鼠标选择；视觉 token 仍集中在 `apps/cli/src/theme.ts`，`docs/tui-style.md` 继续作为设计规范。
 - **Corepack 未启用。** `.local` 里已经有固定版本的 pnpm 可执行文件，`packageManager` 字段也固定为 11.28.5，因此行为等价；如果希望完全走 harness 的 Corepack 流程，执行 `corepack enable` 即可。
 - **Git 暂未安装。** 当前没有 `postinstall` / lefthook / git-backed 功能，骨架不依赖 Git；接入 hooks 或 workspace diff 能力前需要补装 Git 2.26+。
 - **Cordis 版本是有意偏离。** harness 使用自己 vendor 并打过本地补丁的 `@deepseek-ai/cordis@4.0.0-rc.11`，不是公共 npm 上的 `cordis`；dsh-mini 使用公共 `cordis@4.0.0-rc.12`。两者同属 4.0.0-rc 代际，骨架用到的 Context / Service / 事件 / effect API 在公共 rc.12 中都存在。`loader` 与 `include` 跟随公共 Cordis 的 peer 版本（rc.9 / 1.2.0），不能单独降到 harness 的 rc.5 / 1.0.4。Phase 1 的业务代码只依赖 `ctx` 和事件契约，不依赖 fork 私有补丁；如果后续需要 harness 的 loader 补丁，再单独评估 vendor。

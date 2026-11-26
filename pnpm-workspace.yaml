@@ -21,3 +21,7 @@ allowBuilds:
   esbuild: true
   # Native FFI bindings ship as prebuilds fetched/assembled by koffi's install script.
   koffi: true
+
+# pi-tui is pinned and reviewed; its release is newer than the default age gate.
+minimumReleaseAgeExclude:
+  - '@earendil-works/pi-tui@1.6.1'

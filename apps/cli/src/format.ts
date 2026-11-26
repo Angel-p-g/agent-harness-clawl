@@ -99,9 +99,3 @@ export function formatDuration(milliseconds: number): string {
   const seconds = Math.round(milliseconds / 1000)
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
 }
-
-/** Pad a styled string with spaces to exactly `width` display columns. */
-export function padTo(value: string, width: number): string {
-  const padding = width - displayWidth(value)
-  return padding > 0 ? value + ' '.repeat(padding) : value
-}

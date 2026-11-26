@@ -25,12 +25,13 @@
     "@cordisjs/plugin-include": "1.2.0",
     "@dsh-mini/agent": "workspace:*",
     "@dsh-mini/bundle-base": "workspace:*",
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/cordis-plugin-loader": "workspace:*",
     "@dsh-mini/llm": "workspace:*",
     "@dsh-mini/profile-headless": "workspace:*",
     "@dsh-mini/session": "workspace:*",
+    "@earendil-works/pi-tui": "1.6.1",
     "node-addon-require-builtin": "^0.1.4",
-    "@dsh-mini/cordis": "workspace:*",
-    "@dsh-mini/cordis-plugin-loader": "workspace:*",
     "yaml": "2.9.1"
   }
 }

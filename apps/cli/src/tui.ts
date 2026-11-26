@@ -1,10 +1,25 @@
-/** Full-screen ANSI transcript UI for one live agent. @module */
+/** Full-screen transcript UI built on pi-tui. @module */
 import type { Agent, AssistantStreamFrame } from '@dsh-mini/agent'
 import { createUserMessage } from '@dsh-mini/llm'
 import type { SessionEvent } from '@dsh-mini/session'
-import readline from 'node:readline'
-import { compactJson, displayWidth, formatDuration, padTo, truncate, wrapText } from './format.ts'
-import type { Palette } from './theme.ts'
+import {
+  Container,
+  Editor,
+  Markdown,
+  ProcessTerminal,
+  ScrollView,
+  Spacer,
+  Text,
+  TuiAltScreen,
+  VStack,
+  matchesKey,
+  truncateToWidth,
+  type Component,
+  type EditorTheme,
+  type TUI,
+} from '@earendil-works/pi-tui'
+import { compactJson, formatDuration, wrapText } from './format.ts'
+import { createEditorTheme, createMarkdownTheme, type Palette } from './theme.ts'
 
 /** Construction options for {@link Tui}. */
 export interface TuiOptions {
@@ -17,12 +32,7 @@ export interface TuiOptions {
   onExit: () => Promise<void>
 }
 
-type Entry =
-  | { kind: 'banner' }
-  | { kind: 'user'; text: string }
-  | { kind: 'assistant'; text: string; streaming: boolean }
-  | { kind: 'tool'; callId: string; name: string; args: string; startedAt: number; state: 'running' | 'done' | 'error'; endedAt?: number; error?: string }
-  | { kind: 'notice'; text: string; tone: 'faint' | 'error' }
+type EntryKind = 'banner' | 'user' | 'assistant' | 'tool' | 'notice'
 
 type TurnState = 'ready' | 'cancelled' | 'error'
 
@@ -34,44 +44,58 @@ const WORDMARK = [
   'DDDD   SSSS  H   H',
 ]
 
-const MAX_COMPOSER_LINES = 6
+const HINTS = '/help 帮助 · Esc 取消 · Ctrl+C 取消或退出 · Shift+Enter 换行'
+const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /exit 退出`
 
 /** One interactive TUI instance. */
 export class Tui {
   private readonly palette: Palette
-  private readonly entries: Entry[] = [{ kind: 'banner' }]
-  private assistant: Extract<Entry, { kind: 'assistant' }> | undefined
-  private turnState: TurnState = 'ready'
-  private errorNotified = false
-  private scroll = 0
-  private closed = false
-  private renderTimer: NodeJS.Timeout | undefined
+  private readonly tui: TuiAltScreen
+  private readonly transcript = new Container()
+  private readonly editor: Editor
+  private readonly tools = new Map<string, ToolView>()
   private readonly disposers: Array<() => void> = []
 
-  private readonly buffer: string[] = []
-  private cursor = 0
-  private readonly history: string[] = []
-  private historyIndex = 0
-  private readonly segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  private lastKind: EntryKind | undefined
+  private assistant: AssistantView | undefined
+  private assistantSpacer: Spacer | undefined
+  private assistantPrevious: EntryKind | undefined
+  private runningTools = 0
+  private turnState: TurnState = 'ready'
+  private errorNotified = false
+  private closed = false
 
   constructor(private readonly options: TuiOptions) {
     this.palette = options.palette
+    this.tui = new TuiAltScreen(new ProcessTerminal())
+    this.editor = new Composer(this.tui, createEditorTheme(this.palette), this.palette)
+    this.editor.onSubmit = text => this.submit(text)
+
+    const scroll = new ScrollView(this.transcript, {
+      follow: 'end',
+      primary: true,
+      overscroll: 'chain',
+      scrollbar: 'auto',
+    })
+    const status = new LineView(2, () => this.statusLine())
+    const session = new LineView(2, () => this.palette.faint(`› 会话: ${this.options.agent.session.id}`))
+    const footer = new VStack([
+      { component: this.editor, basis: 'auto', shrink: 0, minSize: 1 },
+      { component: status, basis: 1 },
+      { component: session, basis: 1 },
+    ])
+    this.tui.setLayoutRoot(new VStack([
+      { component: scroll, basis: 0, grow: 1, minSize: 1 },
+      { component: footer, basis: 'auto', shrink: 1, minSize: 1 },
+    ]))
   }
 
-  /** Enter the alternate screen, subscribe to the agent, and start reading keys. */
+  /** Enter the alternate screen, subscribe to the agent, and focus the editor. */
   start(): void {
     const { ctx, agent } = this.options
-    process.stdout.write('\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J')
-    readline.emitKeypressEvents(process.stdin)
-    if (process.stdin.isTTY) process.stdin.setRawMode(true)
-    process.stdin.setEncoding('utf8')
-    process.stdin.resume()
-    const onKey = (sequence: string | undefined, key: readline.Key): void => this.onKey(sequence, key)
-    process.stdin.on('keypress', onKey)
-    process.stdout.on('resize', this.onResize)
+    this.renderBanner()
     this.disposers.push(
-      () => process.stdin.off('keypress', onKey),
-      () => process.stdout.off('resize', this.onResize),
+      this.tui.addInputListener(this.onInput),
       ctx.on('session/event', (session, event) => {
         if (session === agent.session) this.onSession(event)
       }),
@@ -90,10 +114,43 @@ export class Tui {
         this.requestRender()
       }),
     )
-    this.requestRender(0)
+    this.tui.start()
+    this.tui.setFocus(this.editor)
+    this.requestRender()
   }
 
-  private readonly onResize = (): void => this.requestRender()
+  private renderBanner(): void {
+    const lines = WORDMARK.map(line => this.palette.text(line))
+    lines.push('', this.palette.secondary('agent-harness'), this.palette.muted(HINTS))
+    this.transcript.addChild(new Text(lines.join('\n'), 2, 0))
+    this.transcript.addChild(new Spacer(1))
+    this.lastKind = 'banner'
+  }
+
+  private readonly onInput = (data: string): { consume: true } | undefined => {
+    if (this.closed) return { consume: true }
+    if (matchesKey(data, 'ctrl+c')) {
+      if (this.options.agent.status === 'running') {
+        this.options.agent.cancel({ kind: 'user' })
+        this.turnState = 'cancelled'
+        this.requestRender()
+      } else {
+        void this.shutdown()
+      }
+      return { consume: true }
+    }
+    if (matchesKey(data, 'ctrl+d') && this.editor.getText().length === 0) {
+      void this.shutdown()
+      return { consume: true }
+    }
+    if (matchesKey(data, 'escape') && this.options.agent.status === 'running') {
+      this.options.agent.cancel({ kind: 'user' })
+      this.turnState = 'cancelled'
+      this.requestRender()
+      return { consume: true }
+    }
+    return undefined
+  }
 
   private onSession(event: SessionEvent): void {
     switch (event.type) {
@@ -103,34 +160,39 @@ export class Tui {
           .filter(block => block.type === 'text')
           .map(block => block.type === 'text' ? block.text : '')
           .join('\n')
-        if (text.length > 0) this.entries.push({ kind: 'user', text })
+        if (text.length > 0) this.appendUser(text)
         break
       }
       case 'tool/call': {
-        this.entries.push({
-          kind: 'tool',
-          callId: String(event.data.callId),
+        const view = new ToolView({
           name: event.data.name,
           args: compactJson(event.data.arguments),
           startedAt: event.time,
-          state: 'running',
-        })
+        }, this.palette)
+        const callId = String(event.data.callId)
+        this.tools.set(callId, view)
+        this.runningTools++
+        this.addBlock(view, 'tool')
         break
       }
       case 'tool/result': {
-        const callId = String(event.data.message.toolCallId)
-        const entry = this.entries.findLast(
-          item => item.kind === 'tool' && item.callId === callId && item.state === 'running',
-        )
-        if (entry?.kind === 'tool') {
-          entry.state = event.data.message.isError === true ? 'error' : 'done'
-          entry.endedAt = event.time
-          if (entry.state === 'error') entry.error = resultErrorText(event.data.message.content)
-          if (this.entries.at(-1) === entry) this.entries.push({ kind: 'notice', text: '', tone: 'faint' })
+        const view = this.tools.get(String(event.data.message.toolCallId))
+        if (view !== undefined && view.state === 'running') {
+          const failed = event.data.message.isError === true
+          view.finish(failed ? 'error' : 'done', event.time, failed ? resultErrorText(event.data.message.content) : undefined)
+          this.runningTools = Math.max(0, this.runningTools - 1)
         }
         break
       }
       case 'turn/end': {
+        for (const view of this.tools.values()) {
+          if (view.state === 'running') view.finish('error', event.time, '本轮已结束')
+        }
+        this.runningTools = 0
+        this.assistant?.finish()
+        this.assistant = undefined
+        this.assistantSpacer = undefined
+        this.assistantPrevious = undefined
         const reason = event.data.reason
         if (reason.kind === 'completed') {
           this.turnState = 'ready'
@@ -148,7 +210,6 @@ export class Tui {
           this.turnState = 'cancelled'
           this.pushNotice('本轮已停止', 'faint')
         }
-        this.assistant = undefined
         break
       }
       default:
@@ -159,159 +220,69 @@ export class Tui {
 
   private onFrame(frame: AssistantStreamFrame): void {
     if (frame.type === 'start') {
-      const entry: Extract<Entry, { kind: 'assistant' }> = { kind: 'assistant', text: '', streaming: true }
-      this.assistant = entry
-      this.entries.push(entry)
-      this.scroll = 0
+      this.appendAssistant()
     } else if (frame.type === 'chunk') {
-      const chunk = frame.chunk
-      if (chunk.type === 'text-delta' && this.assistant !== undefined) {
-        this.assistant.text += chunk.text
-      }
-    } else if (frame.type === 'end') {
-      if (this.assistant !== undefined) {
-        this.assistant.streaming = false
-        if (this.assistant.text.length === 0) {
-          const index = this.entries.indexOf(this.assistant)
-          if (index >= 0) this.entries.splice(index, 1)
-        }
+      if (frame.chunk.type === 'text-delta') this.assistant?.push(frame.chunk.text)
+    } else {
+      const assistant = this.assistant
+      if (assistant !== undefined) {
+        assistant.finish()
+        if (assistant.empty) this.removeAssistant()
         this.assistant = undefined
+        this.assistantSpacer = undefined
+        this.assistantPrevious = undefined
       }
     }
-    this.requestRender(32)
+    this.requestRender()
+  }
+
+  private appendUser(text: string): void {
+    this.addBlock(new UserView(text, this.palette), 'user')
+  }
+
+  private appendAssistant(): void {
+    const view = new AssistantView(this.palette)
+    this.assistantPrevious = this.lastKind
+    this.assistantSpacer = this.addBlock(view, 'assistant')
+    this.assistant = view
+  }
+
+  private removeAssistant(): void {
+    if (this.assistant !== undefined) this.transcript.removeChild(this.assistant)
+    if (this.assistantSpacer !== undefined) this.transcript.removeChild(this.assistantSpacer)
+    this.lastKind = this.assistantPrevious
+  }
+
+  private addBlock(component: Component, kind: EntryKind): Spacer | undefined {
+    const previous = this.lastKind
+    const gap = previous !== undefined
+      && previous !== 'banner'
+      && !(previous === 'tool' && kind === 'tool')
+    const spacer = gap ? new Spacer(1) : undefined
+    if (spacer !== undefined) this.transcript.addChild(spacer)
+    this.transcript.addChild(component)
+    this.lastKind = kind
+    return spacer
   }
 
   private pushNotice(text: string, tone: 'faint' | 'error'): void {
     if (text.length === 0) return
-    this.entries.push({ kind: 'notice', text, tone })
+    const style = tone === 'error' ? this.palette.error : this.palette.faint
+    this.addBlock(new LineView(2, () => style(text)), 'notice')
   }
 
-  private onKey(sequence: string | undefined, key: readline.Key): void {
-    if (this.closed) return
-    if (key.ctrl && key.name === 'c') {
-      if (this.options.agent.status === 'running') {
-        this.options.agent.cancel({ kind: 'user' })
-        this.turnState = 'cancelled'
-        this.requestRender()
-      } else {
-        void this.shutdown()
-      }
-      return
-    }
-    if (key.ctrl && key.name === 'd') {
-      if (this.buffer.length === 0) void this.shutdown()
-      return
-    }
-    if (key.name === 'escape') {
-      if (this.options.agent.status === 'running') {
-        this.options.agent.cancel({ kind: 'user' })
-        this.turnState = 'cancelled'
-      }
-      this.requestRender()
-      return
-    }
-    if (key.name === 'pageup') {
-      this.scroll = Math.min(this.maxScroll(), this.scroll + this.pageSize())
-      this.requestRender()
-      return
-    }
-    if (key.name === 'pagedown') {
-      this.scroll = Math.max(0, this.scroll - this.pageSize())
-      this.requestRender()
-      return
-    }
-    if (key.ctrl && key.name === 'j') {
-      this.insert('\n')
-      return
-    }
-    if (key.name === 'return' || key.name === 'enter') {
-      this.submit()
-      return
-    }
-    if (key.name === 'backspace') {
-      if (this.cursor > 0) {
-        this.buffer.splice(this.cursor - 1, 1)
-        this.cursor--
-        this.historyIndex = this.history.length
-        this.requestRender()
-      }
-      return
-    }
-    if (key.name === 'delete') {
-      if (this.cursor < this.buffer.length) this.buffer.splice(this.cursor, 1)
-      this.requestRender()
-      return
-    }
-    if (key.name === 'left') {
-      this.cursor = Math.max(0, this.cursor - 1)
-      this.requestRender()
-      return
-    }
-    if (key.name === 'right') {
-      this.cursor = Math.min(this.buffer.length, this.cursor + 1)
-      this.requestRender()
-      return
-    }
-    if (key.name === 'home') {
-      this.cursor = 0
-      this.requestRender()
-      return
-    }
-    if (key.name === 'end') {
-      this.cursor = this.buffer.length
-      this.requestRender()
-      return
-    }
-    if (key.name === 'up') {
-      this.historyIndex = Math.max(0, this.historyIndex - 1)
-      this.replaceInput(this.history[this.historyIndex] ?? '')
-      return
-    }
-    if (key.name === 'down') {
-      this.historyIndex = Math.min(this.history.length, this.historyIndex + 1)
-      this.replaceInput(this.history[this.historyIndex] ?? '')
-      return
-    }
-    if (key.ctrl || key.meta) return
-    if (sequence !== undefined && sequence.length > 0) this.insert(sequence)
-  }
-
-  private insert(value: string): void {
-    const graphemes = Array.from(this.segmenter.segment(value), part => part.segment)
-    this.buffer.splice(this.cursor, 0, ...graphemes)
-    this.cursor += graphemes.length
-    this.requestRender()
-  }
-
-  private replaceInput(value: string): void {
-    this.buffer.length = 0
-    this.buffer.push(...this.graphemes(value))
-    this.cursor = this.buffer.length
-    this.requestRender()
-  }
-
-  private graphemes(value: string): string[] {
-    return Array.from(this.segmenter.segment(value), part => part.segment)
-  }
-
-  private submit(): void {
-    const text = this.buffer.join('').trim()
+  private submit(text: string): void {
     if (text.length === 0) return
-    this.buffer.length = 0
-    this.cursor = 0
-    this.scroll = 0
     if (text === '/exit' || text === '/quit') {
       void this.shutdown()
       return
     }
     if (text === '/help') {
-      this.pushNotice('/help 帮助 · Esc 取消 · Ctrl+C 取消或退出 · PgUp/PgDn 滚动 · /exit 退出', 'faint')
+      this.pushNotice(HELP, 'faint')
       this.requestRender()
       return
     }
-    this.history.unshift(text)
-    this.history.length = Math.min(this.history.length, 100)
-    this.historyIndex = this.history.length
+    this.editor.addToHistory(text)
     this.turnState = 'ready'
     this.errorNotified = false
     this.options.agent.followup(createUserMessage({
@@ -321,55 +292,7 @@ export class Tui {
     this.requestRender()
   }
 
-  private requestRender(delay = 16): void {
-    if (this.renderTimer !== undefined) return
-    this.renderTimer = setTimeout(() => {
-      this.renderTimer = undefined
-      this.render()
-    }, delay)
-    this.renderTimer.unref?.()
-  }
-
-  private render(): void {
-    if (this.closed || !process.stdout.isTTY) return
-    const cols = Math.max(20, process.stdout.columns || 80)
-    const rows = Math.max(8, process.stdout.rows || 24)
-    const left = '  '
-    const width = Math.min(120, Math.max(20, cols - 4))
-
-    const composer = this.composerLines(width)
-    const bottomHeight = composer.display.length + 3
-    const height = Math.max(1, rows - bottomHeight)
-    const transcript = this.transcriptLines(width)
-    const maxScroll = Math.max(0, transcript.length - height)
-    this.scroll = Math.min(this.scroll, maxScroll)
-    const start = Math.max(0, transcript.length - height - this.scroll)
-    const visible = transcript.slice(start, start + height)
-    while (visible.length < height) visible.push('')
-
-    const frame: string[] = []
-    for (const line of visible) frame.push(`${left}${line}\x1b[0m\x1b[K`)
-    for (const line of composer.display) frame.push(`${line}\x1b[0m\x1b[K`)
-    frame.push(`${this.palette.accent('─'.repeat(cols))}\x1b[K`)
-    frame.push(`${this.statusLine(width)}\x1b[0m\x1b[K`)
-    frame.push(`${this.palette.faint(`› 会话: ${this.options.agent.session.id}`)}\x1b[0m\x1b[K`)
-
-    let out = '\x1b[?2026h\x1b[H'
-    out += frame.join('\r\n')
-    out += '\x1b[?2026l'
-
-    const cursor = composer.cursor
-    if (cursor !== undefined) {
-      const row = height + cursor.line + 1
-      const col = Math.min(cols, cursor.column + 1)
-      out += `\x1b[?25h\x1b[${row};${col}H`
-    } else {
-      out += '\x1b[?25l'
-    }
-    process.stdout.write(out)
-  }
-
-  private statusLine(width: number): string {
+  private statusLine(): string {
     const agent = this.options.agent
     const current = agent.model.current()
     const model = current === undefined ? this.options.modelLabel : `${current.provider}/${current.model}`
@@ -383,151 +306,165 @@ export class Tui {
     if (word === '错误') state = this.palette.error(word)
     else if (running || word === '思考中' || word === '执行工具') state = this.palette.accent(word)
     else state = this.palette.faint(word)
-    return truncate(`${modelText}${separator}${state}${tail}`, width)
+    return `${modelText}${separator}${state}${tail}`
   }
 
   private statusWord(): string {
     if (this.options.agent.status === 'running') {
-      if (this.entries.some(entry => entry.kind === 'tool' && entry.state === 'running')) return '执行工具'
-      return '思考中'
+      return this.runningTools > 0 ? '执行工具' : '思考中'
     }
     if (this.turnState === 'error') return '错误'
     if (this.turnState === 'cancelled') return '已取消'
     return '就绪'
   }
 
-  private composerLines(width: number): { display: string[]; cursor?: { line: number; column: number } } {
-    const text = this.buffer.join('')
-    const lines = wrapText(text.length === 0 ? '' : text, width, '> ', '  ')
-    if (lines.length === 0) lines.push('> ')
-    const hidden = Math.max(0, lines.length - MAX_COMPOSER_LINES)
-    const display = lines.slice(hidden).map(line => this.palette.input(padTo(line, process.stdout.columns || width)))
-    // Cursor position re-wraps the text before the caret with the same prefixes.
-    const before = this.buffer.slice(0, this.cursor).join('')
-    const beforeLines = wrapText(before, width, '> ', '  ')
-    const line = beforeLines.length - 1 - hidden
-    if (line < 0) return { display }
-    return {
-      display,
-      cursor: { line, column: displayWidth(beforeLines.at(-1) ?? '') },
-    }
-  }
-
-  private transcriptLines(width: number): string[] {
-    const lines: string[] = []
-    const push = (next: readonly string[], spaceAfter = true): void => {
-      lines.push(...next)
-      if (spaceAfter) lines.push('')
-    }
-    const lastBlank = (): void => {
-      while (lines.length > 0 && lines.at(-1) === '') lines.pop()
-    }
-    for (const entry of this.entries) {
-      switch (entry.kind) {
-        case 'banner':
-          push([...WORDMARK.map(line => this.palette.text(line)), '', this.palette.secondary('agent-harness'),
-            this.palette.muted('/help 帮助 · Esc 取消 · Ctrl+C 取消或退出')])
-          break
-        case 'user': {
-          lastBlank()
-          const bandWidth = (process.stdout.columns || width) - 2
-          const wrapped = wrapText(entry.text, bandWidth - 4, '> ', '  ')
-          for (const line of wrapped) {
-            lines.push(this.palette.band(padTo(`  ${line}`, bandWidth)))
-          }
-          lines.push('')
-          break
-        }
-        case 'assistant': {
-          const rendered = this.assistantLines(entry.text, width)
-          if (entry.streaming && rendered.length > 0) rendered[rendered.length - 1] += this.palette.accent('▍')
-          lastBlank()
-          if (lines.length > 0) lines.push('')
-          push(rendered)
-          break
-        }
-        case 'tool': {
-          lastBlank()
-          const name = this.palette.muted(entry.name)
-          const args = truncate(entry.args, Math.max(4, width - displayWidth(entry.name) - 6))
-          if (entry.state === 'running') {
-            lines.push(`${this.palette.accent('●')} ${this.palette.accent(entry.name)} ${this.palette.secondary(args)}`)
-          } else {
-            const icon = entry.state === 'error' ? this.palette.error('✗') : this.palette.muted('→')
-            const duration = formatDuration((entry.endedAt ?? Date.now()) - entry.startedAt)
-            const failure = entry.state === 'error' ? ` · ${this.palette.error('失败')}` : ''
-            lines.push(`${icon} ${name}${failure} ${this.palette.faint(`· ${duration}`)}`)
-            if (entry.error !== undefined) {
-              lines.push(...wrapText(entry.error, width - 2, '  ', '  ')
-                .slice(0, 2)
-                .map(line => this.palette.secondary(line)))
-            }
-          }
-          break
-        }
-        case 'notice':
-          if (entry.text.length === 0) {
-            lastBlank()
-            break
-          }
-          push([this.palette[entry.tone](entry.text)])
-          break
-      }
-    }
-    lastBlank()
-    return lines
-  }
-
-  /** Minimal Markdown: fences become surface bands; headings and bullets stay plain. */
-  private assistantLines(text: string, width: number): string[] {
-    const lines: string[] = []
-    let fence = false
-    let first = true
-    for (const raw of text.split('\n')) {
-      if (raw.startsWith('```')) {
-        fence = !fence
-        continue
-      }
-      if (fence) {
-        for (const line of wrapText(raw, width - 4, '  ', '  ')) {
-          const bandWidth = (process.stdout.columns || width) - 2
-          lines.push(this.palette.input(padTo(`  ${line}`, bandWidth)))
-        }
-        continue
-      }
-      const prefix = first ? '● ' : '  '
-      const heading = raw.replace(/^#{1,6}\s+/, '')
-      first = false
-      for (const line of wrapText(heading, width, prefix, '  ')) {
-        lines.push(this.palette.text(line))
-      }
-    }
-    return lines
-  }
-
-  private maxScroll(): number {
-    const cols = Math.max(20, process.stdout.columns || 80)
-    const rows = Math.max(8, process.stdout.rows || 24)
-    const width = Math.min(120, Math.max(20, cols - 4))
-    const height = Math.max(1, rows - this.composerLines(width).display.length - 3)
-    return Math.max(0, this.transcriptLines(width).length - height)
-  }
-
-  private pageSize(): number {
-    const rows = Math.max(8, process.stdout.rows || 24)
-    return Math.max(1, Math.floor(rows / 2))
+  private requestRender(): void {
+    if (!this.closed) this.tui.requestRender()
   }
 
   /** Restore the terminal and dispose the owning process. */
   async shutdown(): Promise<void> {
     if (this.closed) return
     this.closed = true
-    if (this.renderTimer !== undefined) clearTimeout(this.renderTimer)
     for (const dispose of this.disposers.splice(0)) dispose()
-    if (process.stdin.isTTY) process.stdin.setRawMode(false)
-    process.stdin.pause()
-    process.stdout.write('\x1b[0m\x1b[?25h\x1b[?1049l')
+    this.tui.stop({ preserveScreen: true })
     await this.options.onExit()
+  }
+}
+
+/** pi-tui editor with the `>` prompt and an accent divider as its bottom edge. */
+class Composer extends Editor {
+  constructor(tui: TUI, theme: EditorTheme, private readonly palette: Palette) {
+    super(tui, theme, { paddingX: 1 })
+  }
+
+  override render(width: number): string[] {
+    if (width < 4) return super.render(width)
+    const inner = super.render(width - 2)
+    const content = inner.slice(1, -1)
+      .map((line, index) => `${index === 0 ? this.palette.muted('> ') : '  '}${line}`)
+    return ['', ...content, this.palette.accent('─'.repeat(width))]
+  }
+}
+
+/** Full-width user message band with a `>` prompt and a hanging indent. */
+class UserView implements Component {
+  constructor(
+    private readonly text: string,
+    private readonly palette: Palette,
+  ) {}
+
+  invalidate(): void {}
+
+  render(width: number): string[] {
+    const lines = wrapText(this.text, Math.max(1, width - 4), '> ', '  ')
+    const band = (line: string): string =>
+      this.palette.band(truncateToWidth(`  ${line}`, width, '…', true))
+    return [band(''), ...lines.map(line => band(line)), band('')]
+  }
+}
+
+/** A fixed-width single-line row with optional horizontal padding. */
+class LineView implements Component {
+  constructor(
+    private readonly paddingX: number,
+    private readonly line: (width: number) => string,
+  ) {}
+
+  invalidate(): void {}
+
+  render(width: number): string[] {
+    const paddingX = Math.min(this.paddingX, Math.max(0, Math.floor((width - 1) / 2)))
+    const contentWidth = Math.max(1, width - paddingX * 2)
+    const padding = ' '.repeat(paddingX)
+    return [`${padding}${truncateToWidth(this.line(width), contentWidth, '…', true)}${padding}`]
+  }
+}
+
+/** Two-line tool trajectory: call line while running, call + result afterwards. */
+class ToolView implements Component {
+  state: 'running' | 'done' | 'error' = 'running'
+  private endedAt: number | undefined
+  private error: string | undefined
+
+  constructor(
+    private readonly call: { name: string; args: string; startedAt: number },
+    private readonly palette: Palette,
+  ) {}
+
+  finish(state: 'done' | 'error', endedAt: number, error: string | undefined): void {
+    this.state = state
+    this.endedAt = endedAt
+    this.error = error
+  }
+
+  invalidate(): void {}
+
+  render(width: number): string[] {
+    const paddingX = 2
+    const contentWidth = Math.max(1, width - paddingX * 2)
+    const padding = ' '.repeat(paddingX)
+    const cell = (text: string): string => `${padding}${truncateToWidth(text, contentWidth, '…', true)}${padding}`
+    const { name, args, startedAt } = this.call
+    if (this.state === 'running') {
+      return [cell(`${this.palette.accent('●')} ${this.palette.accent(name)} ${this.palette.secondary(args)}`)]
+    }
+    const lines = [
+      cell(`${this.palette.muted('●')} ${this.palette.muted(name)} ${this.palette.faint(args)}`),
+    ]
+    const duration = formatDuration((this.endedAt ?? Date.now()) - startedAt)
+    const failed = this.state === 'error'
+    const icon = failed ? this.palette.error('✗') : this.palette.muted('→')
+    const label = failed ? ` ${this.palette.error('失败')}` : ''
+    lines.push(cell(`${icon} ${this.palette.muted(name)}${label} ${this.palette.faint(`· ${duration}`)}`))
+    if (this.error !== undefined) {
+      for (const line of wrapText(this.error, Math.max(1, contentWidth - 2)).slice(0, 2)) {
+        lines.push(cell(`  ${this.palette.secondary(line)}`))
+      }
+    }
+    return lines
+  }
+}
+
+/** Markdown answer with a hanging `●` bullet and a streaming cursor. */
+class AssistantView implements Component {
+  private text = ''
+  private streaming = true
+  private readonly markdown: Markdown
+
+  constructor(private readonly palette: Palette) {
+    this.markdown = new Markdown('', 0, 0, createMarkdownTheme(palette), {
+      color: value => palette.text(value),
+    })
+    this.sync()
+  }
+
+  push(delta: string): void {
+    this.text += delta
+    this.sync()
+  }
+
+  finish(): void {
+    this.streaming = false
+    this.sync()
+  }
+
+  get empty(): boolean {
+    return this.text.length === 0
+  }
+
+  invalidate(): void {
+    this.markdown.invalidate()
+  }
+
+  render(width: number): string[] {
+    const lines = this.markdown.render(Math.max(1, width - 2))
+    return lines.map((line, index) => `${index === 0 ? `${this.palette.muted('●')} ` : '  '}${line}`)
+  }
+
+  private sync(): void {
+    const cursor = this.streaming ? this.palette.accent('▍') : ''
+    this.markdown.setText(`${this.text}${cursor}`)
   }
 }
 

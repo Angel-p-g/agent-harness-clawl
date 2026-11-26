@@ -2,13 +2,15 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | Draft |
-| 版本 | 0.1 |
+| 状态 | Implemented |
+| 版本 | 0.2 |
 | 日期 | 2026-11-26 |
 | 风格参考 | Codex CLI 风格的平铺会话流（见参考图） |
 | 关联文档 | [架构设计](architecture.md) · [工具契约](tool-catalog.md) |
 
-> 本文只定义视觉与交互表现，不绑定 TUI 框架。颜色值取自参考图采样；实现时以本文 token 为准，不在组件里写裸色值。
+> 本文定义视觉与交互表现，不绑定具体 TUI 框架。当前实现使用
+> [`@earendil-works/pi-tui`](https://github.com/earendil-works/pi)，组件映射见 §9；
+> 颜色 token 与验收项仍以本文为准。
 
 ## 1. 设计原则
 
@@ -284,6 +286,20 @@ deepseek/deepseek-flash · 就绪 · 待处理 0
 5. **屏幕阅读器**：优先追加式日志，避免全屏光标定位重绘；每条工具结果都有完整的文本表述。
 
 ## 9. 实现映射
+
+当前渲染层基于 pi-tui：
+
+| 画面元素 | pi-tui 组件 | 数据来源 |
+|---|---|---|
+| 备用屏、差分渲染、鼠标选择 | `TuiAltScreen` | 进程 TTY |
+| 转录区滚动 | `ScrollView`（`follow: "end"`） | session / agent 事件 |
+| 输入与多行编辑 | `Editor`（`Composer` 子类补 `>` 提示与 accent 底边） | 本地输入状态 |
+| 助手 Markdown | `Markdown` + `MarkdownTheme` | `agent/assistant-stream` 的 `text-delta` |
+| 用户消息条 | 自定义 `UserView`（surface 背景） | `user/message`（session log） |
+| 工具轨迹 | 自定义 `ToolView` | `tool/call`、`tool/result` |
+| 分隔线、状态行、会话行 | 自定义 `LineView` | agent 状态、inbox 长度、模型选择 |
+
+数据字段：
 
 | 画面元素 | 数据来源 | 备注 |
 |---|---|---|
