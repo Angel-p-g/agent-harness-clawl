@@ -4,6 +4,10 @@ packages:
   - 'profiles/*'
   - 'vendor/*'
 
+# Flat npm-like node_modules: one root tree instead of per-package symlink
+# folders and the nested `.pnpm/<pkg>/node_modules` view.
+nodeLinker: hoisted
+
 # Keep pnpm's content-addressable store and cache inside the repository.
 storeDir: .local/pnpm-store
 cacheDir: .local/pnpm-cache

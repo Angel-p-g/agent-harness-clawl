@@ -263,6 +263,7 @@ console.log(markdown.filePath) // 绝对路径，例如 output/example.com_index
 | @types/node | `^22.20.1` | `^22.20.1` | ✅ 一致 |
 | tsconfig 语义选项 | `es2024` / `esnext` / `bundler` / `composite` / `incremental` / `allowImportingTsExtensions` / `rewriteRelativeImportExtensions` / `verbatimModuleSyntax: false` / `noUnused*` / `noFallthroughCasesInSwitch` / 所有 workspace 包 `paths` | 同左 | ✅ 一致 |
 | pnpm 构建脚本白名单 | `allowBuilds`（默认拒绝） | `allowBuilds: { esbuild: true }` | ✅ 同形 |
+| node_modules 布局 | pnpm 隔离式（`.pnpm/<pkg>/node_modules` 嵌套） | `nodeLinker: hoisted` 扁平布局 | ⚠️ 有意简化 |
 | TypeScript peer 范围 | `>=5 <7` | `>=5 <7` | ✅ 一致 |
 | Corepack | 文档要求 Corepack 启用的 pnpm | 本地 Node 自带 Corepack 0.36.0，但直接使用 `.local/bin/pnpm` | ⚠️ 等价 |
 | Git | `>=2.26`（lefthook / hooks 需要） | 当前环境未安装 | ⚠️ 骨架不需要 |
@@ -272,6 +273,7 @@ console.log(markdown.filePath) // 绝对路径，例如 output/example.com_index
 
 - **Node / pnpm 已对齐。** 24.22.2 落在 harness 支持的 Node 24 线上；pnpm 版本逐字一致，依赖安装、frozen lockfile 和构建脚本白名单行为相同。
 - **编译器语义已对齐。** `tsconfig.base.json` 现在使用 harness 的 `target`、`module`、`moduleResolution`、严格性开关和 `@dsh-mini/*` 源路径映射。相对导入按 harness 习惯写显式 `.ts` 后缀，由 `rewriteRelativeImportExtensions` 在构建时改写为 `.js`。根 `tsconfig.json` 仍是 `noEmit` 的单程序检查；harness 的 solution + project references 构建拓扑属于后续生产构建阶段，不影响当前源码开发。
+- **node_modules 使用扁平布局。** `pnpm-workspace.yaml` 设置 `nodeLinker: hoisted`，依赖直接出现在根 `node_modules/`，不再有 `.pnpm/<pkg>/node_modules` 的逐层嵌套；workspace 包自己的 `node_modules/` 只保留指向兄弟包的符号链接。代价是不再严格隔离 peer 依赖。
 - **Corepack 未启用。** `.local` 里已经有固定版本的 pnpm 可执行文件，`packageManager` 字段也固定为 11.28.5，因此行为等价；如果希望完全走 harness 的 Corepack 流程，执行 `corepack enable` 即可。
 - **Git 暂未安装。** 当前没有 `postinstall` / lefthook / git-backed 功能，骨架不依赖 Git；接入 hooks 或 workspace diff 能力前需要补装 Git 2.26+。
 - **Cordis 版本是有意偏离。** harness 使用自己 vendor 并打过本地补丁的 `@deepseek-ai/cordis@4.0.0-rc.11`，不是公共 npm 上的 `cordis`；dsh-mini 使用公共 `cordis@4.0.0-rc.12`。两者同属 4.0.0-rc 代际，骨架用到的 Context / Service / 事件 / effect API 在公共 rc.12 中都存在。`loader` 与 `include` 跟随公共 Cordis 的 peer 版本（rc.9 / 1.2.0），不能单独降到 harness 的 rc.5 / 1.0.4。Phase 1 的业务代码只依赖 `ctx` 和事件契约，不依赖 fork 私有补丁；如果后续需要 harness 的 loader 补丁，再单独评估 vendor。
