@@ -1,0 +1,45 @@
+{
+  "name": "@dsh-mini/llm-seed",
+  "version": "0.1.0-alpha.0",
+  "description": "Doubao Seed (Volcengine Ark) chat-completions adapter for the model seam",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src"
+  ],
+  "peerDependencies": {
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/cordis-plugin-loader": "workspace:*",
+    "@dsh-mini/credentials": "workspace:*",
+    "@dsh-mini/launch-environment": "workspace:*",
+    "@dsh-mini/llm": "workspace:*",
+    "@dsh-mini/settings": "workspace:*",
+    "@dsh-mini/timeout": "workspace:*",
+    "@dsh-mini/util-values": "workspace:*"
+  },
+  "dependencies": {
+    "@dsh-mini/schemastery": "workspace:*",
+    "eventsource-parser": "^3.1.1"
+  },
+  "devDependencies": {
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/cordis-plugin-loader": "workspace:*",
+    "@dsh-mini/credentials": "workspace:*",
+    "@dsh-mini/launch-environment": "workspace:*",
+    "@dsh-mini/llm": "workspace:*",
+    "@dsh-mini/settings": "workspace:*",
+    "@dsh-mini/timeout": "workspace:*",
+    "@dsh-mini/util-values": "workspace:*"
+  }
+}

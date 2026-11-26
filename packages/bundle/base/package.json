@@ -36,6 +36,7 @@
     "@dsh-mini/fs-local": "workspace:*",
     "@dsh-mini/llm": "workspace:*",
     "@dsh-mini/llm-deepseek": "workspace:*",
+    "@dsh-mini/llm-seed": "workspace:*",
     "@dsh-mini/scope": "workspace:*",
     "@dsh-mini/session": "workspace:*",
     "@dsh-mini/system-prompt": "workspace:*",

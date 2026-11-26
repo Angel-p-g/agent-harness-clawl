@@ -7,7 +7,7 @@
 | 分组 | 行 |
 |---|---|
 | 时钟 | `timer` |
-| 模型 | `llm`, `llm-deepseek` |
+| 模型 | `llm`, `llm-deepseek`, `llm-seed` |
 | 核心 | `session`, `system-prompt`, `tools` |
 | 文件系统 | `fs`, `fs-local`, `tool-fs` |
 | Web | `web`, `web-fetch-http`, `web-search-deepseek`, `tool-web` |

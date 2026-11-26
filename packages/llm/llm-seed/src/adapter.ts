@@ -1,0 +1,114 @@
+/** Doubao Seed transport with one cancellable lifecycle per model request. */
+
+import { attributionHeaders, LlmAdapter, LlmError } from '@dsh-mini/llm'
+import type { GenerateOptions, PreparedAdapterCall, StreamChunk } from '@dsh-mini/llm'
+import { idleWatchdog, timeoutOf } from '@dsh-mini/timeout'
+import { modelInfo } from './model-info.ts'
+import { serialize } from './serialize.ts'
+import { parseSse, providerError } from './sse.ts'
+import { translate } from './translate.ts'
+import type { SeedAdapterOptions, SeedConnectionOptions } from './types.ts'
+
+const IDLE_CODE = 'SEED_STREAM_IDLE'
+
+/** Resolve the chat-completions URL without duplicating an explicit endpoint. */
+function endpoint(baseURL: string): string {
+  const base = baseURL.replace(/\/+$/u, '')
+  return base.endsWith('/chat/completions') ? base : `${base}/chat/completions`
+}
+
+/** OpenAI-compatible Chat Completions adapter for Volcengine Ark. */
+export class SeedAdapter extends LlmAdapter {
+  constructor(private readonly dependencies: SeedAdapterOptions) {
+    super()
+  }
+
+  override providerInfo(provider: string) {
+    return { id: provider, name: this.dependencies.providerName ?? 'Doubao Seed' }
+  }
+
+  override providerRetryPolicy(_provider: string) {
+    return this.dependencies.options().retryPolicy
+  }
+
+  override async resolveModel(provider: string, model: string) {
+    return modelInfo(this.dependencies.options(), provider, model)
+  }
+
+  override async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall> {
+    signal?.throwIfAborted()
+    const connection = this.dependencies.options()
+    return {
+      model: modelInfo(connection, provider, model),
+      stream: options => this.generate(options, connection),
+    }
+  }
+
+  override stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    return this.generate(options, this.dependencies.options())
+  }
+
+  private async * generate(
+    options: GenerateOptions<string>,
+    connection: SeedConnectionOptions,
+  ): AsyncGenerator<StreamChunk> {
+    const consumer = new AbortController()
+    const signal = options.signal === undefined ? consumer.signal : AbortSignal.any([consumer.signal, options.signal])
+    using watchdog = idleWatchdog(signal, connection.streamIdleTimeoutMs, IDLE_CODE)
+    const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() })
+    try {
+      while (true) {
+        const next = await watchdog.next(iterator)
+        if (next.done) return
+        yield next.value
+      }
+    } catch (error) {
+      if (timeoutOf(watchdog.signal, IDLE_CODE) !== undefined) {
+        throw new LlmError('Doubao Seed stream idle timeout', 'TIMEOUT', { cause: error })
+      }
+      if (options.signal?.aborted) throw new LlmError('Doubao Seed request aborted', 'ABORTED', { cause: error })
+      if (error instanceof LlmError) throw error
+      throw new LlmError('Doubao Seed transport failed', 'TRANSPORT', { cause: error })
+    } finally {
+      consumer.abort()
+      // The abort above owns the socket teardown; an abandoned demand may never settle.
+      /* v8 ignore next -- the detached drain only rejects while unwinding an abandoned request. */
+      void iterator.return(undefined).catch(() => {})
+    }
+  }
+
+  private async * request(
+    options: GenerateOptions<string>,
+    connection: SeedConnectionOptions,
+    signal: AbortSignal,
+    activity: () => void,
+  ): AsyncGenerator<StreamChunk> {
+    signal.throwIfAborted()
+    const apiKey = await this.dependencies.resolveApiKey()
+    signal.throwIfAborted()
+    const body = serialize(options, connection)
+    const response = await fetch(endpoint(connection.baseURL), {
+      method: 'POST',
+      signal,
+      body: JSON.stringify(body),
+      redirect: 'error',
+      headers: {
+        ...attributionHeaders(),
+        'content-type': 'application/json',
+        accept: 'text/event-stream',
+        authorization: `Bearer ${apiKey}`,
+      },
+    })
+    if (!response.ok) {
+      const text = await response.text()
+      let raw: unknown
+      try { raw = JSON.parse(text) } catch (_nonJsonGatewayError) {
+        // HTTP status is authoritative when a gateway does not return JSON.
+      }
+      const failure = providerError(raw, response.status, response.headers)
+      throw new LlmError(failure.message, failure.code, { ...failure.failure, cause: new Error(text) })
+    }
+    if (response.body === null) throw new LlmError('Doubao Seed returned no response body', 'EMPTY_RESPONSE')
+    yield* translate(parseSse(response.body, activity))
+  }
+}

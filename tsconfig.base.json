@@ -108,6 +108,12 @@
       "@dsh-mini/llm-deepseek/*": [
         "./packages/llm/llm-deepseek/src/*"
       ],
+      "@dsh-mini/llm-seed": [
+        "./packages/llm/llm-seed/src/index.ts"
+      ],
+      "@dsh-mini/llm-seed/*": [
+        "./packages/llm/llm-seed/src/*"
+      ],
       "@dsh-mini/llm/*": [
         "./packages/llm/llm/src/*"
       ],

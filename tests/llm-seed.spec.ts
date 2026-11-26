@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  ReasoningEffortId,
+  ToolCallId,
+  createAssistantMessage,
+  createSystemMessage,
+  createToolResultMessage,
+  createUserMessage,
+  resolveRetryPolicy,
+} from '@dsh-mini/llm'
+import type { GenerateOptions, StreamChunk } from '@dsh-mini/llm'
+import { providerError } from '../packages/llm/llm-seed/src/sse.ts'
+import { serialize } from '../packages/llm/llm-seed/src/serialize.ts'
+import { DONE } from '../packages/llm/llm-seed/src/sse.ts'
+import { translate } from '../packages/llm/llm-seed/src/translate.ts'
+import { SeedAdapter } from '../packages/llm/llm-seed/src/adapter.ts'
+import type { SeedConnectionOptions } from '../packages/llm/llm-seed/src/types.ts'
+
+const connection: SeedConnectionOptions = {
+  baseURL: 'https://ark.example.test/api/v3',
+  thinking: undefined,
+  maxTokens: 1024,
+  defaultContextWindow: 4096,
+  models: [{ id: 'doubao-seed', maxTokens: 512 }],
+  streamIdleTimeoutMs: 1000,
+  retryPolicy: resolveRetryPolicy(undefined, 'llm-seed test'),
+}
+
+async function collect(events: AsyncIterable<Record<string, unknown> | typeof DONE>): Promise<StreamChunk[]> {
+  const chunks: StreamChunk[] = []
+  for await (const chunk of translate(events)) chunks.push(chunk)
+  return chunks
+}
+
+async function* eventStream(events: Array<Record<string, unknown> | typeof DONE>) {
+  for (const event of events) yield event
+}
+
+test('serialize maps system, user, assistant tool calls, and tool results', () => {
+  const messages = [
+    createSystemMessage('system prompt'),
+    createUserMessage({ content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } }),
+    createAssistantMessage({
+      content: [
+        { type: 'reasoning', text: 'thinking' },
+        { type: 'text', text: 'calling' },
+        { type: 'tool-call', id: ToolCallId('call_1'), name: 'lookup', arguments: '{"q":"x"}' },
+      ],
+      source: { provider: 'seed', model: 'doubao-seed' },
+    }),
+    createToolResultMessage({
+      callId: ToolCallId('call_1'),
+      content: [{ type: 'text', text: 'result' }],
+      isError: false,
+    }),
+  ]
+  const options: GenerateOptions = {
+    provider: 'seed',
+    model: 'doubao-seed',
+    system: 'one-shot system',
+    messages,
+    maxTokens: 128,
+    temperature: 0.2,
+    stop: ['END'],
+    reasoningEffort: ReasoningEffortId('on'),
+    tools: [{ name: 'lookup', description: 'Look up a value', parameters: { type: 'object' } }],
+  }
+
+  const body = serialize(options, connection)
+
+  assert.equal(body.model, 'doubao-seed')
+  assert.equal(body.stream, true)
+  assert.deepEqual(body.stream_options, { include_usage: true })
+  assert.equal(body.max_tokens, 128)
+  assert.deepEqual(body.thinking, { type: 'enabled' })
+  assert.equal(body.temperature, 0.2)
+  assert.deepEqual(body.stop, ['END'])
+  assert.deepEqual(body.messages, [
+    { role: 'system', content: 'one-shot system\n\nsystem prompt' },
+    { role: 'user', content: 'hello' },
+    {
+      role: 'assistant',
+      content: 'calling',
+      tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{"q":"x"}' } }],
+    },
+    { role: 'tool', tool_call_id: 'call_1', content: 'result' },
+  ])
+  assert.deepEqual(body.tools, [
+    { type: 'function', function: { name: 'lookup', description: 'Look up a value', parameters: { type: 'object' } } },
+  ])
+})
+
+test('serialize falls back to the catalog model output cap', () => {
+  const options: GenerateOptions = {
+    provider: 'seed',
+    model: 'doubao-seed',
+    messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+  }
+  assert.equal(serialize(options, connection).max_tokens, 512)
+})
+
+test('translate emits reasoning, text, usage, and a stop finish', async () => {
+  const chunks = await collect(eventStream([
+    { choices: [{ delta: { reasoning_content: 'think ' } }] },
+    { choices: [{ delta: { reasoning_content: 'more' } }] },
+    { choices: [{ delta: { content: 'Hello' } }] },
+    { choices: [{ delta: { content: ' world' } }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    {
+      choices: [],
+      usage: {
+        prompt_tokens: 10,
+        completion_tokens: 5,
+        total_tokens: 15,
+        prompt_tokens_details: { cached_tokens: 4 },
+        completion_tokens_details: { reasoning_tokens: 2 },
+      },
+    },
+    DONE,
+  ]))
+
+  assert.deepEqual(chunks, [
+    { type: 'block-start', index: 0, blockType: 'reasoning' },
+    { type: 'reasoning-delta', index: 0, text: 'think ' },
+    { type: 'reasoning-delta', index: 0, text: 'more' },
+    { type: 'block-start', index: 1, blockType: 'text' },
+    { type: 'text-delta', index: 1, text: 'Hello' },
+    { type: 'text-delta', index: 1, text: ' world' },
+    { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'think more' } },
+    { type: 'block-end', index: 1, block: { type: 'text', text: 'Hello world' } },
+    {
+      type: 'usage',
+      usage: {
+        inputTokens: 6,
+        outputTokens: 5,
+        totalTokens: 15,
+        cacheReadTokens: 4,
+        reasoningTokens: 2,
+      },
+    },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ])
+})
+
+test('translate assembles streamed tool arguments', async () => {
+  const chunks = await collect(eventStream([
+    {
+      choices: [{
+        delta: {
+          tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '' } }],
+        },
+      }],
+    },
+    { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{"q":' } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"x"}' } }] } }] },
+    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+    DONE,
+  ]))
+
+  assert.deepEqual(chunks, [
+    { type: 'block-start', index: 0, blockType: 'tool-call' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', name: 'lookup', argumentsDelta: '' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', argumentsDelta: '{"q":' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', argumentsDelta: '"x"}' },
+    {
+      type: 'block-end',
+      index: 0,
+      block: { type: 'tool-call', id: 'call_1', name: 'lookup', arguments: '{"q":"x"}' },
+    },
+    { type: 'finish', reason: { kind: 'tool-calls' } },
+  ])
+})
+
+test('translate reports a filtered response as an error finish', async () => {
+  const chunks = await collect(eventStream([
+    { choices: [{ delta: { content: 'partial' } }] },
+    { choices: [{ delta: {}, finish_reason: 'content_filter' }] },
+    DONE,
+  ]))
+  assert.deepEqual(chunks.at(-1), {
+    type: 'finish',
+    reason: {
+      kind: 'error',
+      failure: { message: 'Doubao Seed filtered the response', code: 'CONTENT_FILTER' },
+    },
+  })
+})
+
+test('providerError classifies an Ark HTTP failure', () => {
+  const error = providerError(
+    { error: { type: 'invalid_request_error', code: 'InvalidParameter', message: 'bad request' } },
+    400,
+    new Headers({ 'x-request-id': 'req_1', 'retry-after': '2' }),
+  )
+  assert.equal(error.code, 'INVALID_REQUEST')
+  assert.equal(error.failure.status, 400)
+  assert.equal(error.failure.requestId, 'req_1')
+  assert.equal(error.failure.providerRetryAfterMs, 2000)
+})
+
+test('adapter streams from the Ark endpoint with bearer auth', async () => {
+  const originalFetch = globalThis.fetch
+  let url: string | undefined
+  let init: RequestInit | undefined
+  globalThis.fetch = (async (input: RequestInfo | URL, options?: RequestInit) => {
+    url = String(input)
+    init = options
+    const sse = [
+      'data: {"choices":[{"delta":{"content":"hi"}}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      'data: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}',
+      'data: [DONE]',
+      '',
+    ].join('\n\n')
+    return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }) as typeof fetch
+  try {
+    const adapter = new SeedAdapter({ options: () => connection, resolveApiKey: async () => 'test-key' })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({
+      provider: 'seed',
+      model: 'doubao-seed',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+    })) chunks.push(chunk)
+
+    assert.equal(url, 'https://ark.example.test/api/v3/chat/completions')
+    assert.equal((init?.headers as Record<string, string>).authorization, 'Bearer test-key')
+    assert.equal(JSON.parse(String(init?.body)).model, 'doubao-seed')
+    assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'stop' } })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

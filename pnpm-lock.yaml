@@ -107,6 +107,9 @@ importers:
       '@dsh-mini/llm-deepseek':
         specifier: workspace:*
         version: link:../../llm/llm-deepseek
+      '@dsh-mini/llm-seed':
+        specifier: workspace:*
+        version: link:../../llm/llm-seed
       '@dsh-mini/scope':
         specifier: workspace:*
         version: link:../../core/scope
@@ -371,6 +374,40 @@ importers:
       '@dsh-mini/llm':
         specifier: workspace:*
         version: link:../llm
+
+  packages/llm/llm-seed:
+    dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      eventsource-parser:
+        specifier: ^3.1.1
+        version: 3.1.1
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/cordis-plugin-loader':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis-plugin-loader
+      '@dsh-mini/credentials':
+        specifier: workspace:*
+        version: link:../../credentials/credentials
+      '@dsh-mini/launch-environment':
+        specifier: workspace:*
+        version: link:../../utils/launch-environment
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@dsh-mini/settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+      '@dsh-mini/timeout':
+        specifier: workspace:*
+        version: link:../../utils/timeout
+      '@dsh-mini/util-values':
+        specifier: workspace:*
+        version: link:../../utils/values
 
   packages/sandbox/sandbox:
     dependencies:
