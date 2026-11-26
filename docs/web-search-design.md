@@ -2,12 +2,12 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | 讨论稿（Draft） |
+| 状态 | Phase 1 已实现（provider 与单元测试）；Phase 2 待接入 |
 | 日期 | 2026-11-26 |
 | 目标接口 | [DeepSeek 网页搜索与抓取](https://api-docs.deepseek.com/zh-cn/guides/search) |
 | 关联文档 | [架构设计](architecture.md) · [工具契约](tool-catalog.md) · [实现路线图](roadmap.md) |
 
-> 本文只讨论设计，不包含实现。结论是：**不新建搜索子系统，复用现有 `ctx.web` seam；新增一个直连 DeepSeek Search API 的 provider 包，现有 Anthropic Messages 路线的 provider 保留为 legacy。**
+> 本文记录设计与实施状态。Phase 1 的 provider 包和单元测试已经落地；Phase 2 的 bundle 切换与文档收尾待进行。
 
 ## 1. 结论摘要
 
@@ -424,11 +424,11 @@ Search the web for current information. Returns source URLs with titles and summ
 
 ## 10. 分阶段实施
 
-### Phase 1：provider 包与单元测试
+### Phase 1：provider 包与单元测试（已完成）
 
 - 新建 `web-search-deepseek-api` 包、wire types、provider 实现。
 - 完成映射、认证、超时、取消、重试和错误信息。
-- 添加 `tests/web-search-deepseek-api.spec.ts`。
+- 添加 `tests/web-search-deepseek-api.spec.ts`，当前 19 个用例通过。
 - 不改 bundle，先用测试验证 provider。
 
 ### Phase 2：装配与文档

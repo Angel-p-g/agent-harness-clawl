@@ -216,6 +216,9 @@
       "@dsh-mini/web-search-deepseek": [
         "./packages/web/web-search-deepseek/src/index.ts"
       ],
+      "@dsh-mini/web-search-deepseek-api": [
+        "./packages/web/web-search-deepseek-api/src/index.ts"
+      ],
       "@dsh-mini/web/*": [
         "./packages/web/web/src/*"
       ],

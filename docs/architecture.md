@@ -145,7 +145,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-http`、`web-search-deepseek`、`llm-deepseek`、`llm-seed`。
+2. **Service Provider**：`fs-local`、`web-fetch-http`、`web-search-deepseek-api`、`web-search-deepseek`（legacy 服务端搜索）、`llm-deepseek`、`llm-seed`。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -173,8 +173,8 @@ ctx.fs.list(path)          → DirEntry[]
 ### Web seam
 
 ```text
-ctx.web.registerSearch(provider)
-ctx.web.registerFetch(provider)
+ctx.web.registerSearchProvider(provider)
+ctx.web.registerFetchProvider(provider)
 ctx.web.searchReady() / fetchReady()
 ```
 

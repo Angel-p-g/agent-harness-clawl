@@ -82,7 +82,8 @@ dsh-mini/
 │   ├── fs/tool-fs/              # read / write / edit 工具
 │   ├── web/web/                 # search/fetch provider seam
 │   ├── web/web-fetch-http/      # HTTP fetch provider（HTML → text）
-│   ├── web/web-search-deepseek/ # DeepSeek Search provider
+│   ├── web/web-search-deepseek/ # DeepSeek 服务端搜索 provider（legacy）
+│   ├── web/web-search-deepseek-api/ # DeepSeek Search API provider
 │   └── web/tool-web/            # web_search + web_fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
 ├── docs/tool-catalog.md         # 三个工具的模型契约

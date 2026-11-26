@@ -725,6 +725,28 @@ importers:
         specifier: workspace:*
         version: link:../web
 
+  packages/web/web-search-deepseek-api:
+    dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/credentials':
+        specifier: workspace:*
+        version: link:../../credentials/credentials
+      '@dsh-mini/llm-deepseek':
+        specifier: workspace:*
+        version: link:../../llm/llm-deepseek
+      '@dsh-mini/timeout':
+        specifier: workspace:*
+        version: link:../../utils/timeout
+      '@dsh-mini/web':
+        specifier: workspace:*
+        version: link:../web
+
   profiles/headless:
     dependencies:
       '@dsh-mini/bundle-base':
