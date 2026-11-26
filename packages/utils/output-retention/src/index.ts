@@ -117,7 +117,7 @@ export type TextRetentionStrategy =
  * "fetch a more specific URL", "read the spill file").
  */
 export interface RetentionNotice {
-  /** Tool/scope label, e.g. `grep`, `web_fetch`, `bash stdout`. */
+  /** Tool/scope label, e.g. `grep`, `web-fetch`, `bash stdout`. */
   scope: string
   strategy: 'head' | 'tail' | 'headTail'
   unit: 'items' | 'bytes' | 'chars' | 'lines'

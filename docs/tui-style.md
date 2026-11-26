@@ -92,10 +92,10 @@
 ├ 转录区（可滚动）
 │  █ 用户消息条（surface 背景，> 前缀）
 │
-│  ● web_search {"query": "…"}
-│  ● web_search {"query": "…"}
-│  → web_search · 388 ms
-│  → web_search · 411 ms
+│  ● web-search 蔡徐坤 二阶功法
+│  ● web-search DeepSeek V4 发布
+│  → web-search · 388 ms
+│  → web-search · 411 ms
 │
 │  ● 助手 Markdown 正文，后续行悬挂缩进对齐首字
 │
@@ -154,19 +154,19 @@ DDDD   SSSS  H   H
 **调用行（进行中）**
 
 ```text
-● web_search {"query": "蔡徐坤 二阶功法"}
+● web-search 蔡徐坤 二阶功法
 ```
 
 - `●` 和工具名用 `accent`；参数用 `text.secondary`。
-- 工具名取注册名原样显示（本仓库为 `web_search`），不做大小写或连字符改写。
-- 参数取 `ToolCallView.rawInput`：对象用单行紧凑 JSON，冒号后保留一个空格（`{"query": "…"}`）；字符串原样显示；无 `rawInput` 时退回 `title`。
+- 工具名取注册名原样显示（本仓库的 web 工具为 `web-search` / `web-fetch`），不做大小写或连字符改写。
+- 参数取 `ToolCallView.rawInput`：对象用单行紧凑 JSON，冒号后保留一个空格（如 `{"path": "…"}`）；字符串原样显示；无 `rawInput` 时退回 `title`。
 - 单行显示，不换行；超宽时截断参数并以 `…` 结束。
 - 运行中不加逐行 spinner、不显示耗时；活动反馈交给状态行，保持画面安静。
 
 **结果行（完成）**
 
 ```text
-→ web_search · 388 ms
+→ web-search · 388 ms
 ```
 
 - `→` 与工具名用 `text.muted`，耗时用 `text.faint`，` · ` 分隔。
@@ -176,7 +176,7 @@ DDDD   SSSS  H   H
 **失败**
 
 ```text
-✗ web_search · 失败 · 388 ms
+✗ web-search · 失败 · 388 ms
   错误信息首行（text.secondary）
 ```
 

@@ -1,6 +1,10 @@
 # 工具契约
 
-当前模型可见工具：`read`、`write`、`edit`、`web_search`、`web_fetch`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
+当前模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
+
+web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search` 与
+`web-fetch`，后续增加浏览器工具时使用 `web-browser`。provider 包名仍按
+`web-<能力>-<厂商>` 组织，例如 `web-search-deepseek-api`、`web-fetch-http`。
 
 ## `read`
 
@@ -48,9 +52,11 @@
 
 模型可见文本由 `output.render` 生成，建议带行号。文件不存在、无权限、是目录等基础设施错误抛异常，由注册表转成 `isError`。
 
-## `web_search`
+## `web-search`
 
-由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 search provider（骨架默认 DeepSeek）。
+由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 search provider（基础 bundle 默认
+`deepseek-search-api`，即 DeepSeek Search API）。一次调用可以提交多个 query；每个
+query 独立调用一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。
 
 参数：
 
@@ -58,40 +64,56 @@
 {
   "type": "object",
   "properties": {
-    "query": {
-      "type": "string",
-      "description": "Search query."
-    },
-    "count": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 10,
-      "description": "Number of results. Defaults to 5."
+    "queries": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "1–10 search queries; their results are merged."
     }
   },
-  "required": ["query"],
+  "required": ["queries"],
   "additionalProperties": false
 }
 ```
+
+约束：
+
+- 至少一个 query，且每个 query 不能是空字符串或纯空白。
+- 单次调用最多 `tool-web.searchMaxQueries` 个 query，默认 10。
+- 完全相同的 query 在通过数量检查后去重，保留首次出现顺序。
+- 每个 query 都是一次独立、可能计费的 provider 请求。
 
 规范化返回值：
 
 ```json
 {
-  "query": "cordis plugin framework",
+  "content": "provider 生成的答案，可选",
   "sources": [
     {
-      "title": "Cordis",
-      "url": "https://github.com/cordiverse/cordis",
-      "snippet": "..."
+      "url": "https://example.com/article",
+      "title": "Example",
+      "snippet": "短摘要",
+      "summary": "长摘要，已截到部署级上限",
+      "publishedAt": "2026-06-01T00:00:00+00:00"
     }
-  ]
+  ],
+  "truncated": false
 }
 ```
 
-## `web_fetch`
+- `content` 只在 provider 生成答案时出现；DeepSeek Search API 不生成答案。
+- `sources` 始终存在，可能为空数组；`title`、`snippet`、`summary`、
+  `publishedAt` 都是可选字段，provider 没返回时不伪造。
+- 返回来源数默认最多 `tool-web.searchMaxResults`（基础 bundle 配置为 5），
+  超出时截断并置 `truncated: true`。
+- `summary` 会被压成单行并截到 `tool-web.searchSummaryMaxChars`，默认 800 字符。
 
-由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider（骨架默认 HTTP）。
+模型可见文本由 `output.render` 生成：来源逐条渲染为 Markdown 链接，并附带摘要或
+snippet；文本开头有外部不可信内容提示，结尾要求模型引用 URL。
+
+## `web-fetch`
+
+由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider（基础 bundle 默认
+`web-fetch-http`）。超时和输出上限是部署配置，不是模型参数。
 
 参数：
 
@@ -101,13 +123,7 @@
   "properties": {
     "url": {
       "type": "string",
-      "description": "Absolute http(s) URL."
-    },
-    "maxChars": {
-      "type": "integer",
-      "minimum": 1000,
-      "maximum": 200000,
-      "description": "Maximum characters of extracted text. Defaults to 50000."
+      "description": "The HTTP(S) URL to fetch."
     }
   },
   "required": ["url"],
@@ -120,20 +136,25 @@
 ```json
 {
   "url": "https://example.com/article",
-  "finalUrl": "https://example.com/article",
-  "contentType": "text/html",
-  "title": "Example",
-  "content": "Extracted text...",
+  "statusCode": 200,
+  "body": {
+    "kind": "html",
+    "content": "<html>...</html>"
+  },
   "truncated": false
 }
 ```
 
+`body.kind` 是封闭联合：`html` 或 `text`。`html` 由 `tool-web` 在模型可见渲染阶段
+转换成 Markdown；`text` 原样输出。
+
 约束：
 
-- 只允许 `http:` / `https:`。
-- 尊重 `maxChars` 与响应体积上限。
-- HTML 转纯文本；后续可替换为 Markdown 转换。
-- 超时、非 2xx、DNS/连接失败属于基础设施错误，抛异常。
+- 只允许 `http:` / `https:`；非 2xx 响应是结果而不是工具错误。
+- provider 负责重定向、响应体大小上限、超时和内容类型分类。
+- 工具输出整体受 `tool-web.fetchMaxOutputChars` 限制；来源转换前还会做一次
+  同步字符裁剪，避免大页面阻塞事件循环。
+- 超时、DNS/连接失败等基础设施错误抛异常，由注册表转成 `isError`。
 - 私有地址 / localhost 的拦截属于 `web/fetch` 策略事件，不写死在工具里。
 
 ## 注册形态

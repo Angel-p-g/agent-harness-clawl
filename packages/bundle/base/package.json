@@ -47,7 +47,7 @@
     "@dsh-mini/tools": "workspace:*",
     "@dsh-mini/web": "workspace:*",
     "@dsh-mini/web-fetch-http": "workspace:*",
-    "@dsh-mini/web-search-deepseek": "workspace:*",
+    "@dsh-mini/web-search-deepseek-api": "workspace:*",
     "@dsh-mini/working-directory": "workspace:*"
   },
   "devDependencies": {

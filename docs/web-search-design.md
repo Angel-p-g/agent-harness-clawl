@@ -2,21 +2,21 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | Phase 1 已实现（provider 与单元测试）；Phase 2 待接入 |
+| 状态 | Phase 1–2 已完成（provider、单元测试、bundle 切换与文档）；Phase 3 待真实验证 |
 | 日期 | 2026-11-26 |
 | 目标接口 | [DeepSeek 网页搜索与抓取](https://api-docs.deepseek.com/zh-cn/guides/search) |
 | 关联文档 | [架构设计](architecture.md) · [工具契约](tool-catalog.md) · [实现路线图](roadmap.md) |
 
-> 本文记录设计与实施状态。Phase 1 的 provider 包和单元测试已经落地；Phase 2 的 bundle 切换与文档收尾待进行。
+> 本文记录设计与实施状态。Phase 1 的 provider 包和单元测试、Phase 2 的 bundle 切换与文档收尾均已落地；真实 API 验证留到 Phase 3。
 
 ## 1. 结论摘要
 
 1. 新增包 `packages/web/web-search-deepseek-api`，实现 `WebSearchProvider`，provider id 为 `deepseek-search-api`。
 2. 它直接调用 `POST https://api.deepseek.com/v1/tools/search`，使用 `Authorization: Bearer <DEEPSEEK_API_KEY>`，不经过模型调用。
-3. `tool-web` 的 `web_search` 工具、参数校验、结果格式、TUI 卡片都不需要改；现有 `WebSearchSource` 的 `title` / `url` / `snippet` / `summary` / `publishedAt` 已经能完整承接该 API 的结果。
+3. `tool-web` 的 `web-search` 工具不需要改 schema、参数校验和结果格式；现有 `WebSearchSource` 的 `title` / `url` / `snippet` / `summary` / `publishedAt` 已经能完整承接该 API 的结果。
 4. 基础 bundle 把搜索 provider 行从 `web-search-deepseek` 换成 `web-search-deepseek-api`。旧包仍留在 workspace，需要服务端搜索的用户可以显式插回。
 5. 未来接入 Tavily、Brave、博查等“直连搜索 API”时，每个厂商一个包，实现同一个 `WebSearchProvider` 接口；通过 `web.searchProvider` 选择，不改工具层。
-6. `web_fetch` 继续使用本地 HTTP provider。DeepSeek Fetch API 作为后续可选的第二个 fetch provider，不纳入本次搜索实现。
+6. `web-fetch` 继续使用本地 HTTP provider。DeepSeek Fetch API 作为后续可选的第二个 fetch provider，不纳入本次搜索实现。
 
 ## 2. 现状
 
@@ -86,7 +86,7 @@ Content-Type: application/json
 ### 3.2 非目标
 
 - 不做跨厂商的查询语法翻译。`query` 原样传给目标 API，包括 `site:`、`lang:`、`after:` 等 DeepSeek 支持的语法。
-- 不把网页正文塞进搜索结果。`need_content` 固定为 `false`，需要正文时由 `web_fetch` 完成。
+- 不把网页正文塞进搜索结果。`need_content` 固定为 `false`，需要正文时由 `web-fetch` 完成。
 - 不做隐式 provider fallback。多个 provider 同时可用时，必须显式配置；否则 seam 报歧义错误。
 - 不做结果缓存、配额面板、调用统计和并发限流器。这些可以以后作为独立插件加在 provider 外层。
 - 不在本次实现 DeepSeek Fetch API。
@@ -96,7 +96,7 @@ Content-Type: application/json
 ### 4.1 分层
 
 ```text
-tool-web                模型可见的 web_search / web_fetch
+tool-web                模型可见的 web-search / web-fetch
    │  schema、参数校验、结果裁剪、展示
    ▼
 ctx.web                  provider 注册表、选择规则、就绪检查、maxResults 兜底
@@ -149,7 +149,7 @@ tests/
 |---|---|---|
 | `request.query` | `query` | 原样传递；不解析、不改写搜索语法 |
 | `request.maxResults` | `count` | 限制到 \(1 \le count \le 50\)；未提供时用 API 默认值 10 |
-| 无 | `need_content` | 固定 `false`；正文交给 `web_fetch` |
+| 无 | `need_content` | 固定 `false`；正文交给 `web-fetch` |
 | 无 | `ori_question` | v1 不发送；见 §11 的讨论项 |
 | 无 | `localization` | 不发送；不把用户 IP 传给第三方 |
 | 无 | 未知字段 | 不发送；API 本身也会忽略未知字段 |
@@ -189,7 +189,7 @@ tests/
 | `summary` | `summary` | 非空时保留；`tool-web` 会压成单行并截到 800 字符 |
 | `date` | `publishedAt` | 非空时保留；API 已保证 RFC 3339 UTC |
 | `rerank_score` | 不映射 | 排序信号；没有消费者，v1 丢弃 |
-| `content` | 不映射 | `need_content=false` 时恒为空；正文走 `web_fetch` |
+| `content` | 不映射 | `need_content=false` 时恒为空；正文走 `web-fetch` |
 | `site_name` | 不映射 | 当前 UI 不展示；以后有展示需求再加可选字段 |
 | `site_icon` | 不映射 | TUI 不显示图标 |
 | `authority` | 不映射 | 当前不做过滤或排序 |
@@ -208,7 +208,7 @@ tests/
 正确做法：
 
 - 搜索只取 `snippet` / `summary`；
-- 需要全文时，模型调用 `web_fetch`；
+- 需要全文时，模型调用 `web-fetch`；
 - 未来若要让单个来源携带正文，应给 `WebSearchSource` 增加可选 `content` 字段，而不是复用结果级 `content`。
 
 ### 5.4 一次典型请求
@@ -303,7 +303,7 @@ v1 统一使用 `WEB_PROVIDER_ERROR` 承载 provider 失败，错误消息包含
 
 对本项目的影响：
 
-- `web_search` 默认允许一次最多 10 个 query，即最多 10 次并发 Search 请求。单 agent 远低于 QPS 100。
+- `web-search` 默认允许一次最多 10 个 query，即最多 10 次并发 Search 请求。单 agent 远低于 QPS 100。
 - 每个 query 单独计费；用户可以通过 `tool-web.searchMaxQueries` 降低上限。
 - 不在 provider 内做缓存或令牌桶。QPS 超限由 429 重试和错误信息处理；如果需要账号级限流，后续做独立装饰插件。
 
@@ -372,6 +372,8 @@ packages/web/web-search-tavily/
 
 ### 8.1 必须改
 
+以下改动已在 Phase 2 完成：
+
 - `packages/bundle/base/cordis.patch.yml`：把 `web-search-deepseek` 行替换为 `web-search-deepseek-api`。
 - `packages/bundle/base/package.json`：依赖从旧包换成新包。
 - `tsconfig.base.json`：增加 `@dsh-mini/web-search-deepseek-api` 路径。
@@ -381,13 +383,7 @@ packages/web/web-search-tavily/
 
 ### 8.2 建议改
 
-`tool-web` 的 `web_search` 描述目前是：
-
-```text
-Search the web for current information. Returns an optional summary answer and a list of source URLs.
-```
-
-直连 Search API 不返回答案，只返回带摘要的来源。建议改成与 provider 无关的表述：
+`tool-web` 的 `web-search` 描述已经改为与 provider 无关的表述：
 
 ```text
 Search the web for current information. Returns source URLs with titles and summaries.
@@ -397,7 +393,13 @@ Search the web for current information. Returns source URLs with titles and summ
 
 ### 8.3 文档漂移
 
-[`docs/tool-catalog.md`](tool-catalog.md) 里的 `web_search` 参数仍写成 `query` + `count`，与当前实现的 `queries: string[]` 和部署级 `searchMaxResults` 不一致。实现阶段应一并修正，避免设计文档和工具契约继续分叉。
+[`docs/tool-catalog.md`](tool-catalog.md) 里的 `web-search` 参数原先写成 `query` + `count`，与实现的 `queries: string[]` 和部署级 `searchMaxResults` 不一致；Phase 2 已按实际 schema 重写该文档。
+
+### 8.4 命令命名
+
+模型可见的 web 工具统一使用连字符命令名：`web-search`、`web-fetch`，后续浏览器工具使用
+`web-browser`。provider 包仍使用 `web-<能力>-<厂商>`，例如 `web-search-deepseek-api`、
+`web-fetch-http`。这样模型侧看到的是稳定的“命令”，实现侧仍可按能力与厂商自由扩展。
 
 ## 9. 测试
 
@@ -431,16 +433,17 @@ Search the web for current information. Returns source URLs with titles and summ
 - 添加 `tests/web-search-deepseek-api.spec.ts`，当前 19 个用例通过。
 - 不改 bundle，先用测试验证 provider。
 
-### Phase 2：装配与文档
+### Phase 2：装配与文档（已完成）
 
 - 基础 bundle 切换到新 provider。
 - 更新 `tsconfig.base.json`、`package.json`、README、architecture、tool-catalog。
 - 保留旧包，不删除；文档标注 legacy 与直连接口的区别。
+- 模型可见 web 命令统一为 `web-search` / `web-fetch`（连字符）。
 
 ### Phase 3：真实环境验证
 
 - 由用户提供 `DEEPSEEK_API_KEY`，运行一次真实搜索。
-- 在 TUI 中验证 `web_search` 的调用行、结果行、来源卡片和失败提示。
+- 在 TUI 中验证 `web-search` 的调用行、结果行、来源卡片和失败提示。
 - 验证无 key、错误 key、余额不足、429 时的模型可见错误。
 
 ### Phase 4（可选）：DeepSeek Fetch API
@@ -463,10 +466,10 @@ Search the web for current information. Returns source URLs with titles and summ
    建议 v1 只支持 API Key。现有 legacy provider 的账号 token 使用 `x-dsh-auth-token`，与 Search API 文档要求的 `Authorization: Bearer` 不同；在确认账号服务允许该端点前，不做猜测性实现。
 
 4. **是否现在实现 Fetch API？**
-   建议暂不。搜索先用 `summary`，需要全文时继续用现有的本地 `web_fetch`。Fetch API 会引入 `title` / Markdown body 的 seam 扩展，适合单独一轮设计。
+   建议暂不。搜索先用 `summary`，需要全文时继续用现有的本地 `web-fetch`。Fetch API 会引入 `title` / Markdown body 的 seam 扩展，适合单独一轮设计。
 
 5. **是否暴露 `need_content`？**
-   建议不暴露。搜索结果里的 `content` 没有合适的规范化位置，且会把大段正文带进上下文。需要正文就调用 `web_fetch`。
+   建议不暴露。搜索结果里的 `content` 没有合适的规范化位置，且会把大段正文带进上下文。需要正文就调用 `web-fetch`。
 
 6. **是否增加新的共享错误码？**
    建议 v1 不增加，统一用 `WEB_PROVIDER_ERROR`，靠消息区分 401/402/429/超时。等 UI 或重试策略确实需要按码路由时，再在 `@dsh-mini/web` 中增加 `WEB_SEARCH_*` 或通用 `WEB_PROVIDER_*` 码。

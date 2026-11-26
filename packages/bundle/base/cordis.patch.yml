@@ -41,7 +41,7 @@
       config:
         personaPrefix: |-
           You are dsh-mini, a minimal tool-using assistant.
-          Prefer tools over guessing. Cite the sources returned by web_search.
+          Prefer tools over guessing. Cite the sources returned by web-search.
         includeRuntimeContext: true
 
     - id: tools
@@ -71,8 +71,8 @@
         timeoutMs: 30000
         maxBodyBytes: 2097152
 
-    - id: web-search-deepseek
-      name: '@dsh-mini/web-search-deepseek'
+    - id: web-search-deepseek-api
+      name: '@dsh-mini/web-search-deepseek-api'
       config:
         apiKeyEnv: DEEPSEEK_API_KEY
 
@@ -89,8 +89,9 @@
         search: true
         fetch: true
         searchMaxResults: 5
-        fetchMaxChars: 50000
-        timeoutMs: 30000
+        fetchMaxOutputChars: 50000
+        fetchTimeoutMs: 30000
+        searchTimeoutMs: 30000
 
     # --- agent driver -------------------------------------------------------
     - id: agent

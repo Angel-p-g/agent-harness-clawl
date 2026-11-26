@@ -180,6 +180,10 @@ ctx.web.searchReady() / fetchReady()
 
 工具在 provider 未就绪时仍可见，但执行时返回结构化错误。这样模型能理解“工具存在但当前不可用”，而不是看到工具凭空消失。
 
+模型可见的 web 工具使用连字符命令名：`web-search`、`web-fetch`，以及后续的
+`web-browser`。provider 包保持 `web-<能力>-<厂商>` 命名，两者不在同一层，避免把
+模型命令与实现包混为一谈。
+
 ## 8. Composition
 
 ### Bundle
@@ -238,9 +242,9 @@ session-projection
 system-prompt
 tools ── tool-executor-native
 fs-local ── working-directory
-web ── web-fetch-http, web-search-deepseek
+web ── web-fetch-http, web-search-deepseek-api
 tool-fs  → read, write, edit
-tool-web → web_search, web_fetch
+tool-web → web-search, web-fetch
 agent
 agent-loop
 ```

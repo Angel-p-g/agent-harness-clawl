@@ -71,6 +71,8 @@ test('bootProfile starts every plugin and resolves agent tools', async () => {
       assert.ok(names.includes('read'))
       assert.ok(names.includes('write'))
       assert.ok(names.includes('edit'))
+      assert.ok(names.includes('web-fetch'))
+      assert.ok(!names.includes('web_fetch'))
       set.dispose()
     } finally {
       await handle.dispose()

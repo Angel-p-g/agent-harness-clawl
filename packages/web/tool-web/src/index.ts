@@ -1,9 +1,9 @@
 /**
- * Model-facing `web_search` and `web_fetch` tools over `ctx.web`. This package owns schemas,
+ * Model-facing `web-search` and `web-fetch` tools over `ctx.web`. This package owns schemas,
  * validation, prompt guidance, limits, and presentation, never concrete providers. Enablement
  * controls tool registration; an enabled tool remains visible when its provider is unavailable
  * and fails with a structured error at execution time. A model step does not admit
- * `web_search` or `web_fetch` while `ctx.web.searchReady()` or `ctx.web.fetchReady()`
+ * `web-search` or `web-fetch` while `ctx.web.searchReady()` or `ctx.web.fetchReady()`
  * reports that the selected provider cannot authenticate for that step's chat route.
  * @module @deepseek-ai/dsh-tool-web
  */
@@ -29,7 +29,7 @@ export const inject = ['tools', 'web', 'systemPrompt']
 export const DEFAULT_WEB_TOOL_TIMEOUT_MS = 30_000
 
 /**
- * Default cap on one `web_fetch` output and on source characters converted
+ * Default cap on one `web-fetch` output and on source characters converted
  * synchronously. This leaves headroom above the local provider's default
  * 100,000-character body cap while bounding custom providers and rendered output.
  */
@@ -37,21 +37,21 @@ export const DEFAULT_FETCH_MAX_OUTPUT_CHARS = 200_000
 
 /** Plugin config: which web tools to register, search bounds, per-tool budgets, and the fetch output cap. */
 export interface Config {
-  /** Register `web_search`. Defaults to true. */
+  /** Register `web-search`. Defaults to true. */
   search?: boolean
-  /** Register `web_fetch`. Defaults to true. */
+  /** Register `web-fetch`. Defaults to true. */
   fetch?: boolean
-  /** Upper bound on sources returned by one `web_search` call. Defaults to 10. */
+  /** Upper bound on sources returned by one `web-search` call. Defaults to 10. */
   searchMaxResults?: number
-  /** Upper bound on queries accepted by one `web_search` call. Defaults to 10. */
+  /** Upper bound on queries accepted by one `web-search` call. Defaults to 10. */
   searchMaxQueries?: number
-  /** Cap on each source summary in `web_search` output, in characters. Defaults to 800. */
+  /** Cap on each source summary in `web-search` output, in characters. Defaults to 800. */
   searchSummaryMaxChars?: number
-  /** Cooperative timeout budget (ms) for `web_fetch`. Defaults to 30000. */
+  /** Cooperative timeout budget (ms) for `web-fetch`. Defaults to 30000. */
   fetchTimeoutMs?: number
-  /** Cooperative timeout budget (ms) for `web_search`. Defaults to 30000. */
+  /** Cooperative timeout budget (ms) for `web-search`. Defaults to 30000. */
   searchTimeoutMs?: number
-  /** Cap on source characters converted and complete `web_fetch` output characters. Defaults to 200000. */
+  /** Cap on source characters converted and complete `web-fetch` output characters. Defaults to 200000. */
   fetchMaxOutputChars?: number
 }
 

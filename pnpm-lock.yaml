@@ -155,9 +155,9 @@ importers:
       '@dsh-mini/web-fetch-http':
         specifier: workspace:*
         version: link:../../web/web-fetch-http
-      '@dsh-mini/web-search-deepseek':
+      '@dsh-mini/web-search-deepseek-api':
         specifier: workspace:*
-        version: link:../../web/web-search-deepseek
+        version: link:../../web/web-search-deepseek-api
       '@dsh-mini/working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory

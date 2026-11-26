@@ -80,14 +80,14 @@
 
 - `web/web`：provider 注册与就绪检查。
 - `web/web-fetch-http`：重定向、大小上限、超时、HTML 抽取。
-- `web/web-search-deepseek`：DeepSeek Search API 映射。
-- `web/tool-web`：`web_search` / `web_fetch` schema、渲染、结构化错误。
+- `web/web-search-deepseek-api`：DeepSeek Search API 映射；`web-search-deepseek` 保留为 legacy。
+- `web/tool-web`：`web-search` / `web-fetch` schema、渲染、结构化错误。
 - `web/*` 事件的默认策略（禁止私有地址等）。
 
 验收：
 
 - 无 key 时工具不进入 prompt，或执行时给出可读错误（二选一，需固定契约）。
-- `web_fetch` 处理非 HTML 内容。
+- `web-fetch` 处理非 HTML 内容。
 - 搜索结果与抓取结果都能回填到下一轮模型请求。
 
 ## Phase 6 — 打磨

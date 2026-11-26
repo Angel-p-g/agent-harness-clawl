@@ -10,7 +10,7 @@
 
 - 一个 agent loop（turn / step 生命周期）
 - DeepSeek 与豆包 Seed 两个模型适配器
-- 模型可见工具：`read`、`write`、`edit`、`web_search`、`web_fetch`
+- 模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`
 - 所有能力都是 Cordis 插件，可由 YAML 替换或摘除
 - profile + bundle 分层 composition，和 deepseek-harness 一样从空插件树开始装配
 
@@ -51,7 +51,7 @@ apps/cli
             │                     session/session-projection, session/working-directory
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed
             ├─ capability seams   fs/fs-local
-            │                     web/web + web/web-fetch-http + web/web-search-deepseek
+            │                     web/web + web/web-fetch-http + web/web-search-deepseek-api
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
 ```
 
@@ -82,11 +82,11 @@ dsh-mini/
 │   ├── fs/tool-fs/              # read / write / edit 工具
 │   ├── web/web/                 # search/fetch provider seam
 │   ├── web/web-fetch-http/      # HTTP fetch provider（HTML → text）
+│   ├── web/web-search-deepseek-api/ # DeepSeek Search API provider（默认）
 │   ├── web/web-search-deepseek/ # DeepSeek 服务端搜索 provider（legacy）
-│   ├── web/web-search-deepseek-api/ # DeepSeek Search API provider
-│   └── web/tool-web/            # web_search + web_fetch 工具
+│   └── web/tool-web/            # web-search + web-fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
-├── docs/tool-catalog.md         # 三个工具的模型契约
+├── docs/tool-catalog.md         # 模型可见工具契约
 └── docs/roadmap.md              # 分期实现计划
 ```
 
@@ -102,9 +102,9 @@ session-projection
 system-prompt
 tools                tool-executor-native
 fs-local             working-directory
-web                  web-fetch-http, web-search-deepseek
+web                  web-fetch-http, web-search-deepseek-api
 tool-fs              → read, write, edit
-tool-web             → web_search, web_fetch
+tool-web             → web-search, web-fetch
 agent
 agent-loop
 ```
@@ -124,8 +124,12 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
 | `read` | `@dsh-mini/tool-fs` | `ctx.fs` | 读取本地文本文件，支持 offset/limit |
 | `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
-| `web_search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要 |
-| `web_fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL 并转成纯文本/Markdown |
+| `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要 |
+| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL 并转成纯文本/Markdown |
+
+模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用
+`web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-fetch` 与后续的 `web-browser`
+等按同一规则管理。
 
 详细 schema 见 [docs/tool-catalog.md](docs/tool-catalog.md)。
 
@@ -197,7 +201,7 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 
 ## 运行时要求
 
-- `DEEPSEEK_API_KEY`：DeepSeek 模型与 web search
+- `DEEPSEEK_API_KEY`：DeepSeek 模型与 `web-search`
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
 
 两者按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
