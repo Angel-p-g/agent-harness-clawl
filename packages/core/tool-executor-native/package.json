@@ -1,0 +1,32 @@
+{
+  "name": "@dsh-mini/tool-executor-native",
+  "version": "0.1.0-alpha.0",
+  "description": "Native in-process tool executor for the tool seam",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src"
+  ],
+  "peerDependencies": {
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/tools": "workspace:*"
+  },
+  "dependencies": {
+    "@dsh-mini/schemastery": "workspace:*"
+  },
+  "devDependencies": {
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/tools": "workspace:*"
+  }
+}
