@@ -162,14 +162,22 @@ pnpm test
 
 ## 启动 TUI
 
+一条命令启动（自动使用 `.local/` 工具链并加载 `.env`）：
+
+```sh
+./scripts/tui.sh
+```
+
+也可以手动加载环境后运行：
+
 ```sh
 source ./scripts/env.sh
 export DEEPSEEK_API_KEY=...      # 或 export ARK_API_KEY=... 使用豆包 Seed
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
 
-`pnpm tui` 启动全屏交互界面：输入问题回车发送，`/help` 查看快捷键，`/exit` 或
-Ctrl+C 退出。非交互场景可单轮运行：
+界面为全屏交互：输入问题回车发送，`/help` 查看快捷键，`/exit` 或 Ctrl+C
+退出。非交互场景可单轮运行：
 
 ```sh
 pnpm dsh --once "用一句话介绍这个仓库"

@@ -80,7 +80,8 @@ async function main(): Promise<void> {
       }))
       await handle.agent.whenIdle()
       if (failure !== undefined) throw failure
-      process.stdout.write(`${replies.join('\n')}\n`)
+      const output = replies.filter(text => text.length > 0)
+      if (output.length > 0) process.stdout.write(`${output.join('\n')}\n`)
     } finally {
       off()
       offError()
