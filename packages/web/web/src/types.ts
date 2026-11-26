@@ -19,7 +19,28 @@ declare module '@dsh-mini/cordis' {
      * @mode emit
      */
     'web/providers-changed'(): void
+
+    /**
+     * A search attempt failed in a way that permits trying the next configured
+     * fallback provider. Fires after the failure and before the next attempt.
+     * The failure is also included in the aggregate error when every candidate
+     * fails. Observer failures cannot veto the fallback.
+     * @mode emit
+     */
+    'web/provider-fallback'(fallback: WebProviderFallback): void
   }
+}
+
+/** One search-provider failover transition, for observability and budgeting. */
+export interface WebProviderFallback {
+  /** The capability that fell back; currently only search supports failover. */
+  readonly capability: 'search'
+  /** The attempted provider id; absent when no primary provider id was configured. */
+  readonly from?: string
+  /** The provider id about to be attempted. */
+  readonly to: string
+  /** The failure that made the previous candidate unusable. */
+  readonly error: WebError
 }
 
 /**
@@ -192,6 +213,20 @@ export interface WebProviderList {
 }
 
 /**
+ * Optional metadata for a {@link WebError}. `fallbackable` tells the seam
+ * whether trying another configured provider could plausibly succeed.
+ */
+export interface WebErrorOptions extends ErrorOptions {
+  /**
+   * Whether the search seam may try the next configured provider. Defaults to
+   * false for `WEB_ABORTED` and true otherwise. A provider should set this to
+   * false for requests the next backend would reject identically, such as an
+   * invalid query (HTTP 400/413).
+   */
+  readonly fallbackable?: boolean
+}
+
+/**
  * Typed web error with a machine-routable, open-string `code` and chained `cause`.
  * Consumers must tolerate provider-specific codes. Shared codes cover unavailable,
  * missing, unusable, ambiguous, or duplicate providers, cancellation, and provider failure;
@@ -199,4 +234,12 @@ export interface WebProviderList {
  * size and timeout limits, and unsupported content types. Tool execution exposes the code in
  * structured error metadata.
  */
-export class WebError extends HarnessError {}
+export class WebError extends HarnessError {
+  /** Whether the search seam may try the next configured fallback provider. */
+  readonly fallbackable: boolean
+
+  constructor(message: string, code: string, options?: WebErrorOptions) {
+    super(message, code, options)
+    this.fallbackable = options?.fallbackable ?? code !== 'WEB_ABORTED'
+  }
+}

@@ -58,6 +58,11 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 `deepseek-search-api`，即 DeepSeek Search API）。一次调用可以提交多个 query；每个
 query 独立调用一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。
 
+如果部署配置了 `ctx.web.searchFallbacks`，单个 query 在主 provider 的超时、网络、
+5xx、重试耗尽或凭据缺失等可降级失败后，会按声明顺序尝试下一个 provider；全部失败
+时错误消息会列出每个候选的失败原因。查询参数错误（400/413）和调用取消不会触发
+降级。未配置 fallback 时行为不变。
+
 参数：
 
 ```json
@@ -176,6 +181,7 @@ ctx.tools.register(defineTool({
 
 ## 工具可见性规则
 
-- provider 未配置时，工具仍注册，但 `ctx.web.searchReady()` / `fetchReady()` 为 false。
-- `core/system-prompt` 在组装一步的请求时跳过未就绪的 web 工具，避免模型调用必然失败的工具。
+- 搜索没有任何候选 provider 时，`searchReady()` 返回 true，让工具保留并让执行返回结构化
+  `WebError`；候选已注册但全部不可认证时返回 false。fetch 同理，但当前没有 fallback。
+- `core/system-prompt` 在组装一步的请求时跳过 `searchReady()` / `fetchReady()` 为 false 的 web 工具，避免模型调用必然失败的工具。
 - 工具配置里可以单独关闭：`tool-web` 的 `search` / `fetch` 开关，`tool-fs` 的 `read` 开关。

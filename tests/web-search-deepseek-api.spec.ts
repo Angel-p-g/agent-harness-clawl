@@ -179,6 +179,7 @@ test('rejects a 401 without retrying and does not leak the key', async () => {
   await assert.rejects(provider.search({ query: 'q' }), (error: unknown) => {
     assert.ok(error instanceof WebError)
     assert.equal(error.code, 'WEB_PROVIDER_ERROR')
+    assert.equal(error.fallbackable, true)
     assert.match(error.message, /HTTP 401/)
     assert.match(error.message, /rejected/)
     assert.doesNotMatch(error.message, /sk-secret/)
@@ -219,7 +220,29 @@ test('rejects a 400 without retrying', async () => {
 
   await assert.rejects(provider.search({ query: 'q' }), (error: unknown) => {
     assert.ok(error instanceof WebError)
+    assert.equal(error.fallbackable, false)
     assert.match(error.message, /HTTP 400/)
+    return true
+  })
+  assert.equal(calls, 1)
+})
+
+test('marks an oversized request as non-fallbackable', async () => {
+  let calls = 0
+  const provider = makeProvider({
+    apiKey: 'sk-test',
+    maxRetries: 2,
+    fetch: async () => {
+      calls++
+      return jsonResponse({ error: { message: 'request body too large' } }, 413)
+    },
+  })
+
+  await assert.rejects(provider.search({ query: 'q' }), (error: unknown) => {
+    assert.ok(error instanceof WebError)
+    assert.equal(error.fallbackable, false)
+    assert.match(error.message, /HTTP 413/)
+    assert.match(error.message, /too large/)
     return true
   })
   assert.equal(calls, 1)

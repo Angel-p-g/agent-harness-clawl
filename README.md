@@ -131,6 +131,21 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
 `web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-fetch` 与后续的 `web-browser`
 等按同一规则管理。
 
+搜索支持显式的有序后端降级。默认不启用；需要时在 profile 或用户 patch 中设置
+`web.searchFallbacks`：
+
+```yaml
+- id: web
+  name: '@dsh-mini/web'
+  config:
+    searchProvider: deepseek-search-api
+    searchFallbacks: [tavily, brave]
+```
+
+主 provider 超时、网络失败、5xx、重试耗尽或凭据缺失时，按顺序尝试下一个；全部失败
+返回聚合错误。HTTP 400/413 与调用取消不会切换后端。每次切换发出
+`web/provider-fallback` 事件。
+
 详细 schema 见 [docs/tool-catalog.md](docs/tool-catalog.md)。
 
 ## 本地工具链（安装在项目内）

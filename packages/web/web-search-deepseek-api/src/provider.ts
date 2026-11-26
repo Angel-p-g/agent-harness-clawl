@@ -340,11 +340,16 @@ function httpError(status: number, detail: string | undefined, endpoint: string)
     message += '\n\nThe DeepSeek API key was rejected. Check DEEPSEEK_API_KEY or the web-search-deepseek-api apiKey setting.'
   } else if (status === 402) {
     message += '\n\nThe DeepSeek account has insufficient balance. Recharge the account and retry.'
+  } else if (status === 413) {
+    message += '\n\nThe request body was too large. Shorten the query and retry.'
   } else if (status === 429) {
     message += '\n\nThe DeepSeek Search API rate limit was exceeded. Reduce concurrent searches or retry later.'
   }
   message += `\n\nThe request used endpoint ${JSON.stringify(endpoint)}. Only the user should choose or change the endpoint.`
-  return new WebError(message, 'WEB_PROVIDER_ERROR')
+  return new WebError(message, 'WEB_PROVIDER_ERROR', {
+    // Another backend would reject the same malformed or oversized request.
+    fallbackable: status !== 400 && status !== 413,
+  })
 }
 
 /** Add endpoint recovery instructions to failures after dispatch begins. */

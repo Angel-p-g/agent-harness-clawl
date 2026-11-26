@@ -73,7 +73,7 @@ Waterfall 监听器必须调用 `next()` 才会委托给下游；短路即拥有
 
 - `tools/pre-execute`、`tools/execute`、`tools/post-execute`、`tools/result`
 - `fs/read`、`fs/stat`（最小版本）；后续可加 `fs/write`、`fs/edit`
-- `web/search`、`web/fetch`
+- `web/providers-changed`、`web/provider-fallback`
 - `llm/stream`
 
 能力事件让策略和 provider 挂到 seam 上，而不需要 import agent loop。
@@ -178,7 +178,26 @@ ctx.web.registerFetchProvider(provider)
 ctx.web.searchReady() / fetchReady()
 ```
 
-工具在 provider 未就绪时仍可见，但执行时返回结构化错误。这样模型能理解“工具存在但当前不可用”，而不是看到工具凭空消失。
+`ctx.web` 在每次调用时解析 provider。搜索支持显式的有序降级：
+
+```yaml
+- id: web
+  name: '@dsh-mini/web'
+  config:
+    searchProvider: deepseek-search-api
+    searchFallbacks: [tavily, brave]
+```
+
+主 provider 在选中阶段不可用，或运行期返回可降级错误（超时、网络、HTTP 5xx、
+重试耗尽、凭据缺失等）时，按 `searchFallbacks` 顺序尝试下一个；全部失败时返回
+聚合错误。HTTP 400/413 这类请求本身无效的错误、以及调用方取消，不会切换后端。
+未配置 `searchFallbacks` 时行为不变，不存在隐式降级。每次实际切换发出
+`web/provider-fallback` 事件，供日志、指标或 UI 观察。
+
+工具是否进入某一步的 schema 由 `searchReady()` / `fetchReady()` 决定。没有任何候选
+provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`；候选已注册但全部
+不可认证时返回 false，工具在该步隐藏。搜索的就绪检查会依次询问所有候选，任一个
+可认证即视为就绪。
 
 模型可见的 web 工具使用连字符命令名：`web-search`、`web-fetch`，以及后续的
 `web-browser`。provider 包保持 `web-<能力>-<厂商>` 命名，两者不在同一层，避免把

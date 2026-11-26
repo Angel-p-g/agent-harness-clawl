@@ -2,12 +2,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | Phase 1–2 已完成（provider、单元测试、bundle 切换与文档）；Phase 3 待真实验证 |
+| 状态 | Phase 1–2 已完成（provider、单元测试、bundle 切换、显式搜索降级与文档）；Phase 3 待真实验证 |
 | 日期 | 2026-11-26 |
 | 目标接口 | [DeepSeek 网页搜索与抓取](https://api-docs.deepseek.com/zh-cn/guides/search) |
 | 关联文档 | [架构设计](architecture.md) · [工具契约](tool-catalog.md) · [实现路线图](roadmap.md) |
 
-> 本文记录设计与实施状态。Phase 1 的 provider 包和单元测试、Phase 2 的 bundle 切换与文档收尾均已落地；真实 API 验证留到 Phase 3。
+> 本文记录设计与实施状态。Phase 1 的 provider 包和单元测试、Phase 2 的 bundle 切换、
+> 显式 `searchFallbacks` 降级与文档收尾均已落地；真实 API 验证留到 Phase 3。
 
 ## 1. 结论摘要
 
@@ -16,7 +17,8 @@
 3. `tool-web` 的 `web-search` 工具不需要改 schema、参数校验和结果格式；现有 `WebSearchSource` 的 `title` / `url` / `snippet` / `summary` / `publishedAt` 已经能完整承接该 API 的结果。
 4. 基础 bundle 把搜索 provider 行从 `web-search-deepseek` 换成 `web-search-deepseek-api`。旧包仍留在 workspace，需要服务端搜索的用户可以显式插回。
 5. 未来接入 Tavily、Brave、博查等“直连搜索 API”时，每个厂商一个包，实现同一个 `WebSearchProvider` 接口；通过 `web.searchProvider` 选择，不改工具层。
-6. `web-fetch` 继续使用本地 HTTP provider。DeepSeek Fetch API 作为后续可选的第二个 fetch provider，不纳入本次搜索实现。
+6. 搜索支持显式的有序后端降级：配置 `web.searchFallbacks: [tavily, brave]` 后，主 provider 的超时、网络失败、5xx、重试耗尽或凭据缺失会按顺序尝试下一个；全部失败时返回聚合错误并发出 `web/provider-fallback` 事件。
+7. `web-fetch` 继续使用本地 HTTP provider。DeepSeek Fetch API 作为后续可选的第二个 fetch provider，不纳入本次搜索实现。
 
 ## 2. 现状
 
@@ -42,6 +44,12 @@ ctx.web.searchReady(llmProvider?)
 | 未配置，没有可用 provider | `WEB_PROVIDER_UNAVAILABLE` |
 
 配置入口是 `ctx.web` 的 `searchProvider`，环境变量 `DSH_WEB_SEARCH_PROVIDER` 写入同一个字段，不存在隐藏优先级。
+
+以上规则选出主 provider。配置 `searchFallbacks` 后，seam 会在此基础上构造有序候选
+列表：主 provider 之后依次追加 fallback id，去重并跳过与主 provider 相同的 id；
+未注册或 `available()` 为 false 的 fallback 不会被调用，但其原因会保留到最终聚合错误。
+`searchProvider` 未配置且出现多个可用 provider 时，显式的 `searchFallbacks` 也可以
+直接给出确定顺序，而不再报 `WEB_PROVIDER_AMBIGUOUS`。
 
 ### 2.2 现有 DeepSeek provider 不是目标接口
 
@@ -87,7 +95,7 @@ Content-Type: application/json
 
 - 不做跨厂商的查询语法翻译。`query` 原样传给目标 API，包括 `site:`、`lang:`、`after:` 等 DeepSeek 支持的语法。
 - 不把网页正文塞进搜索结果。`need_content` 固定为 `false`，需要正文时由 `web-fetch` 完成。
-- 不做隐式 provider fallback。多个 provider 同时可用时，必须显式配置；否则 seam 报歧义错误。
+- 不做隐式 fallback。自动降级只发生在显式配置 `searchFallbacks` 时；未配置时多个 provider 同时可用仍报歧义错误。
 - 不做结果缓存、配额面板、调用统计和并发限流器。这些可以以后作为独立插件加在 provider 外层。
 - 不在本次实现 DeepSeek Fetch API。
 
@@ -339,11 +347,32 @@ v1 统一使用 `WEB_PROVIDER_ERROR` 承载 provider 失败，错误消息包含
   name: '@dsh-mini/web'
   config:
     searchProvider: deepseek-search-api
+    searchFallbacks: [tavily, brave]
 ```
 
 或者设置 `DSH_WEB_SEARCH_PROVIDER=deepseek-search-api`。没有配置时，多个可用 provider 会按 seam 的规则报 `WEB_PROVIDER_AMBIGUOUS`，这是有意的：不能让注册顺序决定成本和结果质量。
 
-### 7.3 新增一个 provider 的步骤
+### 7.3 有序降级
+
+降级策略位于 `ctx.web` seam，而不是工具层或某个 provider 内：
+
+- 每次 `search()` 重新解析候选列表，顺序为 `searchProvider` 之后按声明顺序追加
+  `searchFallbacks`，去重并忽略与主 provider 相同的 id。
+- 主 provider 在选中阶段缺失或不可用，或者在执行期抛出 `fallbackable: true` 的
+  `WebError` 时，尝试下一个候选。默认除 `WEB_ABORTED` 外都可降级；DeepSeek provider
+  对 HTTP 400/413 显式标记 `fallbackable: false`，因为换后端也大概率会拒绝同一个请求。
+- 调用方取消立即停止，不再尝试后续 provider。每次真正切换发出
+  `web/provider-fallback` 事件，携带 `from`、`to` 和触发的错误。
+- 全部候选失败时，若只有一个失败则原样抛出；否则抛出 `WEB_PROVIDER_ERROR` 聚合错误，
+  `message` 按 provider 列出每个失败原因，`cause` 为 `AggregateError`。
+- `searchReady()` 依次询问候选的 `ready()`，任一个可认证即返回 true；只有全部候选
+  都明确不可认证时返回 false，从而把 `web-search` 从该步的工具集合中移除。
+
+降级只按 provider 粒度进行，不合并不同后端的搜索结果：一个 query 最终由第一个成功的
+provider 回答，避免同一 query 重复计费和结果质量混杂。多个 query 仍由 `tool-web`
+并发执行，各自独立降级。
+
+### 7.4 新增一个 provider 的步骤
 
 以 Tavily 为例：
 
@@ -362,7 +391,7 @@ packages/web/web-search-tavily/
 1. 在 `tsconfig.base.json` 加路径映射。
 2. 在 `packages/bundle/base/package.json` 加 workspace 依赖（如果基础 bundle 要加载）。
 3. 在 bundle patch 中增删 provider 行。
-4. 如果有多个搜索 provider，设置 `web.searchProvider`。
+4. 如果有多个搜索 provider，设置 `web.searchProvider`；需要故障降级时再按顺序配置 `web.searchFallbacks`。
 5. 添加该 provider 的映射、错误和取消测试。
 6. 更新 README 和 provider 选择文档。
 
@@ -375,6 +404,9 @@ packages/web/web-search-tavily/
 以下改动已在 Phase 2 完成：
 
 - `packages/bundle/base/cordis.patch.yml`：把 `web-search-deepseek` 行替换为 `web-search-deepseek-api`。
+- `packages/web/web/src/index.ts`：增加 `searchFallbacks` 配置、有序候选解析、降级执行和聚合错误。
+- `packages/web/web/src/types.ts`：`WebError.fallbackable` 与 `web/provider-fallback` 事件。
+- `packages/web/web-search-deepseek-api/src/provider.ts`：HTTP 400/413 标记为不可降级。
 - `packages/bundle/base/package.json`：依赖从旧包换成新包。
 - `tsconfig.base.json`：增加 `@dsh-mini/web-search-deepseek-api` 路径。
 - `pnpm-lock.yaml`：安装新 workspace 包后更新。
@@ -419,6 +451,17 @@ Search the web for current information. Returns source URLs with titles and summ
 10. **超时**：短 `timeoutMs` 下得到包含超时信息的 `WEB_PROVIDER_ERROR`。
 11. **异常响应**：非 JSON、`results` 不是数组时得到 `WEB_PROVIDER_ERROR`。
 12. **插件集成**：`apply()` 注册的 provider id、`title`、`available()`、`ready()` 行为正确；缺少 key 时 `ready()` 为 false。
+13. **降级成功**：主 provider 不可用、超时或网络错误时，按顺序尝试 fallback 并返回第一个成功结果。
+14. **不降级**：调用方取消、HTTP 400/413 等 `fallbackable: false` 失败只调用主 provider。
+15. **顺序与去重**：重复的 fallback 只调用一次，调用顺序严格按配置。
+16. **聚合失败**：全部候选失败时，错误消息包含每个 provider 的失败原因，`cause` 为 `AggregateError`。
+17. **就绪检查**：任一个候选 ready 即为 true，全部不 ready 才为 false；选择失败仍返回 true。
+
+对应测试为 `tests/web-runtime.spec.ts`。
+
+`tests/web-tool-invocation.spec.ts` 进一步启动完整 headless composition：解析 `web-search`
+这一模型可见工具，通过 `ctx.tools.execute()` 执行一次调用，并断言 provider 收到正确
+的 query、`count=5` 和 Bearer 认证头。网络由 stub `fetch` 替代，不需要真实 API Key。
 
 重试测试不应真的等待秒级退避。provider 构造函数接受一个仅供测试覆盖的 `sleep` 函数，或测试使用可注入的 `retryBaseDelayMs`；这个钩子不暴露为产品配置。
 
@@ -439,6 +482,10 @@ Search the web for current information. Returns source URLs with titles and summ
 - 更新 `tsconfig.base.json`、`package.json`、README、architecture、tool-catalog。
 - 保留旧包，不删除；文档标注 legacy 与直连接口的区别。
 - 模型可见 web 命令统一为 `web-search` / `web-fetch`（连字符）。
+- `ctx.web` 增加显式 `searchFallbacks` 降级、`WebError.fallbackable` 与
+  `web/provider-fallback` 事件；`tests/web-runtime.spec.ts` 覆盖成功、顺序、取消、
+  不可降级错误、聚合失败和就绪检查；`tests/web-tool-invocation.spec.ts` 覆盖从
+  `ctx.tools.execute()` 到 provider 请求的完整工具调用链路。
 
 ### Phase 3：真实环境验证
 
