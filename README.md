@@ -310,5 +310,6 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 - [Cordis 教程：持续并发爬取 Agent](docs/cordis-tutorial.md)
 - [产品需求：深度信息爬取与事件归因](docs/product-requirements.md)
 - [工具契约](docs/tool-catalog.md)
+- [网页搜索设计：DeepSeek Search API 与多提供方接入](docs/web-search-design.md)
 - [TUI 视觉规范](docs/tui-style.md)
 - [实现路线图](docs/roadmap.md)
