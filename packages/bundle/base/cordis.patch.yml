@@ -71,10 +71,10 @@
         timeoutMs: 30000
         maxBodyBytes: 2097152
 
-    - id: web-search-deepseek-api
-      name: '@dsh-mini/web-search-deepseek-api'
+    - id: web-search-tavily
+      name: '@dsh-mini/web-search-tavily'
       config:
-        apiKeyEnv: DEEPSEEK_API_KEY
+        apiKeyEnv: TAVILY_API_KEY
 
     # --- model-facing tools -------------------------------------------------
     - id: tool-fs

@@ -51,7 +51,7 @@ apps/cli
             │                     session/session-projection, session/working-directory
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed
             ├─ capability seams   fs/fs-local
-            │                     web/web + web/web-fetch-http + web/web-search-deepseek-api
+            │                     web/web + web/web-fetch-http + web/web-search-tavily
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
 ```
 
@@ -82,7 +82,8 @@ dsh-mini/
 │   ├── fs/tool-fs/              # read / write / edit 工具
 │   ├── web/web/                 # search/fetch provider seam
 │   ├── web/web-fetch-http/      # HTTP fetch provider（HTML → text）
-│   ├── web/web-search-deepseek-api/ # DeepSeek Search API provider（默认）
+│   ├── web/web-search-tavily/   # Tavily Search API provider（默认）
+│   ├── web/web-search-deepseek-api/ # DeepSeek Search API provider（可选）
 │   ├── web/web-search-deepseek/ # DeepSeek 服务端搜索 provider（legacy）
 │   └── web/tool-web/            # web-search + web-fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
@@ -102,7 +103,7 @@ session-projection
 system-prompt
 tools                tool-executor-native
 fs-local             working-directory
-web                  web-fetch-http, web-search-deepseek-api
+web                  web-fetch-http, web-search-tavily
 tool-fs              → read, write, edit
 tool-web             → web-search, web-fetch
 agent
@@ -138,13 +139,13 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
 - id: web
   name: '@dsh-mini/web'
   config:
-    searchProvider: deepseek-search-api
-    searchFallbacks: [tavily, brave]
+    searchProvider: tavily
+    searchFallbacks: [deepseek-search-api]
 ```
 
 主 provider 超时、网络失败、5xx、重试耗尽或凭据缺失时，按顺序尝试下一个；全部失败
-返回聚合错误。HTTP 400/413 与调用取消不会切换后端。每次切换发出
-`web/provider-fallback` 事件。
+返回聚合错误。HTTP 400/413/422 与调用取消不会切换后端。每次切换发出
+`web/provider-fallback` 事件。fallback 包必须在该 composition 中实际加载。
 
 详细 schema 见 [docs/tool-catalog.md](docs/tool-catalog.md)。
 
@@ -193,9 +194,14 @@ pnpm test
 
 ```sh
 source ./scripts/env.sh
-export DEEPSEEK_API_KEY=...      # 或 export ARK_API_KEY=... 使用豆包 Seed
+export DEEPSEEK_API_KEY=...      # 模型；或 export ARK_API_KEY=... 使用豆包 Seed
+export TAVILY_API_KEY=...        # web-search
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
+
+CLI 启动时会读取当前目录的 `.env` 和 `~/.dsh/.env`；已存在的进程环境变量优先。
+项目 `.env` 同时兼容 `KEY=value` 与 `"KEY": "value",` 两种写法，不通过 shell
+`source`，因此不会执行文件内容。
 
 界面为全屏交互：输入问题回车发送，`/help` 查看快捷键，`/exit` 或 Ctrl+C
 退出。转录区由 pi-tui 的 `ScrollView` 管理，可用鼠标滚轮或 PgUp/PgDn 滚动；
@@ -216,10 +222,11 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 
 ## 运行时要求
 
-- `DEEPSEEK_API_KEY`：DeepSeek 模型与 `web-search`
+- `DEEPSEEK_API_KEY`：DeepSeek 模型
+- `TAVILY_API_KEY`：Tavily `web-search`
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
 
-两者按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
+三者按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
 
 ## 网页请求测试
 
@@ -316,7 +323,7 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 为了保持“最小”，骨架主动丢掉了很多东西，但保留了它们的 seam 形状：
 
 - session 只有内存实现，后续可加 JSONL persistence
-- 每个 seam 只提供一个 provider（DeepSeek / local fs / HTTP fetch / DeepSeek Search）
+- 每个 seam 只提供一个默认 provider（DeepSeek / local fs / HTTP fetch / Tavily Search）
 - 没有 HMR、plugin market、settings UI
 - 没有 MCP、subagent、agent team、workflow、compaction
 - 没有 sandbox / approval / credentials 层；`fs-local` 直接访问进程可访问的路径
@@ -330,6 +337,6 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 - [Cordis 教程：持续并发爬取 Agent](docs/cordis-tutorial.md)
 - [产品需求：深度信息爬取与事件归因](docs/product-requirements.md)
 - [工具契约](docs/tool-catalog.md)
-- [网页搜索设计：DeepSeek Search API 与多提供方接入](docs/web-search-design.md)
+- [网页搜索设计：多提供方接入与 Tavily 默认 provider](docs/web-search-design.md)
 - [TUI 视觉规范](docs/tui-style.md)
 - [实现路线图](docs/roadmap.md)

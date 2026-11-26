@@ -11,10 +11,10 @@ interface CapturedRequest {
 }
 
 test('executes web-search through the model-facing tool pipeline', async () => {
-  const previousApiKey = process.env.DEEPSEEK_API_KEY
+  const previousApiKey = process.env.TAVILY_API_KEY
   const previousFetch = globalThis.fetch
   const calls: CapturedRequest[] = []
-  process.env.DEEPSEEK_API_KEY = 'sk-test'
+  process.env.TAVILY_API_KEY = 'tvly-test'
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string'
       ? input
@@ -22,11 +22,10 @@ test('executes web-search through the model-facing tool pipeline', async () => {
     calls.push({ url, init: init ?? {} })
     return new Response(JSON.stringify({
       results: [{
-        title: 'DeepSeek Search API',
-        url: 'https://example.com/deepseek-search',
-        snippet: 'Search API documentation',
-        summary: 'The DeepSeek Search API returns ranked web results.',
-        date: '2026-11-26T00:00:00+00:00',
+        title: 'Tavily Search',
+        url: 'https://example.com/tavily-search',
+        content: 'Tavily returns ranked web results for agents.',
+        score: 0.9,
       }],
     }), {
       status: 200,
@@ -56,7 +55,7 @@ test('executes web-search through the model-facing tool pipeline', async () => {
             type: 'tool-call',
             id: ToolCallId('call_web_search'),
             name: 'web-search',
-            arguments: JSON.stringify({ queries: ['DeepSeek Search API'] }),
+            arguments: JSON.stringify({ queries: ['Tavily Search API'] }),
           }],
           signal,
           agent: handle.agent,
@@ -70,8 +69,8 @@ test('executes web-search through the model-facing tool pipeline', async () => {
           .filter(block => block.type === 'text')
           .map(block => block.text)
           .join('\n')
-        assert.match(text, /DeepSeek Search API/)
-        assert.match(text, /https:\/\/example\.com\/deepseek-search/)
+        assert.match(text, /Tavily Search/)
+        assert.match(text, /https:\/\/example\.com\/tavily-search/)
         assert.match(text, /ranked web results/)
       } finally {
         toolSet.dispose()
@@ -82,17 +81,20 @@ test('executes web-search through the model-facing tool pipeline', async () => {
   } finally {
     await ctx.fiber.dispose()
     globalThis.fetch = previousFetch
-    if (previousApiKey === undefined) delete process.env.DEEPSEEK_API_KEY
-    else process.env.DEEPSEEK_API_KEY = previousApiKey
+    if (previousApiKey === undefined) delete process.env.TAVILY_API_KEY
+    else process.env.TAVILY_API_KEY = previousApiKey
   }
 
   assert.equal(calls.length, 1)
-  assert.equal(calls[0]?.url, 'https://api.deepseek.com/v1/tools/search')
+  assert.equal(calls[0]?.url, 'https://api.tavily.com/search')
   const headers = new Headers(calls[0]?.init.headers)
-  assert.equal(headers.get('authorization'), 'Bearer sk-test')
+  assert.equal(headers.get('authorization'), 'Bearer tvly-test')
   assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), {
-    query: 'DeepSeek Search API',
-    count: 5,
-    need_content: false,
+    query: 'Tavily Search API',
+    max_results: 5,
+    search_depth: 'basic',
+    include_answer: false,
+    include_raw_content: false,
+    include_images: false,
   })
 })

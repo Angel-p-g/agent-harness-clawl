@@ -4,7 +4,8 @@
 
 web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search` 与
 `web-fetch`，后续增加浏览器工具时使用 `web-browser`。provider 包名仍按
-`web-<能力>-<厂商>` 组织，例如 `web-search-deepseek-api`、`web-fetch-http`。
+`web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-search-deepseek-api`、
+`web-fetch-http`。
 
 ## `read`
 
@@ -55,12 +56,12 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 ## `web-search`
 
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 search provider（基础 bundle 默认
-`deepseek-search-api`，即 DeepSeek Search API）。一次调用可以提交多个 query；每个
-query 独立调用一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。
+`tavily`，即 Tavily Search API）。一次调用可以提交多个 query；每个 query 独立调用
+一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。
 
 如果部署配置了 `ctx.web.searchFallbacks`，单个 query 在主 provider 的超时、网络、
 5xx、重试耗尽或凭据缺失等可降级失败后，会按声明顺序尝试下一个 provider；全部失败
-时错误消息会列出每个候选的失败原因。查询参数错误（400/413）和调用取消不会触发
+时错误消息会列出每个候选的失败原因。查询参数错误（400/413/422）和调用取消不会触发
 降级。未配置 fallback 时行为不变。
 
 参数：
@@ -105,7 +106,8 @@ query 独立调用一次 provider，结果按轮转顺序合并、按 URL 去重
 }
 ```
 
-- `content` 只在 provider 生成答案时出现；DeepSeek Search API 不生成答案。
+- `content` 只在 provider 生成答案时出现；当前 Tavily provider 不请求答案生成，
+  DeepSeek Search API 也不生成答案。
 - `sources` 始终存在，可能为空数组；`title`、`snippet`、`summary`、
   `publishedAt` 都是可选字段，provider 没返回时不伪造。
 - 返回来源数默认最多 `tool-web.searchMaxResults`（基础 bundle 配置为 5），

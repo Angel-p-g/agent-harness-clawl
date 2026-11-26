@@ -80,7 +80,8 @@
 
 - `web/web`：provider 注册、就绪检查、显式 `searchFallbacks` 有序降级、`WebError.fallbackable`、`web/provider-fallback` 事件。
 - `web/web-fetch-http`：重定向、大小上限、超时、HTML 抽取。
-- `web/web-search-deepseek-api`：DeepSeek Search API 映射；`web-search-deepseek` 保留为 legacy。
+- `web/web-search-tavily`：Tavily Search API 映射，基础 bundle 的默认搜索 provider。
+- `web/web-search-deepseek-api`：DeepSeek Search API 映射，可按需装配；`web-search-deepseek` 保留为 legacy。
 - `web/tool-web`：`web-search` / `web-fetch` schema、渲染、结构化错误。
 - `web/*` 事件的默认策略（禁止私有地址等）。
 

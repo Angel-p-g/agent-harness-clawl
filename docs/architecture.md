@@ -13,7 +13,7 @@ Cordis v4 提供四样东西：
 - **Event**：typed events，支持 `emit` / `waterfall` / `parallel` / `serial` / `bail`。
 - **Effect**：注册的可逆副作用。工具、prompt section、provider、监听器都在卸载时自动撤销。
 
-`dsh-mini` 没有“主类”。CLI 只做三件事：解析参数、装配 profile、把插件行交给 Cordis loader。之后运行时结构完全是一棵插件树。
+`dsh-mini` 没有“主类”。CLI 只做三件事：解析参数、装配 profile、把插件行交给 Cordis loader。之后运行时结构完全是一棵插件树。启动时会先读取当前目录 `.env` 与 `~/.dsh/.env`，已有的进程环境变量优先；provider 只通过 credentials / launch environment 取凭据，不自行解析文件。
 
 ## 2. 服务地图
 
@@ -145,7 +145,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-http`、`web-search-deepseek-api`、`web-search-deepseek`（legacy 服务端搜索）、`llm-deepseek`、`llm-seed`。
+2. **Service Provider**：`fs-local`、`web-fetch-http`、`web-search-tavily`（默认搜索）、`web-search-deepseek-api`（可选直连搜索）、`web-search-deepseek`（legacy 服务端搜索）、`llm-deepseek`、`llm-seed`。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -184,13 +184,13 @@ ctx.web.searchReady() / fetchReady()
 - id: web
   name: '@dsh-mini/web'
   config:
-    searchProvider: deepseek-search-api
-    searchFallbacks: [tavily, brave]
+    searchProvider: tavily
+    searchFallbacks: [deepseek-search-api]
 ```
 
 主 provider 在选中阶段不可用，或运行期返回可降级错误（超时、网络、HTTP 5xx、
 重试耗尽、凭据缺失等）时，按 `searchFallbacks` 顺序尝试下一个；全部失败时返回
-聚合错误。HTTP 400/413 这类请求本身无效的错误、以及调用方取消，不会切换后端。
+聚合错误。HTTP 400/413/422 这类请求本身无效的错误、以及调用方取消，不会切换后端。
 未配置 `searchFallbacks` 时行为不变，不存在隐式降级。每次实际切换发出
 `web/provider-fallback` 事件，供日志、指标或 UI 观察。
 
@@ -261,7 +261,7 @@ session-projection
 system-prompt
 tools ── tool-executor-native
 fs-local ── working-directory
-web ── web-fetch-http, web-search-deepseek-api
+web ── web-fetch-http, web-search-tavily
 tool-fs  → read, write, edit
 tool-web → web-search, web-fetch
 agent

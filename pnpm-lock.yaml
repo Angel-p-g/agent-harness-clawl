@@ -155,9 +155,9 @@ importers:
       '@dsh-mini/web-fetch-http':
         specifier: workspace:*
         version: link:../../web/web-fetch-http
-      '@dsh-mini/web-search-deepseek-api':
+      '@dsh-mini/web-search-tavily':
         specifier: workspace:*
-        version: link:../../web/web-search-deepseek-api
+        version: link:../../web/web-search-tavily
       '@dsh-mini/working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
@@ -740,6 +740,31 @@ importers:
       '@dsh-mini/llm-deepseek':
         specifier: workspace:*
         version: link:../../llm/llm-deepseek
+      '@dsh-mini/timeout':
+        specifier: workspace:*
+        version: link:../../utils/timeout
+      '@dsh-mini/web':
+        specifier: workspace:*
+        version: link:../web
+
+  packages/web/web-search-tavily:
+    dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/credentials':
+        specifier: workspace:*
+        version: link:../../credentials/credentials
+      '@dsh-mini/launch-environment':
+        specifier: workspace:*
+        version: link:../../utils/launch-environment
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
       '@dsh-mini/timeout':
         specifier: workspace:*
         version: link:../../utils/timeout

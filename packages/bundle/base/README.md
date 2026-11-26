@@ -10,7 +10,7 @@
 | 模型 | `llm`, `llm-deepseek`, `llm-seed` |
 | 核心 | `session`, `system-prompt`, `tools` |
 | 文件系统 | `fs`, `fs-local`, `tool-fs` |
-| Web | `web`, `web-fetch-http`, `web-search-deepseek`, `tool-web` |
+| Web | `web`, `web-fetch-http`, `web-search-tavily`, `tool-web` |
 | Agent | `scope`, `agent`, `agent-loop` |
 
 ## 覆盖方式

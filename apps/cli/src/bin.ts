@@ -9,6 +9,7 @@ import type { AssistantMessage } from '@dsh-mini/llm'
 import { USAGE, parseArgs } from './args.ts'
 import type { CliOptions } from './args.ts'
 import { bootProfile, composeEntries, formatEntries } from './boot.ts'
+import { loadDotEnv } from './env.ts'
 import { createPalette } from './theme.ts'
 import { Tui } from './tui.ts'
 
@@ -46,6 +47,7 @@ async function main(): Promise<void> {
     return
   }
   if (options.cwd !== undefined) process.chdir(path.resolve(options.cwd))
+  await loadDotEnv()
 
   if (options.dumpConfig) {
     const entries = await composeEntries({ profile: options.profile, patches: options.patches })

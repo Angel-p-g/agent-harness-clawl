@@ -5,12 +5,8 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
 cd "$ROOT"
 
-if [[ -f .env ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source ./.env
-  set +a
-fi
+# The CLI loads .env itself, including JSON-style lines that shell `source`
+# cannot parse. Do not source it here.
 
 export PATH="$ROOT/.local/bin:$PATH"
 export npm_config_cache="$ROOT/.local/npm-cache"
