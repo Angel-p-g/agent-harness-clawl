@@ -338,7 +338,7 @@ export class Tui {
     const width = Math.min(120, Math.max(20, cols - 4))
 
     const composer = this.composerLines(width)
-    const bottomHeight = composer.display.length + 2
+    const bottomHeight = composer.display.length + 3
     const height = Math.max(1, rows - bottomHeight)
     const transcript = this.transcriptLines(width)
     const maxScroll = Math.max(0, transcript.length - height)
@@ -352,6 +352,7 @@ export class Tui {
     for (const line of composer.display) frame.push(`${line}\x1b[0m\x1b[K`)
     frame.push(`${this.palette.accent('─'.repeat(cols))}\x1b[K`)
     frame.push(`${this.statusLine(width)}\x1b[0m\x1b[K`)
+    frame.push(`${this.palette.faint(`› 会话: ${this.options.agent.session.id}`)}\x1b[0m\x1b[K`)
 
     let out = '\x1b[?2026h\x1b[H'
     out += frame.join('\r\n')
@@ -508,7 +509,7 @@ export class Tui {
     const cols = Math.max(20, process.stdout.columns || 80)
     const rows = Math.max(8, process.stdout.rows || 24)
     const width = Math.min(120, Math.max(20, cols - 4))
-    const height = Math.max(1, rows - this.composerLines(width).display.length - 2)
+    const height = Math.max(1, rows - this.composerLines(width).display.length - 3)
     return Math.max(0, this.transcriptLines(width).length - height)
   }
 

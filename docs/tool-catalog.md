@@ -1,8 +1,8 @@
 # 工具契约
 
-当前计划中的三个模型可见工具。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。
+当前模型可见工具：`read`、`write`、`edit`、`web_search`、`web_fetch`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
 
-## `read_file`
+## `read`
 
 读取本地文本文件。由 `@dsh-mini/tool-fs` 注册，消费 `ctx.fs`。
 
@@ -136,12 +136,11 @@
 - 超时、非 2xx、DNS/连接失败属于基础设施错误，抛异常。
 - 私有地址 / localhost 的拦截属于 `web/fetch` 策略事件，不写死在工具里。
 
-## 注册形态（目标）
+## 注册形态
 
 ```ts
-// 仅为设计示意，骨架阶段不包含实现
 ctx.tools.register(defineTool({
-  name: 'read_file',
+  name: 'read',
   description: 'Read a text file from disk.',
   parameters: { ... },
   output: {

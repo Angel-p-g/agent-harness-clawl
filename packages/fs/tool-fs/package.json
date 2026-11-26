@@ -1,7 +1,7 @@
 {
   "name": "@dsh-mini/tool-fs",
   "version": "0.1.0-alpha.0",
-  "description": "Model-facing read_file tool over the fs seam",
+  "description": "Model-facing read, write, and edit tools over the fs seam",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",

@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { randomUUID } from 'node:crypto'
+import { SessionId } from '@dsh-mini/session'
+import { bootProfile } from '../apps/cli/src/boot.ts'
+import { parseArgs } from '../apps/cli/src/args.ts'
+import { displayWidth, stripAnsi, truncate } from '../apps/cli/src/format.ts'
+
+test('parseArgs defaults to the headless profile', () => {
+  const options = parseArgs([])
+  assert.equal(options.profile, 'headless')
+  assert.equal(options.dumpConfig, false)
+  assert.deepEqual(options.patches, [])
+})
+
+test('parseArgs accepts a positional profile and provider route', () => {
+  const options = parseArgs(['custom', '--provider', 'seed', '--model', 'doubao-seed-1-6-250615'])
+  assert.equal(options.profile, 'custom')
+  assert.equal(options.provider, 'seed')
+  assert.equal(options.model, 'doubao-seed-1-6-250615')
+})
+
+test('truncate keeps ANSI styling and respects the column budget', () => {
+  const styled = '\x1b[38;5;245mhello world\x1b[0m'
+  const clipped = truncate(styled, 6)
+  assert.equal(displayWidth(clipped), 6)
+  assert.ok(stripAnsi(clipped).endsWith('…'))
+  assert.ok(clipped.startsWith('\x1b[38;5;245m'))
+})
+
+test('bootProfile starts every plugin and resolves agent tools', async () => {
+  const { ctx, entries } = await bootProfile({ profile: 'headless', home: false })
+  try {
+    for (const service of ['agents', 'sessions', 'sessionProjections', 'systemPrompt', 'tools', 'llm']) {
+      assert.ok(ctx.get(service) !== undefined, `${service} should be registered`)
+    }
+    for (const entry of ctx.loader.entries()) {
+      const fiber = entry.fiber as { _error?: unknown } | undefined
+      assert.equal(fiber?._error, undefined, `${entry.options.name} should not fail`)
+    }
+    assert.ok(entries.some(entry => entry.id === 'tool-executor-native'))
+
+    const handle = await ctx.agents.create({
+      sessionId: SessionId(`dsh-${randomUUID()}`),
+      agentOptions: { provider: 'deepseek', model: 'deepseek-flash' },
+      meta: { cwd: process.cwd() },
+    })
+    try {
+      const set = await ctx.tools.resolve({
+        agent: handle.agent,
+        modelSelection: { provider: 'deepseek', model: 'deepseek-flash' },
+        signal: new AbortController().signal,
+      })
+      const names = [...set.view(handle.agent).keys()]
+      assert.ok(names.includes('read'))
+      assert.ok(names.includes('write'))
+      assert.ok(names.includes('edit'))
+      set.dispose()
+    } finally {
+      await handle.dispose()
+    }
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})

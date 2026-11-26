@@ -2,15 +2,15 @@
 
 一个按 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 架构风格组织、基于 [Cordis](https://github.com/cordiverse/cordis) v4 的最小 Agent Harness。
 
-> 非官方项目，与 DeepSeek 无关。仓库目前处于 **骨架阶段**：只有包结构、清单、composition 和设计文档，`src/` 下故意没有任何实现。
+> 非官方项目，与 DeepSeek 无关。仓库目前可启动一个最小可用的交互式 TUI：本地文件工具、网页工具、DeepSeek / 豆包 Seed 路由都由 Cordis 插件行装配。
 
 ## 目标
 
 做出一个最小但真实可用的 headless agent：
 
 - 一个 agent loop（turn / step 生命周期）
-- 一个 DeepSeek 模型适配器
-- 三个模型可见工具：`read_file`、`web_search`、`web_fetch`
+- DeepSeek 与豆包 Seed 两个模型适配器
+- 模型可见工具：`read`、`write`、`edit`、`web_search`、`web_fetch`
 - 所有能力都是 Cordis 插件，可由 YAML 替换或摘除
 - profile + bundle 分层 composition，和 deepseek-harness 一样从空插件树开始装配
 
@@ -27,8 +27,8 @@
 | 项目本地 Node/pnpm 与依赖安装 | ✅ 已完成 |
 | 与 deepseek-harness 的 Node/pnpm/TS 配置对齐 | ✅ 已完成（Cordis 有意偏离，见下文） |
 | `pnpm typecheck` / `pnpm test` | ✅ 通过 |
-| `src/**` 实现 | ⬜ 全部为 TODO |
-| 可运行 CLI | ⬜ `bin.ts` 会抛 `not implemented` |
+| `src/**` 实现 | ✅ 核心 seam、工具与 agent loop 已实现 |
+| 可运行 CLI / TUI | ✅ `pnpm tui` 启动交互界面；`--once` 单轮运行 |
 
 ## 设计原则
 
@@ -46,11 +46,12 @@
 apps/cli
   └─ profile: headless            profiles/headless
        └─ bundle: base            packages/bundle/base
-            ├─ kernel services    core/{scope,session,system-prompt,tools,agent,agent-loop}
-            ├─ model seam         llm/llm + llm/llm-deepseek
-            ├─ capability seams   fs/fs + fs/fs-local
+            ├─ kernel services    core/{session,system-prompt,tools,agent,agent-loop}
+            │                     session/session-projection, session/working-directory
+            ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed
+            ├─ capability seams   fs/fs-local
             │                     web/web + web/web-fetch-http + web/web-search-deepseek
-            └─ model-facing tools fs/tool-fs, web/tool-web
+            └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
 ```
 
 Cordis 插件树是唯一的运行时结构。CLI 只负责选择 profile、按层叠加 patch、启动 loader；所有产品行为都在插件行里。
@@ -63,17 +64,21 @@ dsh-mini/
 ├── profiles/headless/           # profile：列出 bundle，持有 profile 级 patch
 ├── packages/
 │   ├── bundle/base/             # 共享基础层：全部核心插件行
-│   ├── core/scope/              # 按 agent 隔离的 scoped registration
+│   ├── core/scope/              # 按 agent 隔离的 scoped registration（库，不是插件）
 │   ├── core/session/            # append-only SessionEvent log（最小实现为内存）
 │   ├── core/system-prompt/      # prompt section + tool schema 组装
 │   ├── core/tools/              # 工具注册表与守卫执行流水线
+│   ├── core/tool-executor-native/ # 进程内工具执行器
 │   ├── core/agent/              # Agent 接口、注册表、agent/* 事件
 │   ├── core/agent-loop/         # 默认驱动器：turn/step 状态机
+│   ├── session/session-projection/ # 从事件流投影会话状态
+│   ├── session/working-directory/  # 会话工作目录与模型可见变更
 │   ├── llm/llm/                 # 消息/流词汇与 Adapter seam
-│   ├── llm/llm-deepseek/        # DeepSeek（OpenAI 兼容）适配器
-│   ├── fs/fs/                   # 文件系统服务定义与 fs/* 事件
+│   ├── llm/llm-deepseek/        # DeepSeek（Anthropic Messages 兼容路由）
+│   ├── llm/llm-seed/            # 豆包 Seed（Ark OpenAI 兼容路由）
+│   ├── fs/fs/                   # 文件系统服务定义与 fs/* 事件（库，不是插件）
 │   ├── fs/fs-local/             # 本地文件系统 provider
-│   ├── fs/tool-fs/              # read_file 工具
+│   ├── fs/tool-fs/              # read / write / edit 工具
 │   ├── web/web/                 # search/fetch provider seam
 │   ├── web/web-fetch-http/      # HTTP fetch provider（HTML → text）
 │   ├── web/web-search-deepseek/ # DeepSeek Search provider
@@ -89,15 +94,15 @@ dsh-mini/
 
 ```text
 timer
-llm                  llm-deepseek
+llm                  llm-deepseek, llm-seed
 session
+session-projection
 system-prompt
-tools
-fs                   fs-local
+tools                tool-executor-native
+fs-local             working-directory
 web                  web-fetch-http, web-search-deepseek
-tool-fs              → read_file
+tool-fs              → read, write, edit
 tool-web             → web_search, web_fetch
-scope
 agent
 agent-loop
 ```
@@ -114,7 +119,9 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
 
 | 工具 | 由谁注册 | 依赖 seam | 说明 |
 |---|---|---|---|
-| `read_file` | `@dsh-mini/tool-fs` | `ctx.fs` | 读取本地文本文件，支持 offset/limit |
+| `read` | `@dsh-mini/tool-fs` | `ctx.fs` | 读取本地文本文件，支持 offset/limit |
+| `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
+| `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
 | `web_search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要 |
 | `web_fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL 并转成纯文本/Markdown |
 
@@ -149,20 +156,40 @@ source ./scripts/env.sh
 pnpm install        # node_modules 位于项目根和每个 workspace 包内
 pnpm typecheck
 pnpm test
-pnpm dsh headless   # 目前按设计抛出 not implemented
 ```
 
 > 依赖安装使用 pnpm。workspace 内部依赖写的是 pnpm 的 `workspace:*` 协议，npm 不支持该协议（会报 `EUNSUPPORTEDPROTOCOL`）。npm 仅用于把 pnpm 安装到 `.local/`，以及日常的 registry 调试。
 
-### Source-first 开发
+## 启动 TUI
+
+```sh
+source ./scripts/env.sh
+export DEEPSEEK_API_KEY=...      # 或 export ARK_API_KEY=... 使用豆包 Seed
+pnpm tui                         # 等价于 pnpm dsh / pnpm dev
+```
+
+`pnpm tui` 启动全屏交互界面：输入问题回车发送，`/help` 查看快捷键，`/exit` 或
+Ctrl+C 退出。非交互场景可单轮运行：
+
+```sh
+pnpm dsh --once "用一句话介绍这个仓库"
+pnpm dsh --provider seed --model doubao-seed-1-6-250615 --once "你好"
+pnpm dsh --dump-config           # 只打印装配后的插件行
+```
+
+模型选择也可写成 `--model deepseek/deepseek-flash`。未指定时：存在
+`ARK_API_KEY` 且没有 `DEEPSEEK_API_KEY` 就选 `seed`，否则选 `deepseek`。
+
+## Source-first 开发
 
 所有 workspace 包的 `main` / `types` 都指向 `src/index.ts`，由 `tsx` 直接加载 TypeScript，因此 **Phase 1 写跨包 import 不需要先构建**。生产构建（输出 `lib/` 并让 `bin` 可用）留到 Phase 6；`apps/cli` 的 `bin` 字段仍指向未来的 `lib/bin.js`。
 
 ## 运行时要求
 
-- `DEEPSEEK_API_KEY`（模型与搜索）
+- `DEEPSEEK_API_KEY`：DeepSeek 模型与 web search
+- `ARK_API_KEY`：豆包 Seed（火山方舟）模型
 
-参考 [.env.example](.env.example)。
+两者按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
 
 ## 网页请求测试
 

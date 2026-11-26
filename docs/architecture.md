@@ -1,6 +1,6 @@
 # 架构设计
 
-本文描述 `dsh-mini` 的目标架构。当前仓库只有骨架，文中所有行为均为待实现契约。
+本文描述 `dsh-mini` 的架构。核心 seam、工具、agent loop 与交互式 TUI 已实现；标注为后续阶段的条目仍是设计契约。
 
 设计直接对照 deepseek-harness 的 [architecture.md](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/docs/architecture.md) 与 [cordis-primer.md](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/docs/cordis-primer.md)。实践入门见 [Cordis 教程](cordis-tutorial.md)。
 
@@ -23,6 +23,9 @@ Cordis v4 提供四样东西：
 | `core/session` | append-only `SessionEvent` 日志、内存 store、`deriveMessages()` | `ctx.sessions` |
 | `core/system-prompt` | 有序 prompt section 与工具 schema 组装 | `ctx.systemPrompt` |
 | `core/tools` | 作用域工具注册表、参数/结果 schema、守卫执行 | `ctx.tools` |
+| `core/tool-executor-native` | 进程内执行工具批次 | 无（设置 `ctx.tools` 的执行器） |
+| `session/session-projection` | 从 session 事件投影可恢复状态 | `ctx.sessionProjections` |
+| `session/working-directory` | 会话工作目录与模型可见变更 | `ctx.workingDirectory` |
 | `core/agent` | `Agent` 接口、活动注册表、`agent/*` 事件 | `ctx.agents` |
 | `core/agent-loop` | 默认驱动器，实现 `Agent` 接口 | `ctx.agentLoop` |
 | `llm/llm` | 消息/流词汇、Adapter seam | `ctx.llm` |
@@ -229,26 +232,26 @@ ctx.web.searchReady() / fetchReady()
 
 ```text
 timer
-llm ── llm-deepseek
+llm ── llm-deepseek, llm-seed
 session
+session-projection
 system-prompt
-tools
-fs ── fs-local
-web ── web-fetch-http ── web-search-deepseek
-tool-fs  → read_file
+tools ── tool-executor-native
+fs-local ── working-directory
+web ── web-fetch-http, web-search-deepseek
+tool-fs  → read, write, edit
 tool-web → web_search, web_fetch
-scope
 agent
 agent-loop
 ```
 
-`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 
-骨架阶段不实现，且不预留伪实现：
+当前明确不做，且不预留伪实现：
 
-- 流式 UI / Web / 桌面 / ACP
+- Web / 桌面 / ACP（交互式 TUI 已实现）
 - MCP 与外部工具协议
 - subagent、agent team、workflow
 - 上下文压缩、token meter、session title

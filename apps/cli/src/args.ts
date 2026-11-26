@@ -8,7 +8,7 @@ export interface CliOptions {
   patches: string[]
   /** Print the composed entry list instead of booting. */
   dumpConfig: boolean
-  /** Working directory forwarded to fs-local via `DSH_CWD`. */
+  /** Working directory applied before profile composition. */
   cwd?: string
   /** Run one prompt non-interactively and exit. */
   once?: string

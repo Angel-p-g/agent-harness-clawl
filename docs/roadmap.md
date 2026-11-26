@@ -44,13 +44,13 @@
 - `--patch` 可以覆盖某行的 config。
 - 缺少 profile / bundle 时给出明确错误。
 
-## Phase 3 — `read_file`
+## Phase 3 — `read`
 
 实现：
 
 - `fs/fs`：服务定义与 `fs/*` 事件。
 - `fs/fs-local`：`readFile` / `stat` / `list`。
-- `fs/tool-fs`：`read_file` 工具、行号渲染、offset/limit。
+- `fs/tool-fs`：`read` 工具、行号渲染、offset/limit。
 - 工作目录解析与路径展示。
 
 验收：
@@ -71,7 +71,7 @@
 验收：
 
 - 单轮文本对话成功。
-- 模型发起 `read_file` 调用并且 loop 能把结果送回模型。
+- 模型发起 `read` 调用并且 loop 能把结果送回模型。
 - API 错误、超时、取消路径明确。
 
 ## Phase 5 — Web tools
