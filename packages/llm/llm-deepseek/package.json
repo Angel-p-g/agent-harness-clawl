@@ -19,15 +19,29 @@
     "src"
   ],
   "peerDependencies": {
+    "@dsh-mini/anonymous-user-id": "workspace:*",
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/cordis-plugin-loader": "workspace:*",
+    "@dsh-mini/credentials": "workspace:*",
+    "@dsh-mini/launch-environment": "workspace:*",
     "@dsh-mini/llm": "workspace:*",
-    "@dsh-mini/cordis": "workspace:*"
+    "@dsh-mini/settings": "workspace:*",
+    "@dsh-mini/timeout": "workspace:*",
+    "@dsh-mini/util-values": "workspace:*"
   },
   "dependencies": {
     "eventsource-parser": "^3.1.1",
     "@dsh-mini/schemastery": "workspace:*"
   },
   "devDependencies": {
+    "@dsh-mini/anonymous-user-id": "workspace:*",
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/cordis-plugin-loader": "workspace:*",
+    "@dsh-mini/credentials": "workspace:*",
+    "@dsh-mini/launch-environment": "workspace:*",
     "@dsh-mini/llm": "workspace:*",
-    "@dsh-mini/cordis": "workspace:*"
+    "@dsh-mini/settings": "workspace:*",
+    "@dsh-mini/timeout": "workspace:*",
+    "@dsh-mini/util-values": "workspace:*"
   }
 }

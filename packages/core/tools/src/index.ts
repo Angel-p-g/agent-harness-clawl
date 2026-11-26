@@ -409,4 +409,7 @@ export * from './executor.ts'
 export * from './schema.ts'
 export * from './json-schema.ts'
 export * from './presentation.ts'
+export { executeToolBatch } from './batch.ts'
+export { ToolExecutionPipeline } from './pipeline.ts'
+export type { ToolExecutionSource, ScheduledToolPreparation, ScheduledToolDispatch } from './pipeline.ts'
 export { ToolsService as ToolRuntime }

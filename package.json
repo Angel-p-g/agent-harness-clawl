@@ -16,7 +16,8 @@
   ],
   "scripts": {
     "dsh": "node --import tsx/esm apps/cli/src/bin.ts",
-    "dev": "node --import tsx/esm apps/cli/src/bin.ts headless",
+    "dev": "node --import tsx/esm apps/cli/src/bin.ts",
+    "tui": "node --import tsx/esm apps/cli/src/bin.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
     "test:web": "vitest run tests/web-request.spec.ts",

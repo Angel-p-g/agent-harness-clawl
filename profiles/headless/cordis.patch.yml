@@ -3,7 +3,7 @@
 
 - id: system-prompt
   config:
-    persona: |-
+    personaPrefix: |-
       You are dsh-mini, a headless assistant.
       Use read_file for local files, web_search for discovery, and web_fetch
       before relying on a source. Cite URLs in your final answer.
@@ -11,5 +11,4 @@
 
 - id: agent-loop
   config:
-    maxSteps: 30
-    maxRetries: 2
+    maxParallelToolCalls: 8

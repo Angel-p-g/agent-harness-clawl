@@ -39,13 +39,16 @@
     "@dsh-mini/llm-seed": "workspace:*",
     "@dsh-mini/scope": "workspace:*",
     "@dsh-mini/session": "workspace:*",
+    "@dsh-mini/session-projection": "workspace:*",
     "@dsh-mini/system-prompt": "workspace:*",
+    "@dsh-mini/tool-executor-native": "workspace:*",
     "@dsh-mini/tool-fs": "workspace:*",
     "@dsh-mini/tool-web": "workspace:*",
     "@dsh-mini/tools": "workspace:*",
     "@dsh-mini/web": "workspace:*",
     "@dsh-mini/web-fetch-http": "workspace:*",
-    "@dsh-mini/web-search-deepseek": "workspace:*"
+    "@dsh-mini/web-search-deepseek": "workspace:*",
+    "@dsh-mini/working-directory": "workspace:*"
   },
   "devDependencies": {
     "@dsh-mini/cordis": "workspace:*"

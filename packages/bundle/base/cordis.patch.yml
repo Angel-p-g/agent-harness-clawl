@@ -17,10 +17,8 @@
     - id: llm-deepseek
       name: '@dsh-mini/llm-deepseek'
       config:
-        apiKeyEnv: DEEPSEEK_API_KEY
-        baseURL: https://api.deepseek.com
-        model: deepseek-chat
-        maxTokens: 8192
+        baseURL: https://api.deepseek.com/anthropic
+        maxTokens: 256000
 
     # Doubao Seed through Volcengine Ark's OpenAI-compatible endpoint.
     # Provider route "seed" is selected as `provider` in a model selection.
@@ -35,10 +33,13 @@
     - id: session
       name: '@dsh-mini/session'
 
+    - id: session-projection
+      name: '@dsh-mini/session-projection'
+
     - id: system-prompt
       name: '@dsh-mini/system-prompt'
       config:
-        persona: |-
+        personaPrefix: |-
           You are dsh-mini, a minimal tool-using assistant.
           Prefer tools over guessing. Cite the sources returned by web_search.
         includeRuntimeContext: true
@@ -46,14 +47,19 @@
     - id: tools
       name: '@dsh-mini/tools'
 
-    # --- filesystem seam ----------------------------------------------------
-    - id: fs
-      name: '@dsh-mini/fs'
+    - id: tool-executor-native
+      name: '@dsh-mini/tool-executor-native'
+      config:
+        maxParallelToolCalls: 8
 
+    # --- filesystem seam ----------------------------------------------------
     - id: fs-local
       name: '@dsh-mini/fs-local'
       config:
-        workingDirectory: !!js process.cwd()
+        cwd: !!js process.cwd()
+
+    - id: working-directory
+      name: '@dsh-mini/working-directory'
 
     # --- web seam -----------------------------------------------------------
     - id: web
@@ -87,14 +93,10 @@
         timeoutMs: 30000
 
     # --- agent driver -------------------------------------------------------
-    - id: scope
-      name: '@dsh-mini/scope'
-
     - id: agent
       name: '@dsh-mini/agent'
 
     - id: agent-loop
       name: '@dsh-mini/agent-loop'
       config:
-        maxSteps: 50
-        maxRetries: 2
+        maxParallelToolCalls: 8

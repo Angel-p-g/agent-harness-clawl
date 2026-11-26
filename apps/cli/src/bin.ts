@@ -1,22 +1,127 @@
 #!/usr/bin/env node
-/**
- * Executable entry point.
- *
- * Planned flow:
- * 1. parse arguments (`args.ts`)
- * 2. resolve the profile and compose the entry list (`boot.ts`)
- * 3. start the Cordis loader
- * 4. run one prompt (`--once`) or open the headless REPL
- *
- * The skeleton deliberately stops here: no Cordis context is created and no
- * package is imported, so running this file fails loudly instead of pretending
- * to work.
- *
- * TODO(phase-2):
- * - implement the planned flow
- * - print actionable startup diagnostics on failure
- * - drain and dispose the context on SIGINT / SIGTERM
- */
-throw new Error('dsh-mini: CLI bootstrap is not implemented yet (skeleton only)')
+/** Executable entry point: parse options, boot the profile, run the TUI. @module */
+import { createRequire } from 'node:module'
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { SessionId } from '@dsh-mini/session'
+import { createUserMessage } from '@dsh-mini/llm'
+import type { AssistantMessage } from '@dsh-mini/llm'
+import { USAGE, parseArgs } from './args.ts'
+import type { CliOptions } from './args.ts'
+import { bootProfile, composeEntries, formatEntries } from './boot.ts'
+import { createPalette } from './theme.ts'
+import { Tui } from './tui.ts'
 
-export {}
+const require = createRequire(import.meta.url)
+const { version } = require('../package.json') as { version: string }
+
+interface ModelSelection {
+  provider: string
+  model: string
+}
+
+function selectModel(options: CliOptions): ModelSelection {
+  let provider = options.provider
+  let model = options.model
+  if (provider === undefined && model !== undefined && model.includes('/')) {
+    const [head, ...rest] = model.split('/')
+    provider = head
+    model = rest.join('/')
+  }
+  provider ??= process.env.ARK_API_KEY !== undefined && process.env.DEEPSEEK_API_KEY === undefined
+    ? 'seed'
+    : 'deepseek'
+  model ??= provider === 'seed' ? 'doubao-seed-1-6-250615' : 'deepseek-flash'
+  return { provider, model }
+}
+
+async function main(): Promise<void> {
+  const options = parseArgs(process.argv.slice(2))
+  if (options.help) {
+    process.stdout.write(USAGE)
+    return
+  }
+  if (options.version) {
+    process.stdout.write(`dsh-mini ${version}\n`)
+    return
+  }
+  if (options.cwd !== undefined) process.chdir(path.resolve(options.cwd))
+
+  if (options.dumpConfig) {
+    const entries = await composeEntries({ profile: options.profile, patches: options.patches })
+    process.stdout.write(`${formatEntries(entries)}\n`)
+    return
+  }
+
+  const { ctx } = await bootProfile({ profile: options.profile, patches: options.patches })
+  const selection = selectModel(options)
+  const label = `${selection.provider}/${selection.model}`
+  const handle = await ctx.agents.create({
+    sessionId: SessionId(`dsh-${randomUUID()}`),
+    agentOptions: { provider: selection.provider, model: selection.model },
+    meta: { cwd: process.cwd() },
+  })
+
+  if (options.once !== undefined) {
+    const replies: string[] = []
+    let failure: unknown
+    const off = ctx.on('session/event', (session, event) => {
+      if (session !== handle.agent.session) return
+      if (event.type !== 'assistant/message') return
+      replies.push(textOf(event.data.message))
+    })
+    const offError = ctx.on('agent/error', (payload) => {
+      if (payload.agent === handle.agent) failure = payload.error
+    })
+    try {
+      handle.agent.followup(createUserMessage({
+        content: [{ type: 'text', text: options.once! }],
+        source: { kind: 'user' },
+      }))
+      await handle.agent.whenIdle()
+      if (failure !== undefined) throw failure
+      process.stdout.write(`${replies.join('\n')}\n`)
+    } finally {
+      off()
+      offError()
+      await handle.dispose()
+      await ctx.fiber.dispose()
+    }
+    return
+  }
+
+  if (!process.stdout.isTTY || !process.stdin.isTTY) {
+    await handle.dispose()
+    await ctx.fiber.dispose()
+    throw new Error('the interactive TUI requires a TTY; use --once <prompt> for non-interactive runs')
+  }
+
+  let exiting = false
+  const tui = new Tui({
+    ctx,
+    agent: handle.agent,
+    palette: createPalette(),
+    modelLabel: label,
+    onExit: async () => {
+      if (exiting) return
+      exiting = true
+      await handle.dispose()
+      await ctx.fiber.dispose()
+      process.exit(0)
+    },
+  })
+  tui.start()
+}
+
+function textOf(message: AssistantMessage): string {
+  return message.content
+    .map(block => block.type === 'text' ? block.text : '')
+    .filter(text => text.length > 0)
+    .join('\n')
+}
+
+main().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error)
+  process.stderr.write(`dsh-mini: ${message}\n`)
+  process.exit(1)
+})
