@@ -146,6 +146,9 @@ importers:
       '@dsh-mini/tool-executor-native':
         specifier: workspace:*
         version: link:../../core/tool-executor-native
+      '@dsh-mini/tool-experience':
+        specifier: workspace:*
+        version: link:../../memory/tool-experience
       '@dsh-mini/tool-fs':
         specifier: workspace:*
         version: link:../../fs/tool-fs
@@ -457,6 +460,24 @@ importers:
       '@dsh-mini/util-values':
         specifier: workspace:*
         version: link:../../utils/values
+
+  packages/memory/tool-experience:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@dsh-mini/system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@dsh-mini/tools':
+        specifier: workspace:*
+        version: link:../../core/tools
 
   packages/sandbox/sandbox:
     dependencies:

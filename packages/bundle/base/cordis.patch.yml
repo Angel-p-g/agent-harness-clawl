@@ -74,6 +74,11 @@
       config:
         maxParallelToolCalls: 8
 
+    # Session-scoped structured tool experience: counters, bounded prompt
+    # guidance, and at most two same-turn corrective contexts per turn.
+    - id: tool-experience
+      name: '@dsh-mini/tool-experience'
+
     # --- filesystem seam ----------------------------------------------------
     # Basic file sandbox: reads are bounded to the launch cwd and writes to the
     # session workspace. `sandbox-policy` supplies the per-session mode; keep

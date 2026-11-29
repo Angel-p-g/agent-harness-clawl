@@ -27,6 +27,7 @@ Cordis v4 提供四样东西：
 | `session/session-projection` | 从 session 事件投影可恢复状态 | `ctx.sessionProjections` |
 | `session/session-persistence` | 持久日志服务定义与存储契约 | `ctx.sessionPersistence` |
 | `session/session-persistence-jsonl` | 本地 JSONL 会话存储后端 | 设置 `ctx.sessionPersistence` |
+| `memory/tool-experience` | 会话内工具经验、prompt 提示与同轮纠偏 | `ctx.toolExperience` |
 | `session/working-directory` | 会话工作目录与模型可见变更 | `ctx.workingDirectory` |
 | `core/agent` | `Agent` 接口、活动注册表、`agent/*` 事件 | `ctx.agents` |
 | `core/agent-loop` | 默认驱动器，实现 `Agent` 接口 | `ctx.agentLoop` |
@@ -143,6 +144,15 @@ model tool_call
 - 必须尊重 `exec.signal` 的取消。
 - 抛出异常或返回非法值 → `isError: true`。
 - 注册通过 effect 完成，插件卸载即注销。
+
+### 工具经验
+
+`memory/tool-experience` 不修改工具流水线，只消费两个已有事件：
+
+- `tools/result`：按 session 记录工具名、最后一次失败的错误码、固定建议与成功/失败计数。取消（`ABORTED*`、`FS_ABORTED`、`WEB_ABORTED`）不计入经验。
+- `tools/post-execute`：失败结果在 post-execute 决策上附加 `additionalContexts`，形成同轮纠偏；同一工具与错误码每轮一次，每轮最多 2 条，`turn/start` 重置。
+
+跨轮提示注册一个动态 `systemPrompt.section`，只选择近期失败次数较多或失败率超过 50% 的工具，按 200 token 估算上限截断，并声明“仅供参考”。经验只保存在进程内，不写 session log 或其他磁盘文件；原始参数、工具结果与错误原文都不进入经验。
 
 ## 7. Capability seams
 
@@ -267,6 +277,7 @@ session-projection
 session-persistence
 system-prompt
 tools ── tool-executor-native
+tool-experience
 fs-local ── sandbox-policy, working-directory
 web ── web-fetch-tavily, web-search-tavily
 tool-fs  → read, write, edit
@@ -275,7 +286,7 @@ agent
 agent-loop
 ```
 
-`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 
@@ -285,6 +296,7 @@ agent-loop
 - MCP 与外部工具协议
 - subagent、agent team、workflow
 - 上下文压缩、token meter、session title
+- 跨会话工具经验、LLM 蒸馏与自动改参（当前工具经验仅进程内、结构化、提示级）
 - 跨进程会话写锁（JSONL 后端只在进程内保证单写者）
 - 审批与系统级进程沙箱（进程内文件沙箱已接入）
 - credentials、telemetry
@@ -299,6 +311,7 @@ cordis
   ↑
 core/scope ← core/session ← core/system-prompt ← core/tools ← core/agent ← core/agent-loop
 core/session ← session/session-persistence ← session/session-persistence-jsonl
+core/tools ← memory/tool-experience
                                                         ↑
 llm/llm ← llm/llm-deepseek                               │
 fs/fs ← fs/fs-local ← fs/tool-fs ────────────────────────┤

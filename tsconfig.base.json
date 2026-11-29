@@ -180,6 +180,12 @@
       "@dsh-mini/tool-executor-native": [
         "./packages/core/tool-executor-native/src/index.ts"
       ],
+      "@dsh-mini/tool-experience": [
+        "./packages/memory/tool-experience/src/index.ts"
+      ],
+      "@dsh-mini/tool-experience/*": [
+        "./packages/memory/tool-experience/src/*"
+      ],
       "@dsh-mini/tool-fs": [
         "./packages/fs/tool-fs/src/index.ts"
       ],

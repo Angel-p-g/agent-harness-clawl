@@ -11,6 +11,7 @@
 - 一个 agent loop（turn / step 生命周期）
 - DeepSeek、豆包 Seed 与智谱 GLM 三个模型路由（后两者复用 OpenAI 兼容适配器）
 - 模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`
+- 会话内工具经验：结构化计数、限量 prompt 提示与同轮失败纠偏
 - 所有能力都是 Cordis 插件，可由 YAML 替换或摘除
 - profile + bundle 分层 composition，和 deepseek-harness 一样从空插件树开始装配
 
@@ -30,6 +31,7 @@
 | `src/**` 实现 | ✅ 核心 seam、工具与 agent loop 已实现 |
 | 可运行 CLI / TUI | ✅ `pnpm tui` 启动交互界面；`--once` 单轮运行 |
 | 会话持久化 | ✅ `~/.dsh/sessions` 下的 JSONL 日志；`--continue` / `--resume` 恢复 |
+| 工具经验 | ✅ 会话内结构化计数；限量 prompt 提示与每轮最多 2 次同轮纠偏 |
 | TUI 渲染 | ✅ pi-tui `TuiAltScreen` + `ScrollView` / `Editor` / `Markdown` |
 
 ## 设计原则
@@ -51,6 +53,7 @@ apps/cli
             ├─ kernel services    core/{session,system-prompt,tools,agent,agent-loop}
             │                     session/session-projection, session/working-directory
             │                     session/session-persistence-jsonl
+            │                     memory/tool-experience
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu)
             ├─ capability seams   fs/fs-local
             │                     web/web + web/web-fetch-tavily + web/web-search-tavily
@@ -78,6 +81,7 @@ dsh-mini/
 │   ├── session/session-persistence/ # 持久化服务定义（抽象 seam）
 │   ├── session/session-persistence-jsonl/ # 本地 JSONL 会话存储后端
 │   ├── session/working-directory/  # 会话工作目录与模型可见变更
+│   ├── memory/tool-experience/  # 会话内工具经验、限量 prompt 提示与同轮纠偏
 │   ├── llm/llm/                 # 消息/流词汇与 Adapter seam
 │   ├── llm/llm-deepseek/        # DeepSeek（Anthropic Messages 兼容路由）
 │   ├── llm/llm-seed/            # 豆包 Seed / 智谱 GLM（OpenAI Chat Completions 兼容路由）
@@ -108,6 +112,7 @@ session-projection
 session-persistence
 system-prompt
 tools                tool-executor-native
+tool-experience
 fs-local             sandbox-policy, working-directory
 web                  web-fetch-tavily, web-search-tavily
 tool-fs              → read, write, edit
@@ -179,6 +184,14 @@ pnpm dsh --list-sessions         # 列出已存会话
 也可以用 `DSH_SESSION_DIR` 环境变量覆盖默认的 `~/.dsh/sessions`。
 
 限制：单写者互斥只在进程内生效，不支持两个 `dsh-mini` 进程同时写同一个会话。异常退出时，最后一条未写完的记录会在下次写打开时被丢弃，已完整的记录保留。
+
+## 工具经验（会话内）
+
+`@dsh-mini/tool-experience` 只在当前进程内按会话记录工具经验，不写入 `~/.dsh`。每条记录只包含工具名、最后一次失败的错误类型/码、固定模板生成的 ≤50 字建议，以及成功/失败计数；取消不计入经验，也不保存参数、工具结果或错误原文。
+
+- **同轮纠偏**：监听 `tools/post-execute`，失败时给该次结果附加一条 `tool-experience` 上下文。同一工具与错误码每轮只提示一次，每轮最多 2 条；`turn/start` 时重置。
+- **Prompt 注入**：工具在最近 5 次调用中失败 ≥3 次，或近期失败率 >50% 时，把摘要写入 system prompt 的 `tool-experience` section。section 按 CJK 字符 1 token、其他字符 0.25 token 估算，总量不超过 200 tokens，并带“仅供参考”声明。
+- **零内核改动**：只订阅已有的 `tools/result`、`tools/post-execute` 与 `systemPrompt` seam；停用或替换时摘除或覆盖 `tool-experience` 行即可。
 
 ## 工具面
 
