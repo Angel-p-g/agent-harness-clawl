@@ -279,24 +279,6 @@ importers:
         specifier: workspace:*
         version: link:../../../vendor/cordis
 
-  packages/credentials/deepseek-account:
-    devDependencies:
-      '@dsh-mini/agent':
-        specifier: workspace:*
-        version: link:../../core/agent
-      '@dsh-mini/brand':
-        specifier: workspace:*
-        version: link:../../utils/brand
-      '@dsh-mini/cordis':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis
-      '@dsh-mini/llm':
-        specifier: workspace:*
-        version: link:../../llm/llm
-      '@dsh-mini/util-values':
-        specifier: workspace:*
-        version: link:../../utils/values
-
   packages/fs/fs:
     devDependencies:
       '@dsh-mini/cordis':
@@ -595,19 +577,6 @@ importers:
         specifier: workspace:*
         version: link:../../../vendor/cordis
 
-  packages/typert/protocol:
-    dependencies:
-      '@dsh-mini/brand':
-        specifier: workspace:*
-        version: link:../../utils/brand
-      zod:
-        specifier: ^4.4.3
-        version: 4.4.3
-    devDependencies:
-      '@dsh-mini/cordis':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis
-
   packages/utils/brand:
     devDependencies:
       '@dsh-mini/cordis':
@@ -724,28 +693,6 @@ importers:
       '@dsh-mini/timeout':
         specifier: workspace:*
         version: link:../../utils/timeout
-      '@dsh-mini/web':
-        specifier: workspace:*
-        version: link:../web
-
-  packages/web/web-search-deepseek:
-    dependencies:
-      '@dsh-mini/schemastery':
-        specifier: workspace:*
-        version: link:../../../vendor/schemastery
-    devDependencies:
-      '@dsh-mini/agent':
-        specifier: workspace:*
-        version: link:../../core/agent
-      '@dsh-mini/cordis':
-        specifier: workspace:*
-        version: link:../../../vendor/cordis
-      '@dsh-mini/llm-deepseek':
-        specifier: workspace:*
-        version: link:../../llm/llm-deepseek
-      '@dsh-mini/session':
-        specifier: workspace:*
-        version: link:../../core/session
       '@dsh-mini/web':
         specifier: workspace:*
         version: link:../web

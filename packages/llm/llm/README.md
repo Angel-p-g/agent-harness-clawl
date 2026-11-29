@@ -91,7 +91,6 @@ flowchart LR
 | 包 | 使用方 | 用途 |
 |---|---|---|
 | `@dsh-mini/cordis` | index · types | `Context`、`llm/*` 事件、`ctx.llm` 服务键 |
-| `@dsh-mini/typert-protocol` | index | `Remote` / `TypertRemoteService`（远端服务基类） |
 | `@dsh-mini/util-values` | index · message · assistant-stream · assembler · content | `deepFreeze`、`assertNever`、`snapshotJsonValue` |
 | `@dsh-mini/attachment` | index · types · content | 附件/图片引用与请求预算 |
 | `@dsh-mini/brand` | brand · assembler · message · types | `brandString`、`Branded`（跨边界 id 品牌化） |

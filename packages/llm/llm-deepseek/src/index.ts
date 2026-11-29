@@ -8,7 +8,7 @@ import { resolveDeepSeekApiKey } from './credential.ts'
 import { registerDeepSeekProvider } from './host.ts'
 import type { DeepSeekRequestAuth } from './types.ts'
 
-export { deepSeekApiKeyConfigured, rejectDeepSeekAccountToken, resolveDeepSeekAccountToken, resolveDeepSeekApiKey } from './credential.ts'
+export { deepSeekApiKeyConfigured, resolveDeepSeekApiKey } from './credential.ts'
 export { catalogModelFields, deepSeekConfigFields, Config, plainOptions, resolveAdapterOptions, PUBLIC_BASE_URL } from './config.ts'
 export type { Options, ResolvedDeepSeekOptions } from './config.ts'
 export {

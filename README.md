@@ -84,7 +84,6 @@ dsh-mini/
 │   ├── web/web-fetch-tavily/    # Tavily Extract provider（默认抓取）
 │   ├── web/web-fetch-http/      # 本地 HTTP fetch provider（legacy，HTML → text）
 │   ├── web/web-search-tavily/   # Tavily Search API provider（默认）
-│   ├── web/web-search-deepseek/ # DeepSeek 服务端搜索 provider（legacy）
 │   └── web/tool-web/            # web-search + web-fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
 ├── docs/tool-catalog.md         # 模型可见工具契约
@@ -140,7 +139,7 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
   name: '@dsh-mini/web'
   config:
     searchProvider: tavily
-    searchFallbacks: [deepseek-official]
+    searchFallbacks: [other-provider]   # 必须在同一 composition 中装配
 ```
 
 主 provider 超时、网络失败、5xx、重试耗尽或凭据缺失时，按顺序尝试下一个；全部失败
@@ -199,7 +198,7 @@ pnpm test
 ```sh
 source ./scripts/env.sh
 export ZHIPU_API_KEY=...        # 模型；默认使用 zhipu/glm-4-flash
-export TAVILY_API_KEY=...        # web-search
+export TAVILY_API_KEY=...        # web-search 与 web-fetch
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
 
@@ -231,11 +230,11 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 ## 运行时要求
 
 - `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-4-flash`）
-- `TAVILY_API_KEY`：Tavily `web-search`
+- `TAVILY_API_KEY`：Tavily `web-search` 与 `web-fetch`
 - `DEEPSEEK_API_KEY`：DeepSeek 模型
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
 
-三者按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
+四个变量按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
 
 ## 网页请求测试
 

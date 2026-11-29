@@ -8,10 +8,10 @@
 |---|---|
 | 时钟 | `timer` |
 | 模型 | `llm`, `llm-deepseek`, `llm-seed`（seed 路由）, `llm-zhipu`（复用 `@dsh-mini/llm-seed`，智谱 GLM 路由） |
-| 核心 | `session`, `system-prompt`, `tools` |
-| 文件系统 | `fs`, `fs-local`, `tool-fs` |
+| 核心 | `session`, `session-projection`, `system-prompt`, `tools`, `tool-executor-native` |
+| 文件系统 | `fs-local`, `working-directory`, `tool-fs` |
 | Web | `web`, `web-fetch-tavily`, `web-search-tavily`, `tool-web` |
-| Agent | `scope`, `agent`, `agent-loop` |
+| Agent | `agent`, `agent-loop` |
 
 ## 覆盖方式
 

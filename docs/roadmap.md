@@ -83,7 +83,6 @@
 - `web/web-fetch-http`：重定向、大小上限、超时、HTML 抽取（legacy）。
 - `web/web-fetch-tavily`：Tavily Extract API 映射，基础 bundle 的默认抓取 provider。
 - `web/web-search-tavily`：Tavily Search API 映射，基础 bundle 的默认搜索 provider。
-- `web/web-search-deepseek`：DeepSeek 服务端搜索，保留为 legacy。
 - `web/tool-web`：`web-search` / `web-fetch` schema、渲染、结构化错误。
 - `web/*` 事件的默认策略（禁止私有地址等）。
 

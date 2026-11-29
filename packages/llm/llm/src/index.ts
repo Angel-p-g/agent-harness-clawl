@@ -6,18 +6,15 @@
  * @module @deepseek-ai/dsh-llm
  */
 
-import { Context } from '@dsh-mini/cordis'
-import { Remote, RemoteError, TypertRemoteService } from '@dsh-mini/typert-protocol'
+import { Context, Service } from '@dsh-mini/cordis'
 import { deepFreeze } from '@dsh-mini/util-values'
 import type {
   GenerateOptions,
   RequestMessage,
   LlmConfigurableProvider,
-  LlmDiscoveredModel,
   LlmFailure,
   LlmImageRequestPricing,
   LlmModelContext,
-  LlmModelDiscoveryRequest,
   LlmModelInfo,
   LlmResolvedModelInfo,
   LlmProviderInfo,
@@ -351,13 +348,9 @@ export interface DirectoryRegistrationHandle {
  * The abstract `llm` service: an adapter registry plus a streaming model-call
  * API, interceptable via the `llm/stream` waterfall.
  */
-export class LlmRuntime extends TypertRemoteService {
+export class LlmRuntime extends Service {
   private adapters = new Map<string, AdapterRegistration>()
   private directory = new Map<string, LlmConfigurableProvider>()
-  private discoveries = new Map<
-    string,
-    (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>
-  >()
 
   constructor(ctx: Context) {
     super(ctx, 'llm')
@@ -479,7 +472,6 @@ export class LlmRuntime extends TypertRemoteService {
    * Describe provider routes with a registered adapter.
    * @returns detached provider metadata in registration order.
    */
-  @Remote
   listProviders(): LlmProviderInfo[] {
     return [...this.adapters.values()].map(({ provider }) => ({ ...provider }))
   }
@@ -551,113 +543,8 @@ export class LlmRuntime extends TypertRemoteService {
    * List every declared configurable provider, registered or dormant.
    * @returns detached directory entries in declaration order.
    */
-  @Remote
   listConfigurableProviders(): LlmConfigurableProvider[] {
     return [...this.directory.values()].map(detachDirectoryEntry)
-  }
-
-  /**
-   * Offer to interrogate provider endpoints on behalf of the settings
-   * namespace this plugin owns. The namespace is the key because that is what
-   * a configuration surface already holds from the configurable-provider
-   * directory, and because a provider being *added* has no route to name yet.
-   * Disposed with the fiber.
-   * @param settingsNs - the namespace whose profiles this discovery serves.
-   * @param discover - interrogates one endpoint and must honor the supplied signal.
-   * @returns the disposer that withdraws the offer.
-   */
-  registerModelDiscovery(
-    settingsNs: string,
-    discover: (
-      request: LlmModelDiscoveryRequest,
-      signal?: AbortSignal,
-    ) => Promise<readonly LlmDiscoveredModel[]>,
-  ): () => void {
-    const dispose = this.ctx.effect(function* (this: LlmRuntime) {
-      if (settingsNs.length === 0) {
-        throw new LlmError('model discovery needs a non-empty settings namespace', 'INVALID_DISCOVERY')
-      }
-      if (this.discoveries.has(settingsNs)) {
-        throw new LlmError(`model discovery for "${settingsNs}" is already registered`, 'DUPLICATE_DISCOVERY')
-      }
-      this.discoveries.set(settingsNs, discover)
-      yield () => {
-        this.discoveries.delete(settingsNs)
-      }
-    }.bind(this), 'llm.registerModelDiscovery()')
-    return () => void dispose()
-  }
-
-  /**
-   * Interrogate one provider endpoint for the models it advertises. The
-   * request describes a draft, not a stored route, so nothing here reads or
-   * writes settings or credentials — the caller owns both, and the reply is
-   * candidate metadata a surface may offer for adoption.
-   * @param settingsNs - namespace whose registered discovery serves this draft.
-   * @param request - the endpoint, protocol, and one-shot credential to use.
-   * @param signal - caller cancellation.
-   * @returns the advertised models, deduplicated in endpoint order.
-   */
-  async discoverModels(
-    settingsNs: string,
-    request: LlmModelDiscoveryRequest,
-    signal?: AbortSignal,
-  ): Promise<LlmDiscoveredModel[]> {
-    const discover = this.discoveries.get(settingsNs)
-    if (discover === undefined) {
-      throw new LlmError(`no model discovery is registered for "${settingsNs}"`, 'NO_DISCOVERY')
-    }
-    // One of the two identifies what to describe: a route the adapter knows, or
-    // an endpoint to ask. Neither leaves nothing to answer about.
-    if ((request.provider ?? '').length === 0 && (request.baseURL ?? '').length === 0) {
-      throw new LlmError('model discovery needs a provider route or a baseURL', 'INVALID_DISCOVERY')
-    }
-    const discovered = signal === undefined
-      ? await discover(request)
-      : await discover(request, signal)
-    const seen = new Set<string>()
-    const models: LlmDiscoveredModel[] = []
-    for (const model of discovered) {
-      if (typeof model.id !== 'string' || model.id.length === 0 || seen.has(model.id)) continue
-      seen.add(model.id)
-      models.push({
-        id: model.id,
-        ...model.name === undefined ? {} : { name: model.name },
-        ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
-        ...model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens },
-        ...model.inputModalities === undefined ? {} : { inputModalities: [...model.inputModalities] },
-      })
-    }
-    return models
-  }
-
-  /**
-   * Remote adapter for one draft provider interrogation.
-   * @param settingsNs - namespace whose registered discovery serves this draft.
-   * @param request - endpoint, protocol, and one-shot credential to use.
-   * @param signal - caller cancellation supplied by the Remote carrier.
-   * @returns advertised models in endpoint order.
-   * @throws RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.
-   */
-  @Remote('discoverModels')
-  async remoteDiscoverModels(
-    settingsNs: string,
-    request: LlmModelDiscoveryRequest,
-    signal: AbortSignal,
-  ): Promise<LlmDiscoveredModel[]> {
-    try {
-      return await this.discoverModels(settingsNs, request, signal)
-    } catch (error: unknown) {
-      throw new RemoteError(
-        'llm/model-discovery-rejected',
-        error instanceof Error ? error.message : String(error),
-        {
-          settingsNs,
-          ...request.baseURL === undefined ? {} : { baseURL: request.baseURL },
-        },
-        { cause: error },
-      )
-    }
   }
 
   /**

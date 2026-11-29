@@ -6,8 +6,7 @@
  * @module @deepseek-ai/dsh-web
  */
 
-import { Context, type Volatile } from '@dsh-mini/cordis'
-import { Remote, TypertRemoteService } from '@dsh-mini/typert-protocol'
+import { Context, Service, type Volatile } from '@dsh-mini/cordis'
 import z from '@dsh-mini/schemastery'
 import type {
   WebFetchProvider,
@@ -95,7 +94,7 @@ export interface WebRuntimeConfig {
  * switch providers. No fallback is implicit: an empty list preserves the
  * single-provider semantics above.
  */
-export class WebRuntime extends TypertRemoteService {
+export class WebRuntime extends Service {
   /**
    * Provider selection config. Operational env overrides feed the SAME fields:
    * `$DSH_WEB_SEARCH_PROVIDER` / `$DSH_WEB_FETCH_PROVIDER` are equivalent to
@@ -165,7 +164,6 @@ export class WebRuntime extends TypertRemoteService {
    * Availability does not filter the lists.
    * @returns detached `{ id, title, description }` entries per capability, in registration order.
    */
-  @Remote
   listProviders(): WebProviderList {
     return {
       search: [...this.searchProviders.values()].map(providerInfo),

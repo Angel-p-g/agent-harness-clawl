@@ -9,7 +9,7 @@ Agent 服务：活跃 Agent 注册表、工厂委托、进程内 initiator 作�
 | 文件 | 职责 |
 |---|---|
 | [index.ts](src/index.ts) | `AgentRegistry` 服务（`ctx.agents`）：活跃 Agent 注册表、工厂委托（`create`/`resume`）、initiator 进程内因果上下文；聚合导出全部子模块 |
-| [types.ts](src/types.ts) | 纯类型 + 声明合并（`SessionEventMap`、`SessionProjectionMap`、typert 注册表）；最小 `Agent` 句柄 |
+| [types.ts](src/types.ts) | 纯类型 + 声明合并（`SessionEventMap`、`SessionProjectionMap`）；最小 `Agent` 句柄 |
 | [runtime-types.ts](src/runtime-types.ts) | 公共运行时类型与事件：`AgentOptions`、`Model`/`Inbox` 接口、`agent/*` 事件词汇（module augmentation） |
 | [model-selection.ts](src/model-selection.ts) | `modelSelection` 持久化投影、`AgentModel` 实现 |
 | [dispatch.ts](src/dispatch.ts) | Agent 作用域分派器（`agentEvents`/`agentCarrier`/`emitAgentEvent`）与装配上下文 `assembleContextFor` |
@@ -61,7 +61,6 @@ flowchart LR
 | `@deepseek-ai/dsh-session-projection` (+`/types`) | `@dsh-mini/session-projection`（packages/session/session-projection） | index · projection · model-selection · types |
 | `@deepseek-ai/dsh-llm` (+`/brand`、`/types`) | `@dsh-mini/llm`（packages/llm/llm） | model-selection · runtime-types · types |
 | `@deepseek-ai/dsh-system-prompt` | `@dsh-mini/system-prompt`（packages/core/system-prompt） | dispatch · runtime-types |
-| `@deepseek-ai/dsh-typert-protocol` | `@dsh-mini/typert-protocol`（packages/typert/protocol） | types |
 | `@deepseek-ai/dsh-util-values` | `@dsh-mini/util-values`（packages/utils/values） | types |
 | `@deepseek-ai/dsh-brand` | `@dsh-mini/brand`（packages/utils/brand） | projection |
 

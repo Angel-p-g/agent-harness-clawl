@@ -14,7 +14,6 @@ import type {
   ToolSchema,
   UserMessage,
 } from '@dsh-mini/llm'
-import type { TypertResource } from '@dsh-mini/typert-protocol'
 import type { JsonValue } from '@dsh-mini/util-values'
 
 /** Identifies one session in the store (and its persistence artifacts). */
@@ -547,16 +546,4 @@ export interface PluginRecord {
   readonly time: number
   /** The JSON payload as committed. */
   readonly data: unknown
-}
-
-declare module '@dsh-mini/typert-protocol' {
-  interface TypertResourceMap {
-    /** One Session; the Session Controller registers its default `sessionId` wire field. */
-    session: TypertResource<SessionId>
-  }
-
-  interface RemoteErrorDetailsMap {
-    /** The named Session does not exist; produced by every layer that resolves a SessionId. */
-    'session/not-found': { readonly sessionId: SessionId }
-  }
 }

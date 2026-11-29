@@ -256,22 +256,6 @@ export class AgentRegistry extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'agents')
-    ctx.inject(['typert'], (typeCtx) => {
-      typeCtx.typert.lookups.register('agent', {
-        parameter: 'agent',
-        wire: 'agentId',
-        resource: 'session',
-        hostTypeSymbol: '@deepseek-ai/dsh-agent#Agent',
-        wireTypeSymbol: '@dsh-mini/session/types#SessionId',
-        resolve: sessionId => this.get(sessionId),
-      })
-      typeCtx.typert.contexts.registerHost('agent', {
-        wire: 'agentId',
-        wireTypeSymbol: '@dsh-mini/session/types#SessionId',
-        resource: 'session',
-        resolve: sessionId => this.get(sessionId)?.ctx,
-      })
-    })
     ctx.on('internal/status', (fiber) => {
       if (fiber.state === FiberState.UNLOADING && this.hasLifecycleAncestor(fiber)) {
         this.closeInitiators()

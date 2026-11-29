@@ -7,8 +7,8 @@
 | 默认接口 | [Tavily Search API](https://docs.tavily.com/documentation/api-reference/endpoint/search) |
 | 关联文档 | [架构设计](architecture.md) · [工具契约](tool-catalog.md) · [实现路线图](roadmap.md) |
 
-> 基础 bundle 的搜索 provider 已切换为 Tavily。已删除直连 DeepSeek Search API 的
-> `web-search-deepseek-api`；`web-search-deepseek` 保留在 workspace，作为 legacy 服务端搜索实现。
+> 基础 bundle 的搜索 provider 已切换为 Tavily。直连 DeepSeek Search API 的
+> `web-search-deepseek-api` 与 legacy 的 `web-search-deepseek` 均已删除。
 
 ## 1. 结论摘要
 
@@ -37,7 +37,7 @@ tool-web                模型可见的 web-search / web-fetch
 ctx.web                  provider 注册表、选择规则、就绪检查、maxResults 兜底
    │
    ├── web-search-tavily             ← 默认，直连 Tavily Search
-   └── web-search-deepseek           ← legacy，Messages + web_search_20250305
+   └── web-fetch-tavily              ← 默认，直连 Tavily Extract
 ```
 
 ```text
@@ -51,7 +51,6 @@ packages/web/
 │       ├── credential.ts         # credentials / launch environment 读取
 │       ├── provider.ts           # 请求构造、HTTP、重试、响应映射
 │       └── types.ts              # Tavily 线格式
-├── web-search-deepseek/          # legacy 服务端搜索
 ├── web-fetch-tavily/             # 默认 fetch provider
 │   ├── package.json
 │   ├── tsconfig.json
@@ -290,7 +289,7 @@ CLI 的 `.env` 加载规则：
   name: '@dsh-mini/web'
   config:
     searchProvider: tavily
-    searchFallbacks: [deepseek-official]
+    searchFallbacks: [other-provider]   # 必须在同一 composition 中装配
 ```
 
 或者设置 `DSH_WEB_SEARCH_PROVIDER=tavily`。fallback 行必须在该 composition 中实际
@@ -360,7 +359,7 @@ Tavily 的 URL、Bearer 头和请求体。`tests/web-runtime.spec.ts` 覆盖 sea
 
 - `ctx.web` 提供显式 `searchFallbacks`、`WebError.fallbackable` 和
   `web/provider-fallback` 事件。
-- Tavily 与 DeepSeek provider 都实现同一套超时、重试、取消和错误语义。
+- 所有搜索 provider 共享同一套超时、重试、取消和错误语义。
 
 ### Phase 4：真实环境验证（核心链路已完成）
 
@@ -368,17 +367,3 @@ Tavily 的 URL、Bearer 头和请求体。`tests/web-runtime.spec.ts` 覆盖 sea
 - 已通过 `ctx.tools.execute()` 验证完整工具链路。
 - TUI 交互展示待手工检查。
 
-## 12. 与 legacy DeepSeek 服务端搜索的差异
-
-| 项 | Tavily | `web-search-deepseek` |
-|---|---|---|
-| 调用方式 | 一次独立的 Search API 请求 | 一次完整的 Messages 模型调用，内嵌 `web_search_20250305` |
-| 成本 | 按 API credit，`basic` 为 1 credit | 模型 token 与模型延迟 |
-| 结果摘录 | `content` → `summary` | `citations[].cited_text` → `snippet` |
-| 发布日期 | `published_date`，beta，默认不请求 | `page_age` |
-| 生成答案 | `answer`，默认不请求，provider 不使用模型文本 | 有模型文本，但 provider 只取搜索结果块 |
-| 认证 | `TAVILY_API_KEY` | `DEEPSEEK_API_KEY` 或账号 token |
-| 默认装配 | 是 | 否，仅作 legacy 显式装配 |
-
-直连 DeepSeek Search API 的 `web-search-deepseek-api` 已删除；如果仍需要 DeepSeek
-搜索，使用上表中的 legacy provider。

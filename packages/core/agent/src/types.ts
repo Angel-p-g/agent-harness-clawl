@@ -7,24 +7,12 @@
 import type { ReasoningEffortId } from '@dsh-mini/llm/brand'
 import type { UserMessage } from '@dsh-mini/llm/types'
 import type { OptionalSessionSeq, SessionId, SessionSeq } from '@dsh-mini/session/types'
-import type { TypertContext, TypertLookup } from '@dsh-mini/typert-protocol'
 import type { JsonValue } from '@dsh-mini/util-values'
 
 /** Public live-agent handle; the runtime face augments its live capabilities. */
 export interface Agent {
   /** Session-backed Agent identity. */
   readonly id: SessionId
-}
-
-declare module '@dsh-mini/typert-protocol' {
-  interface TypertLookupMap {
-    agent: TypertLookup<Agent, SessionId>
-  }
-
-  interface TypertContextMap {
-    /** Agent Context identity shared by Host and Client adapters. */
-    agent: TypertContext<SessionId>
-  }
 }
 
 /** One of the two ordered pending-message lists owned by an agent. */
@@ -38,9 +26,7 @@ export interface InboxState {
 
 /**
  * Wire-JSON pending Inbox value. Each message round-trips the session log
- * losslessly, but the fold state's full `UserMessage` type cannot cross a
- * typert Remote boundary (its source union carries an `unknown` replay
- * field), so the typed projection table keeps this JSON-safe form.
+ * losslessly; the typed projection table keeps this JSON-safe form.
  */
 export interface InboxWireState {
   readonly 'next-turn': readonly JsonValue[]

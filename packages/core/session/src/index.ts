@@ -14,7 +14,6 @@ import { scopeOf, scopeTarget } from '@dsh-mini/scope'
 import type { Scoped } from '@dsh-mini/scope'
 import type { Message } from '@dsh-mini/llm'
 import { SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq } from './types.ts'
-import type { TypertLookup } from '@dsh-mini/typert-protocol'
 import type { CreateSessionOptions, EpochHeader, PluginRecord, PluginRecordMap, PluginRecordType, PrepareSessionOptions, RequestContext, SessionEvent, SessionEventMap, SessionEventType, SessionHeader, SessionId, SessionSeedEventState, SurfaceIntent, SurfaceEventType } from './types.ts'
 import { SurfaceManager, validateSessionEventData, validateSurfaceMetadata } from './surface.ts'
 import type { SessionSurface, SessionMessageProjection } from './surface.ts'
@@ -79,12 +78,6 @@ declare module '@dsh-mini/cordis' {
      * @mode parallel
      */
     'session/flush'(this: Scoped<Session>, session: Session): Promise<void> | void
-  }
-}
-
-declare module '@dsh-mini/typert-protocol' {
-  interface TypertLookupMap {
-    session: TypertLookup<Session, SessionId>
   }
 }
 
@@ -517,7 +510,6 @@ export function pluginRecordOf(event: SessionEvent): PluginRecord | undefined {
  * Plain class (not a Service) — create live instances via
  * `ctx.sessions.create()` and detached instances via {@link create}.
  * Seeding with an existing event log replays a session.
- * @typert object
  */
 export class Session {
   private log: SessionEvent[] = []
@@ -1063,16 +1055,6 @@ export class SessionStore extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'sessions')
-    ctx.inject(['typert'], (typeCtx) => {
-      typeCtx.typert.lookups.register('session', {
-        parameter: 'session',
-        wire: 'sessionId',
-        resource: 'session',
-        hostTypeSymbol: '@deepseek-ai/dsh-session#Session',
-        wireTypeSymbol: '@dsh-mini/session/types#SessionId',
-        resolve: sessionId => this.get(sessionId),
-      })
-    })
   }
 
   /**
