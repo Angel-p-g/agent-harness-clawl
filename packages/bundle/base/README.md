@@ -9,7 +9,7 @@
 | 时钟 | `timer` |
 | 模型 | `llm`, `llm-deepseek`, `llm-seed`（seed 路由）, `llm-zhipu`（复用 `@dsh-mini/llm-seed`，智谱 GLM 路由） |
 | 核心 | `session`, `session-projection`, `system-prompt`, `tools`, `tool-executor-native` |
-| 文件系统 | `fs-local`, `working-directory`, `tool-fs` |
+| 文件系统 | `fs-local`, `sandbox-policy`, `working-directory`, `tool-fs` |
 | Web | `web`, `web-fetch-tavily`, `web-search-tavily`, `tool-web` |
 | Agent | `agent`, `agent-loop` |
 
@@ -28,4 +28,4 @@
 
 ## 不包含
 
-持久化、UI、MCP、subagent、权限沙箱、上下文压缩、telemetry。这些能力通过新增插件行接入，而不是修改本 bundle。
+持久化、UI、MCP、subagent、审批与系统级进程沙箱、上下文压缩、telemetry。这些能力通过新增插件行接入，而不是修改本 bundle。文件沙箱本身已经启用：`fs-local` 为 `workspace-write`，读取限制在启动目录，写入限制在会话工作区和系统临时目录。

@@ -14,7 +14,7 @@
 - 所有能力都是 Cordis 插件，可由 YAML 替换或摘除
 - profile + bundle 分层 composition，和 deepseek-harness 一样从空插件树开始装配
 
-不做：Web UI、桌面端、MCP、subagent、持久化会话、权限沙箱、上下文压缩。
+不做：Web UI、桌面端、MCP、subagent、持久化会话、完整权限审批与系统级进程沙箱、上下文压缩。
 
 ## 当前状态
 
@@ -78,8 +78,10 @@ dsh-mini/
 │   ├── llm/llm-deepseek/        # DeepSeek（Anthropic Messages 兼容路由）
 │   ├── llm/llm-seed/            # 豆包 Seed / 智谱 GLM（OpenAI Chat Completions 兼容路由）
 │   ├── fs/fs/                   # 文件系统服务定义与 fs/* 事件（库，不是插件）
-│   ├── fs/fs-local/             # 本地文件系统 provider
+│   ├── fs/fs-local/             # 本地文件系统 provider（可选读/写沙箱）
 │   ├── fs/tool-fs/              # read / write / edit 工具
+│   ├── sandbox/sandbox/         # 沙箱策略类型、可写根与升级原语（库，不是插件）
+│   ├── sandbox/sandbox-policy/  # 会话沙箱策略服务（ctx.sandboxPolicy）
 │   ├── web/web/                 # search/fetch provider seam
 │   ├── web/web-fetch-tavily/    # Tavily Extract provider（默认抓取）
 │   ├── web/web-fetch-http/      # 本地 HTTP fetch provider（legacy，HTML → text）
@@ -101,7 +103,7 @@ session
 session-projection
 system-prompt
 tools                tool-executor-native
-fs-local             working-directory
+fs-local             sandbox-policy, working-directory
 web                  web-fetch-tavily, web-search-tavily
 tool-fs              → read, write, edit
 tool-web             → web-search, web-fetch
@@ -116,6 +118,32 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
 ```
 
 后写入的行按 `id` 覆盖前一层；`insert` 只能追加。行顺序本身不表达加载顺序，激活由服务可用性和 `inject` 驱动。
+
+## 文件系统沙箱
+
+基础 bundle 默认启用进程内文件沙箱，无需额外安装系统组件：
+
+- `fs-local.sandboxMode: workspace-write`：读取（`read`、`read_image`、目录列举等）只能落在 `readRoots`（默认启动目录）；写入、编辑、删除、移动只能落在 `sandbox-policy` 解析出的可写根（会话工作目录、`additionalWritableRoots` 与系统临时目录）。
+- `sandbox-policy` 提供 `ctx.sandboxPolicy`，默认 `workspace-write`，并支持会话级 `sandbox/mode` 覆盖。`fs-local.sandboxMode` 应与之保持一致。
+- 越界操作抛出 `FS_SANDBOX_DENIED`，工具层转换为统一的 `[sandbox: …]` 提示。`write`/`edit` 会附带升级参数，但只有挂载审批服务时才能实际提升模式。
+- `read-only` 允许读、拒绝所有写入；`danger-full-access` 关闭文件限制。
+
+该沙箱约束所有经由 `ctx.fs` 的文件操作（即模型可见的 fs 工具），不是操作系统级隔离；自定义插件直接调用 Node `fs` 或启动子进程不受它限制。
+
+切换到只读模式时，同时覆盖两行（patch 按行整体替换，不做深合并）：
+
+```yaml
+- id: fs-local
+  config:
+    cwd: !!js process.cwd()
+    sandboxMode: read-only
+    readRoots:
+      - !!js process.cwd()
+- id: sandbox-policy
+  config:
+    mode: read-only
+    workspaceRoot: !!js process.cwd()
+```
 
 ## 工具面
 
@@ -335,7 +363,7 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 - 每个 seam 只提供一个默认 provider（智谱 GLM / DeepSeek、local fs、HTTP fetch、Tavily Search）
 - 没有 HMR、plugin market、settings UI
 - 没有 MCP、subagent、agent team、workflow、compaction
-- 没有 sandbox / approval / credentials 层；`fs-local` 直接访问进程可访问的路径
+- 已有基础文件沙箱（`fs-local` + `sandbox-policy`），但没有审批服务、凭证层和系统级进程沙箱
 - boot 逻辑简化为「数组 patch + 按 id 覆盖」
 
 这些省略不影响后续按 harness 的方式把能力逐个插回来。

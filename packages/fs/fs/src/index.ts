@@ -124,11 +124,11 @@ export abstract class FileSystem extends Service {
    * The sandbox mode this backend enforces on mutations BY DEFAULT, or
    * `undefined` when it does not confine at all — the capability fact the tool
    * layer reads to advertise the escalation fields honestly (mirrors
-   * `ShellExecutor.sandboxMode`). The base class and the bare local backend
-   * report `undefined`; a sandboxing backend (`@deepseek-ai/dsh-fs-sandbox`)
-   * overrides it with the deployment default. A session override may make the
-   * effective mode narrower or wider, so strict escalation widening is checked
-   * per call rather than encoded in this default-relative fact.
+   * `ShellExecutor.sandboxMode`). The base class and an unconfigured local
+   * backend report `undefined`; `@dsh-mini/fs-local` reports its configured
+   * `sandboxMode` when that is not `danger-full-access`. A session override may
+   * make the effective mode narrower or wider, so strict escalation widening is
+   * checked per call rather than encoded in this default-relative fact.
    * @returns the configured default mode of a sandboxing backend; `undefined`
    *   for a backend that never confines.
    */

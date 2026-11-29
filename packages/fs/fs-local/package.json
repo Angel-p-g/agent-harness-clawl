@@ -20,6 +20,7 @@
   ],
   "peerDependencies": {
     "@dsh-mini/fs": "workspace:*",
+    "@dsh-mini/sandbox": "workspace:*",
     "@dsh-mini/cordis": "workspace:*"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@dsh-mini/fs": "workspace:*",
+    "@dsh-mini/sandbox": "workspace:*",
     "@dsh-mini/cordis": "workspace:*"
   }
 }

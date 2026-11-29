@@ -13,7 +13,7 @@ import { watch } from 'chokidar'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import z from '@dsh-mini/schemastery'
-import { FileSystem, FsError, FsVersion } from '@dsh-mini/fs'
+import { FileSystem, FsError, FsTargetKey, FsVersion } from '@dsh-mini/fs'
 import type {
   FsDeleteOutcome,
   FsMoveOutcome,
@@ -26,6 +26,8 @@ import type {
   FsWriteIntent,
   FsWriteOutcome,
 } from '@dsh-mini/fs'
+import { canonicalPath, sandboxDenialMarker, writableRoots } from '@dsh-mini/sandbox'
+import type { SandboxExecutionPolicy, SandboxMode } from '@dsh-mini/sandbox'
 import {
   applyLiteralEdit,
   expandHomePrefix,
@@ -56,24 +58,44 @@ export interface Config {
    * runtime's safe allocation/decode maximum. Defaults to 10 MiB.
    */
   diffBasisMaxBytes?: number
+  /**
+   * File-effect sandbox this backend enforces. Defaults to `danger-full-access`
+   * (no confinement). Any other mode bounds reads to {@link readRoots} and
+   * mutations to the per-call policy's writable roots.
+   */
+  sandboxMode?: SandboxMode
+  /**
+   * Absolute directories readable while confined. Defaults to `[cwd]`; ignored
+   * under `danger-full-access`.
+   */
+  readRoots?: string[]
 }
 
-type ResolvedConfig = Required<Config>
+type ResolvedConfig = Omit<Required<Config>, 'sandboxMode'> & { sandboxMode?: SandboxMode }
 const DEFAULT_DIFF_BASIS_MAX_BYTES = 10 * 1024 * 1024
 const MAX_DIFF_BASIS_BYTES = Math.min(
   bufferConstants.MAX_LENGTH,
   bufferConstants.MAX_STRING_LENGTH,
 )
 
+/** Canonical containment: `path` is `root` or below it. */
+function isWithin(path: string, roots: readonly string[]): boolean {
+  return roots.some((root) => {
+    const rel = relative(root, path)
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+  })
+}
+
 /**
- * The host-filesystem backend. Reads resolve relative paths from {@link Config.cwd}
- * (a resolution default, NOT a containment boundary — see the filesystem
- * capability-seam Agent Note); enforce
- * containment with a stricter backend or a `tools/execute` permission plugin.
+ * The host-filesystem backend. Reads resolve relative paths from {@link Config.cwd}.
+ * With `sandboxMode` left at `danger-full-access` it resolves and mutates any
+ * process-accessible path; a confining mode bounds reads to {@link Config.readRoots}
+ * and mutations to the writable roots of the per-call sandbox policy.
  */
 export class LocalFileSystem extends FileSystem {
   override async watch(target: FsTarget, changed: (error?: Error) => void, signal: AbortSignal): Promise<() => Promise<void>> {
     signal.throwIfAborted()
+    this.assertReadable(target)
     const path = resolve(this.processPath(target))
     const directory = (await this.stat(target, signal))?.type === 'directory'
     signal.throwIfAborted()
@@ -98,12 +120,16 @@ export class LocalFileSystem extends FileSystem {
   static Config: z<Config> = z.object({
     cwd: z.string().default(process.cwd()),
     diffBasisMaxBytes: z.number().default(DEFAULT_DIFF_BASIS_MAX_BYTES),
+    sandboxMode: z.union(['read-only', 'workspace-write', 'danger-full-access'] as const).default('danger-full-access'),
+    readRoots: z.array(z.string()).default([]),
   })
 
   /** Validated config (schemastery applied the defaults before construction). */
   readonly config: ResolvedConfig
   /** Test hook forwarded to fsio for atomic-publication boundaries. */
   internals: FsIoInternals = {}
+  /** Canonical directories readable while the backend confines. */
+  private readonly readRoots: readonly string[]
   /** Per-targetKey tail promise: serializes mutating ops so the read→guard→write
    * window can't interleave, making concurrent writes/edits deterministically
    * ordered (one wins, the rest see the new version and reject as stale). */
@@ -117,7 +143,51 @@ export class LocalFileSystem extends FileSystem {
       || resolved.diffBasisMaxBytes > MAX_DIFF_BASIS_BYTES) {
       throw new Error(`fs-local: diffBasisMaxBytes must be a positive safe integer no greater than ${MAX_DIFF_BASIS_BYTES}`)
     }
+    const configuredReadRoots = resolved.readRoots ?? []
+    for (const root of configuredReadRoots) {
+      if (!isAbsolute(root)) throw new Error(`fs-local: readRoots entry must be absolute, got "${root}"`)
+    }
+    const readRoots = configuredReadRoots.length > 0 ? configuredReadRoots : [resolved.cwd]
+    this.readRoots = readRoots.map(root => canonicalPath(resolve(root)))
     this.config = resolved
+  }
+
+  override get sandboxMode(): SandboxMode | undefined {
+    const mode = this.config.sandboxMode
+    return mode === undefined || mode === 'danger-full-access' ? undefined : mode
+  }
+
+  /** Reject a read outside the configured roots while the backend confines. */
+  private assertReadable(target: FsTarget): void {
+    const mode = this.sandboxMode
+    if (mode === undefined || isWithin(target.targetKey, this.readRoots)) return
+    throw new FsError(
+      `${sandboxDenialMarker(mode)} Cannot read "${target.displayPath}": outside the configured read roots.`,
+      'FS_SANDBOX_DENIED',
+    )
+  }
+
+  /** The path-shaped equivalent of {@link assertReadable} for `lstat`. */
+  private assertReadablePath(path: string): void {
+    const mode = this.sandboxMode
+    if (mode === undefined) return
+    this.assertReadable({ targetKey: FsTargetKey(canonicalPath(path)), displayPath: path })
+  }
+
+  /**
+   * Reject a mutation outside the effective policy's writable roots. A bare
+   * backend (no configured confinement) ignores the policy, matching the seam
+   * contract; an omitted policy falls back to the configured mode and cwd.
+   */
+  private assertWritable(target: FsTarget, policy?: SandboxExecutionPolicy): void {
+    if (this.config.sandboxMode === undefined) return
+    const effective = policy ?? { mode: this.config.sandboxMode, workspaceRoot: this.config.cwd }
+    if (effective.mode === 'danger-full-access') return
+    if (isWithin(target.targetKey, writableRoots(effective))) return
+    throw new FsError(
+      `${sandboxDenialMarker(effective.mode)} Cannot modify "${target.displayPath}": outside the writable roots.`,
+      'FS_SANDBOX_DENIED',
+    )
   }
 
   /** Run one mutation under the same lock ordering as multi-target operations. */
@@ -170,6 +240,7 @@ export class LocalFileSystem extends FileSystem {
 
   override async stat(target: FsTarget, signal?: AbortSignal): Promise<FsInfo | undefined> {
     if (signal?.aborted) throw new FsError('stat aborted', 'FS_ABORTED')
+    this.assertReadable(target)
     const info = await probe(target.targetKey)
     if (signal?.aborted) throw new FsError('stat aborted', 'FS_ABORTED')
     if (!info) return undefined
@@ -180,29 +251,36 @@ export class LocalFileSystem extends FileSystem {
     if (signal?.aborted) throw new FsError('lstat aborted', 'FS_ABORTED')
     if (path.trim().length === 0) throw new FsError('file_path must be a non-empty string', 'FS_NOT_FOUND')
     const cwd = opts?.cwd ?? this.config.cwd
-    const info = await probeNoFollow(localDisplayPath(cwd, expandHomePrefix(path)))
+    const displayPath = localDisplayPath(cwd, expandHomePrefix(path))
+    this.assertReadablePath(displayPath)
+    const info = await probeNoFollow(displayPath)
     if (signal?.aborted) throw new FsError('lstat aborted', 'FS_ABORTED')
     if (!info) return undefined
     return { version: info.version, type: info.type, size: info.size }
   }
 
   override async readText(target: FsTarget, signal?: AbortSignal): Promise<string> {
+    this.assertReadable(target)
     return readWholeText({ displayPath: target.displayPath, targetKey: target.targetKey }, signal)
   }
 
   override streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>> {
+    this.assertReadable(target)
     return Promise.resolve(streamWholeText({ displayPath: target.displayPath, targetKey: target.targetKey }, signal))
   }
 
   override async readBytes(target: FsTarget, signal: AbortSignal | undefined, maxBytes: number): Promise<Uint8Array> {
+    this.assertReadable(target)
     return readWholeBytes({ displayPath: target.displayPath, targetKey: target.targetKey }, signal, maxBytes, this.internals)
   }
 
   override async readByteRange(target: FsTarget, range: { offset: number; length: number }, signal?: AbortSignal): Promise<Uint8Array> {
+    this.assertReadable(target)
     return readByteWindow({ displayPath: target.displayPath, targetKey: target.targetKey }, range, signal)
   }
 
   override async listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]> {
+    this.assertReadable(target)
     const entries = await listDirectory({ displayPath: target.displayPath, targetKey: target.targetKey }, signal)
     return entries.map(entry => ({
       name: entry.name,
@@ -218,7 +296,9 @@ export class LocalFileSystem extends FileSystem {
     content: string,
     expected?: FsWriteIntent,
     signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsWriteOutcome> {
+    this.assertWritable(target, sandboxPolicy)
     return this.withLock(target.targetKey, async () => {
       const existing = await this.writeTarget(target, expected)
 
@@ -252,7 +332,9 @@ export class LocalFileSystem extends FileSystem {
     edit: FsEditRequest,
     expected?: { version: FsVersion },
     signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsEditOutcome> {
+    this.assertWritable(target, sandboxPolicy)
     return this.withLock(target.targetKey, async () => {
       const existing = await probe(target.targetKey)
       // Stale guard before literal matching: an edit based on an old read reports
@@ -285,7 +367,9 @@ export class LocalFileSystem extends FileSystem {
 
   override async patchText(
     target: FsTarget, hunks: readonly PatchHunk[], expected?: { version: FsVersion }, signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsEditOutcome> {
+    this.assertWritable(target, sandboxPolicy)
     return this.withLock(target.targetKey, async () => {
       const existing = await this.requireFile(target, expected, 'patch')
       const original = await readForEdit(target.targetKey, target.displayPath, signal)
@@ -296,7 +380,11 @@ export class LocalFileSystem extends FileSystem {
     })
   }
 
-  override async deleteFile(target: FsTarget, expected?: { version: FsVersion }, signal?: AbortSignal): Promise<FsDeleteOutcome> {
+  override async deleteFile(
+    target: FsTarget, expected?: { version: FsVersion }, signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsDeleteOutcome> {
+    this.assertWritable(target, sandboxPolicy)
     return this.withLock(target.targetKey, async () => {
       await this.requireFile(target, expected, 'delete')
       const before = await readTextForDiff(target.targetKey, this.config.diffBasisMaxBytes, signal)
@@ -309,10 +397,13 @@ export class LocalFileSystem extends FileSystem {
 
   override async moveFile(
     source: FsTarget, destination: FsTarget, options: Parameters<FileSystem['moveFile']>[2], signal?: AbortSignal,
+    sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsMoveOutcome> {
     if (source.targetKey === destination.targetKey) {
       throw new FsError(`cannot move "${source.displayPath}" to itself`, 'FS_SAME_TARGET')
     }
+    this.assertWritable(source, sandboxPolicy)
+    this.assertWritable(destination, sandboxPolicy)
     return this.withLocks([source.targetKey, destination.targetKey], async () => {
       const sourceInfo = await this.requireFile(source, options.expectedSource, 'move')
       const existing = await this.writeTarget(destination, options.expectedDestination)

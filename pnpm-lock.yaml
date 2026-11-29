@@ -125,6 +125,9 @@ importers:
       '@dsh-mini/llm-seed':
         specifier: workspace:*
         version: link:../../llm/llm-seed
+      '@dsh-mini/sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
       '@dsh-mini/scope':
         specifier: workspace:*
         version: link:../../core/scope
@@ -303,6 +306,9 @@ importers:
       '@dsh-mini/fs':
         specifier: workspace:*
         version: link:../fs
+      '@dsh-mini/sandbox':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox
 
   packages/fs/fs-patch:
     devDependencies:

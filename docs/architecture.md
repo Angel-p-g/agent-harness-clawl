@@ -30,6 +30,8 @@ Cordis v4 提供四样东西：
 | `core/agent-loop` | 默认驱动器，实现 `Agent` 接口 | `ctx.agentLoop` |
 | `llm/llm` | 消息/流词汇、Adapter seam | `ctx.llm` |
 | `fs/fs` | 文件系统 seam 与 `fs/*` 策略事件 | `ctx.fs` |
+| `sandbox/sandbox` | 沙箱模式、可写根与升级原语 | 无（库） |
+| `sandbox/sandbox-policy` | 会话沙箱策略与 runtime context | `ctx.sandboxPolicy` |
 | `web/web` | search / fetch provider seam 与就绪检查 | `ctx.web` |
 
 `agent` 与 `agent-loop` 分离是有意的：工具和 UI 依赖 `agent` 的稳定契约，默认驱动可以被替换，而不会拖走消费者。
@@ -168,6 +170,8 @@ ctx.fs.stat(path)          → FileStat
 ctx.fs.list(path)          → DirEntry[]
 ```
 
+`fs-local` 可选启用进程内文件沙箱：`sandboxMode` 提供默认模式，`readRoots` 限定可读目录；每次写入/编辑/删除/移动由 `ctx.sandboxPolicy` 解析模式和可写根，越界操作以 `FS_SANDBOX_DENIED` 失败。基础 bundle 默认 `workspace-write`，读取限于启动目录。
+
 后续策略监听 `fs/*` 事件即可加入根目录限制、忽略规则、审批，而不需要改 `tool-fs`。
 
 ### Web seam
@@ -260,7 +264,7 @@ session
 session-projection
 system-prompt
 tools ── tool-executor-native
-fs-local ── working-directory
+fs-local ── sandbox-policy, working-directory
 web ── web-fetch-tavily, web-search-tavily
 tool-fs  → read, write, edit
 tool-web → web-search, web-fetch
@@ -268,7 +272,7 @@ agent
 agent-loop
 ```
 
-`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 
@@ -279,7 +283,8 @@ agent-loop
 - subagent、agent team、workflow
 - 上下文压缩、token meter、session title
 - 会话持久化与 resume（崩溃恢复）
-- sandbox、approval、credentials、telemetry
+- 审批与系统级进程沙箱（进程内文件沙箱已接入）
+- credentials、telemetry
 - plugin market、HMR、settings
 
 这些能力都可以在对应 seam 上以新插件加入，不需要改核心包。
@@ -293,6 +298,7 @@ core/scope ← core/session ← core/system-prompt ← core/tools ← core/agent
                                                         ↑
 llm/llm ← llm/llm-deepseek                               │
 fs/fs ← fs/fs-local ← fs/tool-fs ────────────────────────┤
+sandbox/sandbox ← sandbox/sandbox-policy ← fs/fs-local, fs/tool-fs
 web/web ← web providers ← web/tool-web ──────────────────┘
 
 apps/cli → @cordisjs/plugin-loader + profiles/headless + bundle-base

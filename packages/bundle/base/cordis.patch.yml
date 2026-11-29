@@ -70,10 +70,22 @@
         maxParallelToolCalls: 8
 
     # --- filesystem seam ----------------------------------------------------
+    # Basic file sandbox: reads are bounded to the launch cwd and writes to the
+    # session workspace. `sandbox-policy` supplies the per-session mode; keep
+    # its `mode` aligned with `fs-local.sandboxMode`.
     - id: fs-local
       name: '@dsh-mini/fs-local'
       config:
         cwd: !!js process.cwd()
+        sandboxMode: workspace-write
+        readRoots:
+          - !!js process.cwd()
+
+    - id: sandbox-policy
+      name: '@dsh-mini/sandbox-policy'
+      config:
+        mode: workspace-write
+        workspaceRoot: !!js process.cwd()
 
     - id: working-directory
       name: '@dsh-mini/working-directory'
