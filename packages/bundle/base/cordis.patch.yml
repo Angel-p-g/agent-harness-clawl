@@ -53,6 +53,11 @@
     - id: session-projection
       name: '@dsh-mini/session-projection'
 
+    # Durable append-only session logs under ~/.dsh/sessions (one JSONL file
+    # per session). Enables `--continue` / `--resume` and crash recovery.
+    - id: session-persistence
+      name: '@dsh-mini/session-persistence-jsonl'
+
     - id: system-prompt
       name: '@dsh-mini/system-prompt'
       config:

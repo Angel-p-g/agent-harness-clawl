@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { ToolCallId } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
 import { bootProfile } from '../apps/cli/src/boot.ts'
+import { isolateSessionDir } from './support/session-dir.ts'
 
 interface CapturedRequest {
   readonly url: string
@@ -33,6 +34,7 @@ test('executes web-search through the model-facing tool pipeline', async () => {
     })
   }
 
+  const restoreSessionDir = isolateSessionDir()
   const { ctx } = await bootProfile({ profile: 'headless', home: false })
   try {
     const handle = await ctx.agents.create({
@@ -80,6 +82,7 @@ test('executes web-search through the model-facing tool pipeline', async () => {
     }
   } finally {
     await ctx.fiber.dispose()
+    restoreSessionDir()
     globalThis.fetch = previousFetch
     if (previousApiKey === undefined) delete process.env.TAVILY_API_KEY
     else process.env.TAVILY_API_KEY = previousApiKey
@@ -121,6 +124,7 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
     })
   }
 
+  const restoreSessionDir = isolateSessionDir()
   const { ctx } = await bootProfile({ profile: 'headless', home: false })
   try {
     const handle = await ctx.agents.create({
@@ -168,6 +172,7 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
     }
   } finally {
     await ctx.fiber.dispose()
+    restoreSessionDir()
     globalThis.fetch = previousFetch
     if (previousApiKey === undefined) delete process.env.TAVILY_API_KEY
     else process.env.TAVILY_API_KEY = previousApiKey

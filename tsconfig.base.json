@@ -150,6 +150,12 @@
       "@dsh-mini/session-persistence/*": [
         "./packages/session/session-persistence/src/*"
       ],
+      "@dsh-mini/session-persistence-jsonl": [
+        "./packages/session/session-persistence-jsonl/src/index.ts"
+      ],
+      "@dsh-mini/session-persistence-jsonl/*": [
+        "./packages/session/session-persistence-jsonl/src/*"
+      ],
       "@dsh-mini/session-projection": [
         "./packages/session/session-projection/src/index.ts"
       ],

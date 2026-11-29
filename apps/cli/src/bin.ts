@@ -4,6 +4,8 @@ import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { SessionId } from '@dsh-mini/session'
+import type { SessionEvent } from '@dsh-mini/session'
+import type { SessionPersistence } from '@dsh-mini/session-persistence'
 import { createUserMessage } from '@dsh-mini/llm'
 import type { AssistantMessage } from '@dsh-mini/llm'
 import { USAGE, parseArgs } from './args.ts'
@@ -60,13 +62,39 @@ async function main(): Promise<void> {
   }
 
   const { ctx } = await bootProfile({ profile: options.profile, patches: options.patches })
+  const persistence = ctx.get('sessionPersistence')
+  if (options.listSessions) {
+    if (persistence === undefined) throw new Error('session persistence is not configured')
+    const sessions = await persistence.list()
+    if (sessions.length === 0) process.stdout.write('no stored sessions\n')
+    for (const session of [...sessions].sort((a, b) => b.header.createdAt - a.header.createdAt)) {
+      const created = new Date(session.header.createdAt).toISOString()
+      const events = session.eventCount === undefined ? '?' : String(session.eventCount)
+      const cwd = session.header.cwd ?? '-'
+      process.stdout.write(`${session.header.id}\t${created}\t${events} events\t${cwd}\n`)
+    }
+    await ctx.fiber.dispose()
+    return
+  }
+
   const selection = selectModel(options)
   const label = `${selection.provider}/${selection.model}`
-  const handle = await ctx.agents.create({
-    sessionId: SessionId(`dsh-${randomUUID()}`),
-    agentOptions: { provider: selection.provider, model: selection.model },
-    meta: { cwd: process.cwd() },
-  })
+  const agentOptions = { provider: selection.provider, model: selection.model }
+  const resumeId = options.continue ? await latestSessionId(persistence) : options.resume
+  let history: readonly SessionEvent[] | undefined
+  if (resumeId !== undefined && persistence !== undefined && options.once === undefined) {
+    history = await readHistory(persistence, SessionId(resumeId))
+  }
+  const handle = resumeId === undefined
+    ? await ctx.agents.create({
+      sessionId: SessionId(`dsh-${randomUUID()}`),
+      agentOptions,
+      meta: { cwd: process.cwd() },
+    })
+    : await ctx.agents.resume({
+      resumeSessionId: SessionId(resumeId),
+      agentOptions,
+    })
 
   if (options.once !== undefined) {
     const replies: string[] = []
@@ -109,6 +137,7 @@ async function main(): Promise<void> {
     agent: handle.agent,
     palette: createPalette(),
     modelLabel: label,
+    ...history === undefined ? {} : { history },
     onExit: async () => {
       if (exiting) return
       exiting = true
@@ -125,6 +154,26 @@ function textOf(message: AssistantMessage): string {
     .map(block => block.type === 'text' ? block.text : '')
     .filter(text => text.length > 0)
     .join('\n')
+}
+
+async function latestSessionId(persistence: SessionPersistence | undefined): Promise<string> {
+  if (persistence === undefined) throw new Error('session persistence is not configured')
+  const candidates = (await persistence.list())
+    .filter(session => (session.eventCount ?? 0) > 0)
+    .filter(session => session.header.cwd === undefined || session.header.cwd === process.cwd())
+    .sort((a, b) => b.header.createdAt - a.header.createdAt)
+  const latest = candidates[0]
+  if (latest === undefined) throw new Error(`no stored sessions in ${process.cwd()}; start one without --continue`)
+  return latest.header.id
+}
+
+async function readHistory(persistence: SessionPersistence, id: SessionId): Promise<readonly SessionEvent[]> {
+  const handle = await persistence.open(id, 'read')
+  try {
+    return (await handle.read(0)).events
+  } finally {
+    await handle.close()
+  }
 }
 
 main().catch((error: unknown) => {

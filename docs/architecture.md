@@ -25,6 +25,8 @@ Cordis v4 提供四样东西：
 | `core/tools` | 作用域工具注册表、参数/结果 schema、守卫执行 | `ctx.tools` |
 | `core/tool-executor-native` | 进程内执行工具批次 | 无（设置 `ctx.tools` 的执行器） |
 | `session/session-projection` | 从 session 事件投影可恢复状态 | `ctx.sessionProjections` |
+| `session/session-persistence` | 持久日志服务定义与存储契约 | `ctx.sessionPersistence` |
+| `session/session-persistence-jsonl` | 本地 JSONL 会话存储后端 | 设置 `ctx.sessionPersistence` |
 | `session/working-directory` | 会话工作目录与模型可见变更 | `ctx.workingDirectory` |
 | `core/agent` | `Agent` 接口、活动注册表、`agent/*` 事件 | `ctx.agents` |
 | `core/agent-loop` | 默认驱动器，实现 `Agent` 接口 | `ctx.agentLoop` |
@@ -117,7 +119,7 @@ SessionEvent[] ──deriveMessages()──> ChatMessage[]
 1. 只有写进 log 的东西才对模型可见。
 2. 插件不得直接修改历史数组；需要改变模型所见内容时，注册纯投影或新增事件。
 3. `deriveMessages()` 是纯函数，便于测试、回放和后续持久化。
-4. 最小版本使用内存 store；接口预留 `append()` / `read()` / `subscribe()`，之后可以无痛接 JSONL。
+4. 存储由 `ctx.sessionPersistence` 抽象；基础 bundle 的 `session-persistence-jsonl` 每个会话写一个 JSONL 文件（`~/.dsh/sessions`），事件只追加。`SessionStore` 仍是内存事实源，后端订阅 `session/event` 写入、响应 `session/flush`，恢复时通过 `AgentRegistry.resume()` 重建 Session。
 
 ## 6. 工具流水线
 
@@ -262,6 +264,7 @@ timer
 llm ── llm-deepseek, llm-seed (seed), llm-seed (zhipu)
 session
 session-projection
+session-persistence
 system-prompt
 tools ── tool-executor-native
 fs-local ── sandbox-policy, working-directory
@@ -272,7 +275,7 @@ agent
 agent-loop
 ```
 
-`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 
@@ -282,7 +285,7 @@ agent-loop
 - MCP 与外部工具协议
 - subagent、agent team、workflow
 - 上下文压缩、token meter、session title
-- 会话持久化与 resume（崩溃恢复）
+- 跨进程会话写锁（JSONL 后端只在进程内保证单写者）
 - 审批与系统级进程沙箱（进程内文件沙箱已接入）
 - credentials、telemetry
 - plugin market、HMR、settings
@@ -295,6 +298,7 @@ agent-loop
 cordis
   ↑
 core/scope ← core/session ← core/system-prompt ← core/tools ← core/agent ← core/agent-loop
+core/session ← session/session-persistence ← session/session-persistence-jsonl
                                                         ↑
 llm/llm ← llm/llm-deepseek                               │
 fs/fs ← fs/fs-local ← fs/tool-fs ────────────────────────┤

@@ -6,6 +6,7 @@ import { bootProfile } from '../apps/cli/src/boot.ts'
 import { parseArgs } from '../apps/cli/src/args.ts'
 import { displayWidth, stripAnsi, truncate } from '../apps/cli/src/format.ts'
 import { createEditorTheme, createMarkdownTheme, createPalette } from '../apps/cli/src/theme.ts'
+import { isolateSessionDir } from './support/session-dir.ts'
 
 test('parseArgs defaults to the headless profile', () => {
   const options = parseArgs([])
@@ -19,6 +20,15 @@ test('parseArgs accepts a positional profile and provider route', () => {
   assert.equal(options.profile, 'custom')
   assert.equal(options.provider, 'seed')
   assert.equal(options.model, 'doubao-seed-1-6-250615')
+})
+
+test('parseArgs accepts session resume modes', () => {
+  assert.equal(parseArgs(['--continue']).continue, true)
+  assert.equal(parseArgs(['-c']).continue, true)
+  assert.equal(parseArgs(['--resume', 'dsh-123']).resume, 'dsh-123')
+  assert.equal(parseArgs(['--list-sessions']).listSessions, true)
+  assert.throws(() => parseArgs(['--continue', '--resume', 'dsh-123']), /mutually exclusive/u)
+  assert.throws(() => parseArgs(['--list-sessions', '--continue']), /mutually exclusive/u)
 })
 
 test('truncate keeps ANSI styling and respects the column budget', () => {
@@ -47,6 +57,7 @@ test('pi-tui themes resolve through the shared palette', () => {
 test('bootProfile starts every plugin and resolves agent tools', async () => {
   const previousApiKey = process.env.TAVILY_API_KEY
   process.env.TAVILY_API_KEY = 'tvly-test'
+  const restoreSessionDir = isolateSessionDir()
   try {
     const { ctx, entries } = await bootProfile({ profile: 'headless', home: false })
     try {
@@ -85,6 +96,7 @@ test('bootProfile starts every plugin and resolves agent tools', async () => {
       await ctx.fiber.dispose()
     }
   } finally {
+    restoreSessionDir()
     if (previousApiKey === undefined) delete process.env.TAVILY_API_KEY
     else process.env.TAVILY_API_KEY = previousApiKey
   }

@@ -14,7 +14,7 @@
 - 所有能力都是 Cordis 插件，可由 YAML 替换或摘除
 - profile + bundle 分层 composition，和 deepseek-harness 一样从空插件树开始装配
 
-不做：Web UI、桌面端、MCP、subagent、持久化会话、完整权限审批与系统级进程沙箱、上下文压缩。
+不做：Web UI、桌面端、MCP、subagent、完整权限审批与系统级进程沙箱、上下文压缩。
 
 ## 当前状态
 
@@ -29,6 +29,7 @@
 | `pnpm typecheck` / `pnpm test` | ✅ 通过 |
 | `src/**` 实现 | ✅ 核心 seam、工具与 agent loop 已实现 |
 | 可运行 CLI / TUI | ✅ `pnpm tui` 启动交互界面；`--once` 单轮运行 |
+| 会话持久化 | ✅ `~/.dsh/sessions` 下的 JSONL 日志；`--continue` / `--resume` 恢复 |
 | TUI 渲染 | ✅ pi-tui `TuiAltScreen` + `ScrollView` / `Editor` / `Markdown` |
 
 ## 设计原则
@@ -49,6 +50,7 @@ apps/cli
        └─ bundle: base            packages/bundle/base
             ├─ kernel services    core/{session,system-prompt,tools,agent,agent-loop}
             │                     session/session-projection, session/working-directory
+            │                     session/session-persistence-jsonl
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu)
             ├─ capability seams   fs/fs-local
             │                     web/web + web/web-fetch-tavily + web/web-search-tavily
@@ -73,6 +75,8 @@ dsh-mini/
 │   ├── core/agent/              # Agent 接口、注册表、agent/* 事件
 │   ├── core/agent-loop/         # 默认驱动器：turn/step 状态机
 │   ├── session/session-projection/ # 从事件流投影会话状态
+│   ├── session/session-persistence/ # 持久化服务定义（抽象 seam）
+│   ├── session/session-persistence-jsonl/ # 本地 JSONL 会话存储后端
 │   ├── session/working-directory/  # 会话工作目录与模型可见变更
 │   ├── llm/llm/                 # 消息/流词汇与 Adapter seam
 │   ├── llm/llm-deepseek/        # DeepSeek（Anthropic Messages 兼容路由）
@@ -101,6 +105,7 @@ timer
 llm                  llm-deepseek, llm-seed (seed), llm-seed (zhipu)
 session
 session-projection
+session-persistence
 system-prompt
 tools                tool-executor-native
 fs-local             sandbox-policy, working-directory
@@ -144,6 +149,36 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
     mode: read-only
     workspaceRoot: !!js process.cwd()
 ```
+
+## 会话持久化与恢复
+
+基础 bundle 挂载 `@dsh-mini/session-persistence-jsonl`，每个会话一个 JSONL 文件：
+
+```text
+~/.dsh/sessions/<base64url(session-id)>.jsonl
+```
+
+第一行是 header（格式版本、id、cwd、lineage），之后每行一个 `SessionEvent`。事件只追加、不重写；同一会话在进程内只有一个写句柄。`append` 先进入页缓存，`flush` 或正常关闭时 `fsync`。读取会忽略末尾未换行的撕裂记录，写打开时先截断到最后一条完整记录，再继续追加。
+
+```sh
+pnpm dsh --continue              # 恢复当前目录最近一次会话
+pnpm dsh --resume <session-id>   # 恢复指定会话
+pnpm dsh --list-sessions         # 列出已存会话
+```
+
+`--continue` 只在 `cwd` 与当前目录一致的会话中选择最近创建的一条。恢复后 TUI 会先回放持久历史，再继续接收新消息；`--once` 也可以与 `--continue` / `--resume` 组合。
+
+存储目录可通过 profile 或用户 patch 覆盖：
+
+```yaml
+- id: session-persistence
+  config:
+    directory: /absolute/path
+```
+
+也可以用 `DSH_SESSION_DIR` 环境变量覆盖默认的 `~/.dsh/sessions`。
+
+限制：单写者互斥只在进程内生效，不支持两个 `dsh-mini` 进程同时写同一个会话。异常退出时，最后一条未写完的记录会在下次写打开时被丢弃，已完整的记录保留。
 
 ## 工具面
 
@@ -242,6 +277,9 @@ CLI 启动时会读取当前目录的 `.env` 和 `~/.dsh/.env`；已存在的进
 
 ```sh
 pnpm dsh --once "用一句话介绍这个仓库"
+pnpm dsh --continue --once "接着上一轮继续"
+pnpm dsh --resume <session-id>
+pnpm dsh --list-sessions
 pnpm dsh --provider zhipu --model glm-4-flash --once "你好"
 pnpm dsh --provider seed --model doubao-seed-1-6-250615 --once "你好"
 pnpm dsh --dump-config           # 只打印装配后的插件行
@@ -359,7 +397,7 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 
 为了保持“最小”，骨架主动丢掉了很多东西，但保留了它们的 seam 形状：
 
-- session 只有内存实现，后续可加 JSONL persistence
+- session 默认使用 JSONL 持久化（`~/.dsh/sessions`），可通过替换 `session-persistence` 行切换到其他后端
 - 每个 seam 只提供一个默认 provider（智谱 GLM / DeepSeek、local fs、HTTP fetch、Tavily Search）
 - 没有 HMR、plugin market、settings UI
 - 没有 MCP、subagent、agent team、workflow、compaction

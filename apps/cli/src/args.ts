@@ -12,6 +12,12 @@ export interface CliOptions {
   cwd?: string
   /** Run one prompt non-interactively and exit. */
   once?: string
+  /** Resume the most recently created stored session. */
+  continue: boolean
+  /** Resume one stored session by id. */
+  resume?: string
+  /** Print stored sessions and exit. */
+  listSessions: boolean
   /** Model provider route override. */
   provider?: string
   /** Model id override. */
@@ -26,6 +32,9 @@ export const USAGE = `dsh-mini [profile] [options]
   --patch <file>        apply one extra patch layer (repeatable)
   --dump-config         print the composed entry list and exit
   --once <prompt>       run a single turn, print the reply, and exit
+  --continue, -c        resume the most recently created stored session
+  --resume <id>         resume one stored session by id
+  --list-sessions       list stored sessions and exit
   --cwd <path>          working directory for fs-local and runtime context
   --provider <route>    model provider route (zhipu | seed | deepseek)
   --model <id>          model id for the selected provider (zhipu defaults to glm-4-flash)
@@ -46,6 +55,8 @@ export function parseArgs(argv: readonly string[]): CliOptions {
     profile: 'headless',
     patches: [],
     dumpConfig: false,
+    continue: false,
+    listSessions: false,
     help: false,
     version: false,
   }
@@ -70,6 +81,16 @@ export function parseArgs(argv: readonly string[]): CliOptions {
       case '--once':
         options.once = requiredValue(argv, ++index, arg)
         break
+      case '--continue':
+      case '-c':
+        options.continue = true
+        break
+      case '--resume':
+        options.resume = requiredValue(argv, ++index, arg)
+        break
+      case '--list-sessions':
+        options.listSessions = true
+        break
       case '--cwd':
         options.cwd = requiredValue(argv, ++index, arg)
         break
@@ -86,6 +107,8 @@ export function parseArgs(argv: readonly string[]): CliOptions {
         profileSeen = true
     }
   }
+  const resumeModes = Number(options.continue) + Number(options.resume !== undefined) + Number(options.listSessions)
+  if (resumeModes > 1) throw new Error('--continue, --resume, and --list-sessions are mutually exclusive\n\n' + USAGE)
   return options
 }
 

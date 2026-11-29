@@ -1,6 +1,7 @@
 /** Full-screen transcript UI built on pi-tui. @module */
 import type { Agent, AssistantStreamFrame } from '@dsh-mini/agent'
 import { createUserMessage } from '@dsh-mini/llm'
+import type { AssistantMessage } from '@dsh-mini/llm'
 import type { SessionEvent } from '@dsh-mini/session'
 import {
   Container,
@@ -28,6 +29,8 @@ export interface TuiOptions {
   palette: Palette
   /** `provider/model` label used before the agent reports a selection. */
   modelLabel: string
+  /** Persisted events to render before live updates (resumed sessions). */
+  history?: readonly SessionEvent[]
   /** Called once after the terminal is restored. */
   onExit: () => Promise<void>
 }
@@ -94,6 +97,7 @@ export class Tui {
   start(): void {
     const { ctx, agent } = this.options
     this.renderBanner()
+    for (const event of this.options.history ?? []) this.onSession(event, true)
     this.disposers.push(
       this.tui.addInputListener(this.onInput),
       ctx.on('session/event', (session, event) => {
@@ -152,7 +156,7 @@ export class Tui {
     return undefined
   }
 
-  private onSession(event: SessionEvent): void {
+  private onSession(event: SessionEvent, historical = false): void {
     switch (event.type) {
       case 'user/message': {
         if (event.data.source.kind !== 'user') break
@@ -161,6 +165,16 @@ export class Tui {
           .map(block => block.type === 'text' ? block.text : '')
           .join('\n')
         if (text.length > 0) this.appendUser(text)
+        break
+      }
+      case 'assistant/message': {
+        if (!historical) break
+        const text = textOf(event.data.message)
+        if (text.length === 0) break
+        const view = new AssistantView(this.palette)
+        view.push(text)
+        view.finish()
+        this.addBlock(view, 'assistant')
         break
       }
       case 'tool/call': {
@@ -194,6 +208,7 @@ export class Tui {
         this.assistantSpacer = undefined
         this.assistantPrevious = undefined
         const reason = event.data.reason
+        if (historical) break
         if (reason.kind === 'completed') {
           this.turnState = 'ready'
           this.pushNotice('本轮完成', 'faint')
@@ -466,6 +481,13 @@ class AssistantView implements Component {
     const cursor = this.streaming ? this.palette.accent('▍') : ''
     this.markdown.setText(`${this.text}${cursor}`)
   }
+}
+
+function textOf(message: AssistantMessage): string {
+  return message.content
+    .map(block => block.type === 'text' ? block.text : '')
+    .filter(text => text.length > 0)
+    .join('\n')
 }
 
 function resultErrorText(content: readonly { type: string; text?: string }[]): string {

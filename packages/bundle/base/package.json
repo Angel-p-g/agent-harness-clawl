@@ -40,6 +40,7 @@
     "@dsh-mini/sandbox-policy": "workspace:*",
     "@dsh-mini/scope": "workspace:*",
     "@dsh-mini/session": "workspace:*",
+    "@dsh-mini/session-persistence-jsonl": "workspace:*",
     "@dsh-mini/session-projection": "workspace:*",
     "@dsh-mini/system-prompt": "workspace:*",
     "@dsh-mini/tool-executor-native": "workspace:*",

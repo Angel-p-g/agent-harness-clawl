@@ -134,6 +134,9 @@ importers:
       '@dsh-mini/session':
         specifier: workspace:*
         version: link:../../core/session
+      '@dsh-mini/session-persistence-jsonl':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-jsonl
       '@dsh-mini/session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -520,6 +523,22 @@ importers:
       '@dsh-mini/timeout':
         specifier: workspace:*
         version: link:../../utils/timeout
+
+  packages/session/session-persistence-jsonl:
+    dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@dsh-mini/session-persistence':
+        specifier: workspace:*
+        version: link:../session-persistence
 
   packages/session/session-projection:
     dependencies:

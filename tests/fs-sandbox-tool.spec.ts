@@ -6,6 +6,7 @@ import test from 'node:test'
 import { ToolCallId } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
 import { bootProfile } from '../apps/cli/src/boot.ts'
+import { isolateSessionDir } from './support/session-dir.ts'
 
 function textOf(result: { content: readonly { type: string; text?: string }[] } | undefined): string {
   return (result?.content ?? [])
@@ -18,6 +19,7 @@ test('the base bundle confines fs tools to the read roots and workspace', async 
   const previousApiKey = process.env.TAVILY_API_KEY
   process.env.TAVILY_API_KEY = 'tvly-test'
   const root = await mkdtemp(join(process.cwd(), '.dsh-sandbox-tool-'))
+  const restoreSessionDir = isolateSessionDir()
   const { ctx } = await bootProfile({ profile: 'headless', home: false })
   try {
     assert.equal(ctx.fs.sandboxMode, 'workspace-write')
@@ -72,6 +74,7 @@ test('the base bundle confines fs tools to the read roots and workspace', async 
     }
   } finally {
     await ctx.fiber.dispose()
+    restoreSessionDir()
     await rm(root, { recursive: true, force: true })
     if (previousApiKey === undefined) delete process.env.TAVILY_API_KEY
     else process.env.TAVILY_API_KEY = previousApiKey
