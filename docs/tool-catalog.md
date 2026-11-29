@@ -4,7 +4,7 @@
 
 web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search` 与
 `web-fetch`，后续增加浏览器工具时使用 `web-browser`。provider 包名仍按
-`web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-fetch-http`。
+`web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-fetch-tavily`。
 
 ## `read`
 
@@ -118,7 +118,8 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 ## `web-fetch`
 
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider（基础 bundle 默认
-`web-fetch-http`）。超时和输出上限是部署配置，不是模型参数。
+`web-fetch-tavily`，调用 Tavily Extract）。超时和输出上限是部署配置，不是模型参数。
+fetch 当前只选择一个 provider，没有 `searchFallbacks` 那样的降级链。
 
 参数：
 
@@ -143,8 +144,8 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
   "url": "https://example.com/article",
   "statusCode": 200,
   "body": {
-    "kind": "html",
-    "content": "<html>...</html>"
+    "kind": "text",
+    "content": "# Article\n\nExtracted body."
   },
   "truncated": false
 }
@@ -152,6 +153,16 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 
 `body.kind` 是封闭联合：`html` 或 `text`。`html` 由 `tool-web` 在模型可见渲染阶段
 转换成 Markdown；`text` 原样输出。
+
+Tavily Extract 的差异：
+
+- 请求固定为单 URL、`extract_depth: "basic"`、`format: "markdown"`，
+  `include_images: false`；这些由 `web-fetch-tavily` 配置，模型不可见。
+- `raw_content` 映射为 `body.kind: "text"`，内容上限默认 100,000 字符。
+- Tavily 不返回目标页面的 HTTP 状态；成功提取统一记为 `statusCode: 200`。
+- 目标 URL 抓取失败时 Tavily 仍返回 HTTP 200，失败信息在 `failed_results`；
+  provider 将其转成 `WEB_PROVIDER_ERROR`，不会当成空正文。
+- URL 必须是 HTTP(S)、不含内嵌凭据、长度不超过 2,048 字符。
 
 约束：
 

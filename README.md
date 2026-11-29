@@ -51,7 +51,7 @@ apps/cli
             │                     session/session-projection, session/working-directory
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu)
             ├─ capability seams   fs/fs-local
-            │                     web/web + web/web-fetch-http + web/web-search-tavily
+            │                     web/web + web/web-fetch-tavily + web/web-search-tavily
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
 ```
 
@@ -81,7 +81,8 @@ dsh-mini/
 │   ├── fs/fs-local/             # 本地文件系统 provider
 │   ├── fs/tool-fs/              # read / write / edit 工具
 │   ├── web/web/                 # search/fetch provider seam
-│   ├── web/web-fetch-http/      # HTTP fetch provider（HTML → text）
+│   ├── web/web-fetch-tavily/    # Tavily Extract provider（默认抓取）
+│   ├── web/web-fetch-http/      # 本地 HTTP fetch provider（legacy，HTML → text）
 │   ├── web/web-search-tavily/   # Tavily Search API provider（默认）
 │   ├── web/web-search-deepseek/ # DeepSeek 服务端搜索 provider（legacy）
 │   └── web/tool-web/            # web-search + web-fetch 工具
@@ -102,7 +103,7 @@ session-projection
 system-prompt
 tools                tool-executor-native
 fs-local             working-directory
-web                  web-fetch-http, web-search-tavily
+web                  web-fetch-tavily, web-search-tavily
 tool-fs              → read, write, edit
 tool-web             → web-search, web-fetch
 agent
@@ -125,7 +126,7 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
 | `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
 | `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要 |
-| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL 并转成纯文本/Markdown |
+| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；默认经 Tavily Extract 返回 Markdown/纯文本 |
 
 模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用
 `web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-fetch` 与后续的 `web-browser`
@@ -145,6 +146,10 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
 主 provider 超时、网络失败、5xx、重试耗尽或凭据缺失时，按顺序尝试下一个；全部失败
 返回聚合错误。HTTP 400/413/422 与调用取消不会切换后端。每次切换发出
 `web/provider-fallback` 事件。fallback 包必须在该 composition 中实际加载。
+
+`web-fetch` 当前只使用一个 fetch provider，不提供 fallback 链；基础 bundle 选择
+`web-fetch-tavily`（Tavily Extract），配置 `apiKeyEnv` 时也可显式改用
+`@dsh-mini/web-fetch-http`。
 
 详细 schema 见 [docs/tool-catalog.md](docs/tool-catalog.md)。
 
@@ -255,7 +260,8 @@ https://www.btsj6.com/subject/njowq0n.html
 -> output/www.btsj6.com_subject_njowq0n.md
 ```
 
-HTML 格式化使用 2 空格缩进、120 列换行；默认超时 30 秒、响应体上限 2 MiB，与 `web-fetch-http` 的规划默认值一致。
+HTML 格式化使用 2 空格缩进、120 列换行；默认超时 30 秒、响应体上限 2 MiB，与 legacy
+`web-fetch-http` 的默认值一致。
 
 ### Markdown 转换
 

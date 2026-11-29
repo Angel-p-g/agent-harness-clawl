@@ -24,7 +24,9 @@
    重试耗尽或凭据缺失可降级到下一个已装配的 provider。
 7. 每个直连搜索厂商一个包；`tool-web` 不知道任何厂商，选择、凭据和网络错误都留在
    provider 包内。
-8. `web-fetch` 继续使用本地 HTTP provider；Tavily Extract 不纳入本次实现。
+8. `web-fetch` 已按同一 provider 结构扩展：`web-fetch-tavily` 调用 Tavily Extract，
+   基础 bundle 默认使用它；`web-fetch-http` 保留为 legacy 本地抓取实现。fetch 暂不
+   提供多 provider 降级链。
 
 ## 2. 分层与目录
 
@@ -50,10 +52,19 @@ packages/web/
 │       ├── provider.ts           # 请求构造、HTTP、重试、响应映射
 │       └── types.ts              # Tavily 线格式
 ├── web-search-deepseek/          # legacy 服务端搜索
-├── web-fetch-http/               # fetch provider
+├── web-fetch-tavily/             # 默认 fetch provider
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── src/
+│       ├── index.ts              # Cordis 插件：Config、注册、就绪检查
+│       ├── credential.ts         # credentials / launch environment 读取
+│       ├── provider.ts           # Extract 请求、HTTP、重试、响应映射
+│       └── types.ts              # Tavily Extract 线格式
+├── web-fetch-http/               # legacy fetch provider
 └── tool-web/                     # 模型可见工具
 tests/
 ├── web-search-tavily.spec.ts
+├── web-fetch-tavily.spec.ts
 ├── web-runtime.spec.ts
 ├── web-tool-invocation.spec.ts
 └── env.spec.ts

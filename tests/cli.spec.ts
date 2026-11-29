@@ -45,40 +45,47 @@ test('pi-tui themes resolve through the shared palette', () => {
 })
 
 test('bootProfile starts every plugin and resolves agent tools', async () => {
-  const { ctx, entries } = await bootProfile({ profile: 'headless', home: false })
+  const previousApiKey = process.env.TAVILY_API_KEY
+  process.env.TAVILY_API_KEY = 'tvly-test'
   try {
-    for (const service of ['agents', 'sessions', 'sessionProjections', 'systemPrompt', 'tools', 'llm']) {
-      assert.ok(ctx.get(service) !== undefined, `${service} should be registered`)
-    }
-    for (const entry of ctx.loader.entries()) {
-      const fiber = entry.fiber as { _error?: unknown } | undefined
-      assert.equal(fiber?._error, undefined, `${entry.options.name} should not fail`)
-    }
-    assert.ok(entries.some(entry => entry.id === 'tool-executor-native'))
-    assert.equal(ctx.llm.listProviders().find(provider => provider.id === 'zhipu')?.name, 'Zhipu GLM')
-
-    const handle = await ctx.agents.create({
-      sessionId: SessionId(`dsh-${randomUUID()}`),
-      agentOptions: { provider: 'deepseek', model: 'deepseek-flash' },
-      meta: { cwd: process.cwd() },
-    })
+    const { ctx, entries } = await bootProfile({ profile: 'headless', home: false })
     try {
-      const set = await ctx.tools.resolve({
-        agent: handle.agent,
-        modelSelection: { provider: 'deepseek', model: 'deepseek-flash' },
-        signal: new AbortController().signal,
+      for (const service of ['agents', 'sessions', 'sessionProjections', 'systemPrompt', 'tools', 'llm']) {
+        assert.ok(ctx.get(service) !== undefined, `${service} should be registered`)
+      }
+      for (const entry of ctx.loader.entries()) {
+        const fiber = entry.fiber as { _error?: unknown } | undefined
+        assert.equal(fiber?._error, undefined, `${entry.options.name} should not fail`)
+      }
+      assert.ok(entries.some(entry => entry.id === 'tool-executor-native'))
+      assert.equal(ctx.llm.listProviders().find(provider => provider.id === 'zhipu')?.name, 'Zhipu GLM')
+
+      const handle = await ctx.agents.create({
+        sessionId: SessionId(`dsh-${randomUUID()}`),
+        agentOptions: { provider: 'deepseek', model: 'deepseek-flash' },
+        meta: { cwd: process.cwd() },
       })
-      const names = [...set.view(handle.agent).keys()]
-      assert.ok(names.includes('read'))
-      assert.ok(names.includes('write'))
-      assert.ok(names.includes('edit'))
-      assert.ok(names.includes('web-fetch'))
-      assert.ok(!names.includes('web_fetch'))
-      set.dispose()
+      try {
+        const set = await ctx.tools.resolve({
+          agent: handle.agent,
+          modelSelection: { provider: 'deepseek', model: 'deepseek-flash' },
+          signal: new AbortController().signal,
+        })
+        const names = [...set.view(handle.agent).keys()]
+        assert.ok(names.includes('read'))
+        assert.ok(names.includes('write'))
+        assert.ok(names.includes('edit'))
+        assert.ok(names.includes('web-fetch'))
+        assert.ok(!names.includes('web_fetch'))
+        set.dispose()
+      } finally {
+        await handle.dispose()
+      }
     } finally {
-      await handle.dispose()
+      await ctx.fiber.dispose()
     }
   } finally {
-    await ctx.fiber.dispose()
+    if (previousApiKey === undefined) delete process.env.TAVILY_API_KEY
+    else process.env.TAVILY_API_KEY = previousApiKey
   }
 })

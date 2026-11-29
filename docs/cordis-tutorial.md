@@ -318,7 +318,7 @@ await ctx.plugin(agent)
 上面的实现刻意保持最小。投入真实抓取前，至少补上：
 
 - **每主机限速。** 全局并发 \(N\) 之外，再按 host 限制并发与 QPS，遵守 `robots.txt` 与站点条款。
-- **超时与体积上限。** 为每个请求设置 `AbortSignal.timeout()`，并限制响应体大小；dsh-mini 的 `web-fetch-http` 默认是 30 秒 / 2 MiB。
+- **超时与体积上限。** 为每个请求设置 `AbortSignal.timeout()`，并限制响应体大小；dsh-mini 的 `web-fetch-http` 默认是 30 秒 / 2 MiB，`web-fetch-tavily` 默认是 30 秒 / 100,000 字符。
 - **重试与退避。** 只对网络错误、`429` 和 `5xx` 重试，使用指数退避并尊重 `Retry-After`。
 - **去重集合有界。** `seen` 已有 TTL，但 Map 仍会保留过期条目；需要定期清理或设置容量上限。
 - **背压策略。** 队列满时选择丢弃、等待还是降低种子频率，必须明确；静默丢弃会掩盖上游过载。
