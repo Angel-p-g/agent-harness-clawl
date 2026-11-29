@@ -260,8 +260,8 @@ pnpm test
 
 ```sh
 source ./scripts/env.sh
-export ZHIPU_API_KEY=...        # 模型；默认使用 zhipu/glm-4-flash
-export TAVILY_API_KEY=...        # web-search 与 web-fetch
+export ZHIPU_API_KEY=...         # 模型；默认使用 zhipu/glm-4-flash
+export TAVILY_API_KEY=...        # Tavily Search（web-search）与 Extract（web-fetch）
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
 
@@ -296,7 +296,7 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 ## 运行时要求
 
 - `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-4-flash`）
-- `TAVILY_API_KEY`：Tavily `web-search` 与 `web-fetch`
+- `TAVILY_API_KEY`：Tavily Search（`web-search`）与 Extract（`web-fetch`）凭据；缺失时这两个工具在该步隐藏
 - `DEEPSEEK_API_KEY`：DeepSeek 模型
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
 
@@ -398,7 +398,7 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 为了保持“最小”，骨架主动丢掉了很多东西，但保留了它们的 seam 形状：
 
 - session 默认使用 JSONL 持久化（`~/.dsh/sessions`），可通过替换 `session-persistence` 行切换到其他后端
-- 每个 seam 只提供一个默认 provider（智谱 GLM / DeepSeek、local fs、HTTP fetch、Tavily Search）
+- 每个 seam 只提供一个默认 provider（智谱 GLM / DeepSeek、local fs、Tavily Extract fetch、Tavily Search）
 - 没有 HMR、plugin market、settings UI
 - 没有 MCP、subagent、agent team、workflow、compaction
 - 已有基础文件沙箱（`fs-local` + `sandbox-policy`），但没有审批服务、凭证层和系统级进程沙箱

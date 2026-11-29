@@ -43,7 +43,7 @@ export const USAGE = `dsh-mini [profile] [options]
 
 Environment:
   ZHIPU_API_KEY         Zhipu GLM model credentials (default route when present)
-  TAVILY_API_KEY        Tavily web-search and web-fetch credentials
+  TAVILY_API_KEY        Tavily Search (web-search) and Extract (web-fetch) credentials
   DEEPSEEK_API_KEY      DeepSeek model credentials
   ARK_API_KEY           Doubao Seed (Volcengine Ark) credentials
   NO_COLOR              disable color output
