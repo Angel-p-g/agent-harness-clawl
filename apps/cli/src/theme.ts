@@ -41,6 +41,8 @@ export interface Palette {
   error(value: string): string
   /** User-message band: secondary text on the surface background. */
   band(value: string): string
+  /** Band prompt glyph: muted text on the surface background. */
+  bandMuted(value: string): string
   /** Inline code: text on the surface background. */
   code(value: string): string
   /** Code block body: secondary text on the surface background. */
@@ -72,6 +74,9 @@ export function createPalette(level: ColorLevel = detectColorLevel()): Palette {
   const bandStyle = enabled
     ? (value: string) => `${bg(TOKENS.surface)}${fg(TOKENS.secondary)}${value}\x1b[0m`
     : (value: string) => value
+  const bandMutedStyle = enabled
+    ? (value: string) => `${bg(TOKENS.surface)}${fg(TOKENS.muted)}${value}\x1b[0m`
+    : (value: string) => value
   const codeStyle = enabled
     ? (value: string) => `${bg(TOKENS.surface)}${fg(TOKENS.text)}${value}\x1b[0m`
     : (value: string) => value
@@ -93,6 +98,7 @@ export function createPalette(level: ColorLevel = detectColorLevel()): Palette {
     warning: style(TOKENS.warning),
     error: style(TOKENS.error),
     band: bandStyle,
+    bandMuted: bandMutedStyle,
     code: codeStyle,
     codeBlock: codeBlockStyle,
     link: linkStyle,

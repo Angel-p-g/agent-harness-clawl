@@ -32,7 +32,7 @@
 | 可运行 CLI / TUI | ✅ `pnpm tui` 启动交互界面；`--once` 单轮运行 |
 | 会话持久化 | ✅ `~/.dsh/sessions` 下的 JSONL 日志；`--continue` / `--resume` 恢复 |
 | 工具经验 | ✅ 会话内结构化计数；限量 prompt 提示与每轮最多 2 次同轮纠偏 |
-| TUI 渲染 | ✅ pi-tui `TuiAltScreen` + `ScrollView` / `Editor` / `Markdown` |
+| TUI 渲染 | ✅ pi-tui `TuiAltScreen` + `ScrollView` / `Editor` / `Markdown`；固定状态栏与轮次分隔线 |
 
 ## 设计原则
 
@@ -286,7 +286,9 @@ CLI 启动时会读取当前目录的 `.env` 和 `~/.dsh/.env`；已存在的进
 
 界面为全屏交互：输入问题回车发送，`/help` 查看快捷键，`/exit` 或 Ctrl+C
 退出。转录区由 pi-tui 的 `ScrollView` 管理，可用鼠标滚轮或 PgUp/PgDn 滚动；
-输入框支持多行编辑，`Shift+Enter` 换行。非交互场景可单轮运行：
+输入框支持多行编辑，`Shift+Enter` 换行。底部固定单行状态栏实时显示
+`provider/model`、运行状态、待处理队列与会话 ID；每轮用户消息前有一条浅色
+分隔线。非交互场景可单轮运行：
 
 ```sh
 pnpm dsh --once "用一句话介绍这个仓库"

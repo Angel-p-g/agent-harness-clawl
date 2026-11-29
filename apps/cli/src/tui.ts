@@ -19,7 +19,7 @@ import {
   type EditorTheme,
   type TUI,
 } from '@earendil-works/pi-tui'
-import { compactJson, formatDuration, wrapText } from './format.ts'
+import { compactJson, displayWidth, formatDuration, wrapText } from './format.ts'
 import { createEditorTheme, createMarkdownTheme, type Palette } from './theme.ts'
 
 /** Construction options for {@link Tui}. */
@@ -80,12 +80,10 @@ export class Tui {
       overscroll: 'chain',
       scrollbar: 'auto',
     })
-    const status = new LineView(2, () => this.statusLine())
-    const session = new LineView(2, () => this.palette.faint(`› 会话: ${this.options.agent.session.id}`))
+    const status = new StatusBar(2, width => this.statusBar(width))
     const footer = new VStack([
       { component: this.editor, basis: 'auto', shrink: 0, minSize: 1 },
       { component: status, basis: 1 },
-      { component: session, basis: 1 },
     ])
     this.tui.setLayoutRoot(new VStack([
       { component: scroll, basis: 0, grow: 1, minSize: 1 },
@@ -275,6 +273,9 @@ export class Tui {
       && !(previous === 'tool' && kind === 'tool')
     const spacer = gap ? new Spacer(1) : undefined
     if (spacer !== undefined) this.transcript.addChild(spacer)
+    if (kind === 'user' && previous !== undefined && previous !== 'banner') {
+      this.transcript.addChild(new Divider(this.palette))
+    }
     this.transcript.addChild(component)
     this.lastKind = kind
     return spacer
@@ -307,21 +308,25 @@ export class Tui {
     this.requestRender()
   }
 
-  private statusLine(): string {
+  private statusBar(contentWidth: number): { left: string; right: string | undefined } {
     const agent = this.options.agent
     const current = agent.model.current()
     const model = current === undefined ? this.options.modelLabel : `${current.provider}/${current.model}`
     const pending = agent.inbox.nextTurn.length + agent.inbox.nextStep.length
     const word = this.statusWord()
     const running = agent.status === 'running'
-    const tail = this.palette.faint(` · 待处理 ${pending}`)
-    const modelText = this.palette.faint(model)
-    const separator = this.palette.faint(' · ')
-    let state: string
-    if (word === '错误') state = this.palette.error(word)
-    else if (running || word === '思考中' || word === '执行工具') state = this.palette.accent(word)
-    else state = this.palette.faint(word)
-    return `${modelText}${separator}${state}${tail}`
+    const tone = word === '错误' ? this.palette.error : running ? this.palette.accent : this.palette.faint
+    const pendingText = pending > 0 ? this.palette.warning(`待处理 ${pending}`) : this.palette.faint('待处理 0')
+    const dot = this.palette.faint('·')
+    const left = `${this.palette.secondary(model)} ${dot} ${tone(this.statusGlyph())} ${tone(word)} ${dot} ${pendingText}`
+    const id = String(agent.session.id)
+    const leftWidth = displayWidth(left)
+    const right = [
+      `${this.palette.faint('会话')} ${this.palette.muted(id)}`,
+      `${this.palette.faint('会话')} ${this.palette.muted(shortSessionId(id, 16))}`,
+      `${this.palette.faint('会话')} ${this.palette.muted(shortSessionId(id, 8))}`,
+    ].find(candidate => leftWidth + displayWidth(candidate) + 1 <= contentWidth)
+    return { left, right }
   }
 
   private statusWord(): string {
@@ -331,6 +336,12 @@ export class Tui {
     if (this.turnState === 'error') return '错误'
     if (this.turnState === 'cancelled') return '已取消'
     return '就绪'
+  }
+
+  private statusGlyph(): string {
+    if (this.options.agent.status === 'running') return '●'
+    if (this.turnState === 'error') return '✗'
+    return '○'
   }
 
   private requestRender(): void {
@@ -357,7 +368,7 @@ class Composer extends Editor {
     if (width < 4) return super.render(width)
     const inner = super.render(width - 2)
     const content = inner.slice(1, -1)
-      .map((line, index) => `${index === 0 ? this.palette.muted('> ') : '  '}${line}`)
+      .map((line, index) => `${this.palette.bandMuted(index === 0 ? '> ' : '  ')}${this.palette.band(line)}`)
     return ['', ...content, this.palette.accent('─'.repeat(width))]
   }
 }
@@ -372,9 +383,12 @@ class UserView implements Component {
   invalidate(): void {}
 
   render(width: number): string[] {
-    const lines = wrapText(this.text, Math.max(1, width - 4), '> ', '  ')
-    const band = (line: string): string =>
-      this.palette.band(truncateToWidth(`  ${line}`, width, '…', true))
+    const contentWidth = Math.max(1, width - 4)
+    const lines = wrapText(this.text, contentWidth, '> ', '  ')
+    const band = (line: string): string => {
+      const padded = truncateToWidth(line, contentWidth, '…', true)
+      return `  ${this.palette.bandMuted(padded.slice(0, 2))}${this.palette.band(padded.slice(2))}  `
+    }
     return [band(''), ...lines.map(line => band(line)), band('')]
   }
 }
@@ -393,6 +407,43 @@ class LineView implements Component {
     const contentWidth = Math.max(1, width - paddingX * 2)
     const padding = ' '.repeat(paddingX)
     return [`${padding}${truncateToWidth(this.line(width), contentWidth, '…', true)}${padding}`]
+  }
+}
+
+/** Left/right-aligned status bar; the session id drops out before the state text is cut. */
+class StatusBar implements Component {
+  constructor(
+    private readonly paddingX: number,
+    private readonly build: (contentWidth: number) => { left: string; right: string | undefined },
+  ) {}
+
+  invalidate(): void {}
+
+  render(width: number): string[] {
+    const paddingX = Math.min(this.paddingX, Math.max(0, Math.floor((width - 1) / 2)))
+    const contentWidth = Math.max(1, width - paddingX * 2)
+    const padding = ' '.repeat(paddingX)
+    const { left, right } = this.build(contentWidth)
+    const leftWidth = displayWidth(left)
+    const rightWidth = right === undefined ? 0 : displayWidth(right)
+    if (right !== undefined && leftWidth + rightWidth < contentWidth) {
+      return [`${padding}${left}${' '.repeat(contentWidth - leftWidth - rightWidth)}${right}${padding}`]
+    }
+    return [`${padding}${truncateToWidth(left, contentWidth, '…', true)}${padding}`]
+  }
+}
+
+/** Faint rule separating one conversation turn from the next. */
+class Divider implements Component {
+  constructor(private readonly palette: Palette) {}
+
+  invalidate(): void {}
+
+  render(width: number): string[] {
+    const paddingX = Math.min(2, Math.max(0, Math.floor((width - 1) / 2)))
+    const contentWidth = Math.max(1, width - paddingX * 2)
+    const padding = ' '.repeat(paddingX)
+    return [`${padding}${this.palette.faint('─'.repeat(contentWidth))}${padding}`]
   }
 }
 
@@ -481,6 +532,11 @@ class AssistantView implements Component {
     const cursor = this.streaming ? this.palette.accent('▍') : ''
     this.markdown.setText(`${this.text}${cursor}`)
   }
+}
+
+function shortSessionId(id: string, length: number): string {
+  const characters = [...id]
+  return characters.length <= length ? id : `${characters.slice(0, length).join('')}…`
 }
 
 function textOf(message: AssistantMessage): string {
