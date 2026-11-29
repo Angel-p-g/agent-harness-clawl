@@ -83,7 +83,6 @@ dsh-mini/
 │   ├── web/web/                 # search/fetch provider seam
 │   ├── web/web-fetch-http/      # HTTP fetch provider（HTML → text）
 │   ├── web/web-search-tavily/   # Tavily Search API provider（默认）
-│   ├── web/web-search-deepseek-api/ # DeepSeek Search API provider（可选）
 │   ├── web/web-search-deepseek/ # DeepSeek 服务端搜索 provider（legacy）
 │   └── web/tool-web/            # web-search + web-fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
@@ -140,7 +139,7 @@ bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
   name: '@dsh-mini/web'
   config:
     searchProvider: tavily
-    searchFallbacks: [deepseek-search-api]
+    searchFallbacks: [deepseek-official]
 ```
 
 主 provider 超时、网络失败、5xx、重试耗尽或凭据缺失时，按顺序尝试下一个；全部失败

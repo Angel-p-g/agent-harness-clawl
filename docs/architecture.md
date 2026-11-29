@@ -145,7 +145,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-http`、`web-search-tavily`（默认搜索）、`web-search-deepseek-api`（可选直连搜索）、`web-search-deepseek`（legacy 服务端搜索）、`llm-deepseek`、`llm-seed`。
+2. **Service Provider**：`fs-local`、`web-fetch-http`、`web-search-tavily`（默认搜索）、`web-search-deepseek`（legacy 服务端搜索）、`llm-deepseek`、`llm-seed`。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -185,7 +185,7 @@ ctx.web.searchReady() / fetchReady()
   name: '@dsh-mini/web'
   config:
     searchProvider: tavily
-    searchFallbacks: [deepseek-search-api]
+    searchFallbacks: [deepseek-official]
 ```
 
 主 provider 在选中阶段不可用，或运行期返回可降级错误（超时、网络、HTTP 5xx、

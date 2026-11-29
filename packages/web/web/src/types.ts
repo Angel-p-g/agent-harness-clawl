@@ -54,9 +54,8 @@ export interface WebSearchRequest {
   /**
    * Upper bound on returned sources; the seam truncates to it. Omitted = no
    * bound. `dsh-tool-web` always sets it. A provider whose API supports a
-   * result-count control (the DeepSeek Search API's `count`) should apply it
-   * at the request layer as a cost/latency optimization; the seam enforces the
-   * bound regardless.
+   * result-count control should apply it at the request layer as a
+   * cost/latency optimization; the seam enforces the bound regardless.
    */
   readonly maxResults?: number
 }

@@ -4,8 +4,7 @@
 
 web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search` 与
 `web-fetch`，后续增加浏览器工具时使用 `web-browser`。provider 包名仍按
-`web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-search-deepseek-api`、
-`web-fetch-http`。
+`web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-fetch-http`。
 
 ## `read`
 
@@ -106,8 +105,7 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 }
 ```
 
-- `content` 只在 provider 生成答案时出现；当前 Tavily provider 不请求答案生成，
-  DeepSeek Search API 也不生成答案。
+- `content` 只在 provider 生成答案时出现；基础 bundle 的 Tavily provider 不请求答案生成。
 - `sources` 始终存在，可能为空数组；`title`、`snippet`、`summary`、
   `publishedAt` 都是可选字段，provider 没返回时不伪造。
 - 返回来源数默认最多 `tool-web.searchMaxResults`（基础 bundle 配置为 5），
