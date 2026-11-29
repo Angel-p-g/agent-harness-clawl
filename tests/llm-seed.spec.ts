@@ -187,6 +187,45 @@ test('translate reports a filtered response as an error finish', async () => {
   })
 })
 
+test('translate accepts a repeated finish reason on the usage chunk', async () => {
+  const chunks = await collect(eventStream([
+    {
+      choices: [{
+        delta: {
+          role: 'assistant',
+          tool_calls: [{
+            id: 'call_1',
+            index: 0,
+            type: 'function',
+            function: { name: 'web-search', arguments: '{"queries":["tavily"]}' },
+          }],
+        },
+        finish_reason: 'tool_calls',
+      }],
+    },
+    {
+      choices: [{ delta: { content: '' }, finish_reason: 'tool_calls' }],
+      usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 },
+    },
+    DONE,
+  ]))
+
+  assert.deepEqual(chunks.at(-2), {
+    type: 'usage',
+    usage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
+  })
+  assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'tool-calls' } })
+})
+
+test('providerInfo reports the configured provider label', () => {
+  const adapter = new SeedAdapter({
+    providerName: 'Zhipu GLM',
+    options: () => connection,
+    resolveApiKey: async () => 'test-key',
+  })
+  assert.deepEqual(adapter.providerInfo('zhipu'), { id: 'zhipu', name: 'Zhipu GLM' })
+})
+
 test('providerError classifies an Ark HTTP failure', () => {
   const error = providerError(
     { error: { type: 'invalid_request_error', code: 'InvalidParameter', message: 'bad request' } },

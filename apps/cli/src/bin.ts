@@ -29,10 +29,14 @@ function selectModel(options: CliOptions): ModelSelection {
     provider = head
     model = rest.join('/')
   }
-  provider ??= process.env.ARK_API_KEY !== undefined && process.env.DEEPSEEK_API_KEY === undefined
-    ? 'seed'
-    : 'deepseek'
-  model ??= provider === 'seed' ? 'doubao-seed-1-6-250615' : 'deepseek-flash'
+  provider ??= process.env.ZHIPU_API_KEY !== undefined
+    ? 'zhipu'
+    : process.env.ARK_API_KEY !== undefined && process.env.DEEPSEEK_API_KEY === undefined
+      ? 'seed'
+      : 'deepseek'
+  model ??= provider === 'zhipu'
+    ? 'glm-4-flash'
+    : provider === 'seed' ? 'doubao-seed-1-6-250615' : 'deepseek-flash'
   return { provider, model }
 }
 

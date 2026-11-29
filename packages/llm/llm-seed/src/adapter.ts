@@ -4,6 +4,7 @@ import { attributionHeaders, LlmAdapter, LlmError } from '@dsh-mini/llm'
 import type { GenerateOptions, PreparedAdapterCall, StreamChunk } from '@dsh-mini/llm'
 import { idleWatchdog, timeoutOf } from '@dsh-mini/timeout'
 import { modelInfo } from './model-info.ts'
+import { PROVIDER_NAME } from './defaults.ts'
 import { serialize } from './serialize.ts'
 import { parseSse, providerError } from './sse.ts'
 import { translate } from './translate.ts'
@@ -24,7 +25,11 @@ export class SeedAdapter extends LlmAdapter {
   }
 
   override providerInfo(provider: string) {
-    return { id: provider, name: this.dependencies.providerName ?? 'Doubao Seed' }
+    return { id: provider, name: this.label() }
+  }
+
+  private label(): string {
+    return this.dependencies.providerName ?? PROVIDER_NAME
   }
 
   override providerRetryPolicy(_provider: string) {
@@ -64,11 +69,11 @@ export class SeedAdapter extends LlmAdapter {
       }
     } catch (error) {
       if (timeoutOf(watchdog.signal, IDLE_CODE) !== undefined) {
-        throw new LlmError('Doubao Seed stream idle timeout', 'TIMEOUT', { cause: error })
+        throw new LlmError(`${this.label()} stream idle timeout`, 'TIMEOUT', { cause: error })
       }
-      if (options.signal?.aborted) throw new LlmError('Doubao Seed request aborted', 'ABORTED', { cause: error })
+      if (options.signal?.aborted) throw new LlmError(`${this.label()} request aborted`, 'ABORTED', { cause: error })
       if (error instanceof LlmError) throw error
-      throw new LlmError('Doubao Seed transport failed', 'TRANSPORT', { cause: error })
+      throw new LlmError(`${this.label()} transport failed`, 'TRANSPORT', { cause: error })
     } finally {
       consumer.abort()
       // The abort above owns the socket teardown; an abandoned demand may never settle.
@@ -108,7 +113,7 @@ export class SeedAdapter extends LlmAdapter {
       const failure = providerError(raw, response.status, response.headers)
       throw new LlmError(failure.message, failure.code, { ...failure.failure, cause: new Error(text) })
     }
-    if (response.body === null) throw new LlmError('Doubao Seed returned no response body', 'EMPTY_RESPONSE')
+    if (response.body === null) throw new LlmError(`${this.label()} returned no response body`, 'EMPTY_RESPONSE')
     yield* translate(parseSse(response.body, activity))
   }
 }

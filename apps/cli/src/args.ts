@@ -27,14 +27,15 @@ export const USAGE = `dsh-mini [profile] [options]
   --dump-config         print the composed entry list and exit
   --once <prompt>       run a single turn, print the reply, and exit
   --cwd <path>          working directory for fs-local and runtime context
-  --provider <route>    model provider route (deepseek | seed)
-  --model <id>          model id for the selected provider
+  --provider <route>    model provider route (zhipu | seed | deepseek)
+  --model <id>          model id for the selected provider (zhipu defaults to glm-4-flash)
   --help, -h            show this help
   --version, -v         print the version
 
 Environment:
-  DEEPSEEK_API_KEY      DeepSeek model credentials
+  ZHIPU_API_KEY         Zhipu GLM model credentials (default route when present)
   TAVILY_API_KEY        Tavily web search credentials
+  DEEPSEEK_API_KEY      DeepSeek model credentials
   ARK_API_KEY           Doubao Seed (Volcengine Ark) credentials
   NO_COLOR              disable color output
 `

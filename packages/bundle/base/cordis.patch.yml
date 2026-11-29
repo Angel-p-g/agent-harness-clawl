@@ -29,6 +29,23 @@
         apiKeyEnv: ARK_API_KEY
         baseURL: https://ark.cn-beijing.volces.com/api/v3
 
+    # Zhipu GLM through its OpenAI-compatible endpoint. Reuses llm-seed's
+    # Chat Completions transport; provider route "zhipu" selects it.
+    - id: llm-zhipu
+      name: '@dsh-mini/llm-seed'
+      config:
+        provider: zhipu
+        providerName: Zhipu GLM
+        apiKeyEnv: ZHIPU_API_KEY
+        baseURL: https://open.bigmodel.cn/api/paas/v4/
+        maxTokens: 4096
+        defaultContextWindow: 128000
+        models:
+          - id: glm-4-flash
+            name: GLM-4-Flash
+            contextWindow: 128000
+            maxTokens: 4096
+
     # --- history, prompt, tools --------------------------------------------
     - id: session
       name: '@dsh-mini/session'

@@ -2,14 +2,14 @@
 
 一个按 [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 架构风格组织、基于 [Cordis](https://github.com/cordiverse/cordis) v4 的最小 Agent Harness。
 
-> 非官方项目，与 DeepSeek 无关。仓库目前可启动一个最小可用的交互式 TUI：本地文件工具、网页工具、DeepSeek / 豆包 Seed 路由都由 Cordis 插件行装配；界面由 [pi-tui](https://github.com/earendil-works/pi) 渲染。
+> 非官方项目，与 DeepSeek 无关。仓库目前可启动一个最小可用的交互式 TUI：本地文件工具、网页工具、DeepSeek / 豆包 Seed / 智谱 GLM 路由都由 Cordis 插件行装配；界面由 [pi-tui](https://github.com/earendil-works/pi) 渲染。
 
 ## 目标
 
 做出一个最小但真实可用的 headless agent：
 
 - 一个 agent loop（turn / step 生命周期）
-- DeepSeek 与豆包 Seed 两个模型适配器
+- DeepSeek、豆包 Seed 与智谱 GLM 三个模型路由（后两者复用 OpenAI 兼容适配器）
 - 模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`
 - 所有能力都是 Cordis 插件，可由 YAML 替换或摘除
 - profile + bundle 分层 composition，和 deepseek-harness 一样从空插件树开始装配
@@ -49,7 +49,7 @@ apps/cli
        └─ bundle: base            packages/bundle/base
             ├─ kernel services    core/{session,system-prompt,tools,agent,agent-loop}
             │                     session/session-projection, session/working-directory
-            ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed
+            ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu)
             ├─ capability seams   fs/fs-local
             │                     web/web + web/web-fetch-http + web/web-search-tavily
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
@@ -76,7 +76,7 @@ dsh-mini/
 │   ├── session/working-directory/  # 会话工作目录与模型可见变更
 │   ├── llm/llm/                 # 消息/流词汇与 Adapter seam
 │   ├── llm/llm-deepseek/        # DeepSeek（Anthropic Messages 兼容路由）
-│   ├── llm/llm-seed/            # 豆包 Seed（Ark OpenAI 兼容路由）
+│   ├── llm/llm-seed/            # 豆包 Seed / 智谱 GLM（OpenAI Chat Completions 兼容路由）
 │   ├── fs/fs/                   # 文件系统服务定义与 fs/* 事件（库，不是插件）
 │   ├── fs/fs-local/             # 本地文件系统 provider
 │   ├── fs/tool-fs/              # read / write / edit 工具
@@ -96,7 +96,7 @@ dsh-mini/
 
 ```text
 timer
-llm                  llm-deepseek, llm-seed
+llm                  llm-deepseek, llm-seed (seed), llm-seed (zhipu)
 session
 session-projection
 system-prompt
@@ -193,10 +193,12 @@ pnpm test
 
 ```sh
 source ./scripts/env.sh
-export DEEPSEEK_API_KEY=...      # 模型；或 export ARK_API_KEY=... 使用豆包 Seed
+export ZHIPU_API_KEY=...        # 模型；默认使用 zhipu/glm-4-flash
 export TAVILY_API_KEY=...        # web-search
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
+
+也可以使用 `DEEPSEEK_API_KEY` 或 `ARK_API_KEY`，并通过 `--provider` 显式选择路由。
 
 CLI 启动时会读取当前目录的 `.env` 和 `~/.dsh/.env`；已存在的进程环境变量优先。
 项目 `.env` 同时兼容 `KEY=value` 与 `"KEY": "value",` 两种写法，不通过 shell
@@ -208,12 +210,14 @@ CLI 启动时会读取当前目录的 `.env` 和 `~/.dsh/.env`；已存在的进
 
 ```sh
 pnpm dsh --once "用一句话介绍这个仓库"
+pnpm dsh --provider zhipu --model glm-4-flash --once "你好"
 pnpm dsh --provider seed --model doubao-seed-1-6-250615 --once "你好"
 pnpm dsh --dump-config           # 只打印装配后的插件行
 ```
 
-模型选择也可写成 `--model deepseek/deepseek-flash`。未指定时：存在
-`ARK_API_KEY` 且没有 `DEEPSEEK_API_KEY` 就选 `seed`，否则选 `deepseek`。
+模型选择也可写成 `--model zhipu/glm-4-flash`。未指定时：存在 `ZHIPU_API_KEY`
+就选 `zhipu` + `glm-4-flash`；否则存在 `ARK_API_KEY` 且没有 `DEEPSEEK_API_KEY`
+就选 `seed`；否则选 `deepseek`。
 
 ## Source-first 开发
 
@@ -221,8 +225,9 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 
 ## 运行时要求
 
-- `DEEPSEEK_API_KEY`：DeepSeek 模型
+- `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-4-flash`）
 - `TAVILY_API_KEY`：Tavily `web-search`
+- `DEEPSEEK_API_KEY`：DeepSeek 模型
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
 
 三者按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
@@ -322,7 +327,7 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 为了保持“最小”，骨架主动丢掉了很多东西，但保留了它们的 seam 形状：
 
 - session 只有内存实现，后续可加 JSONL persistence
-- 每个 seam 只提供一个默认 provider（DeepSeek / local fs / HTTP fetch / Tavily Search）
+- 每个 seam 只提供一个默认 provider（智谱 GLM / DeepSeek、local fs、HTTP fetch、Tavily Search）
 - 没有 HMR、plugin market、settings UI
 - 没有 MCP、subagent、agent team、workflow、compaction
 - 没有 sandbox / approval / credentials 层；`fs-local` 直接访问进程可访问的路径

@@ -145,7 +145,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-http`、`web-search-tavily`（默认搜索）、`web-search-deepseek`（legacy 服务端搜索）、`llm-deepseek`、`llm-seed`。
+2. **Service Provider**：`fs-local`、`web-fetch-http`、`web-search-tavily`（默认搜索）、`web-search-deepseek`（legacy 服务端搜索）、`llm-deepseek`、`llm-seed`（`seed` 与 `zhipu` 两个路由）。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -158,7 +158,7 @@ adapter.prepare(modelSelection) → PreparedCall
 PreparedCall.stream(messages, tools, signal) → AsyncIterable<StreamChunk>
 ```
 
-`StreamChunk` 统一表达文本增量、推理增量、工具调用增量、usage 与结束原因。DeepSeek 适配器只负责把 OpenAI 兼容 SSE 映射到这套词汇。
+`StreamChunk` 统一表达文本增量、推理增量、工具调用增量、usage 与结束原因。`llm-deepseek` 映射 Anthropic Messages；`llm-seed` 映射 OpenAI Chat Completions，基础 bundle 用同一插件加载 `seed`（豆包）与 `zhipu`（智谱 GLM）两个 provider 路由。
 
 ### FS seam
 
@@ -255,7 +255,7 @@ provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`
 
 ```text
 timer
-llm ── llm-deepseek, llm-seed
+llm ── llm-deepseek, llm-seed (seed), llm-seed (zhipu)
 session
 session-projection
 system-prompt

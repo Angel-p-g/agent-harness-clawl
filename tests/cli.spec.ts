@@ -55,6 +55,7 @@ test('bootProfile starts every plugin and resolves agent tools', async () => {
       assert.equal(fiber?._error, undefined, `${entry.options.name} should not fail`)
     }
     assert.ok(entries.some(entry => entry.id === 'tool-executor-native'))
+    assert.equal(ctx.llm.listProviders().find(provider => provider.id === 'zhipu')?.name, 'Zhipu GLM')
 
     const handle = await ctx.agents.create({
       sessionId: SessionId(`dsh-${randomUUID()}`),

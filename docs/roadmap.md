@@ -64,7 +64,8 @@
 实现：
 
 - `llm/llm`：消息、内容块、流事件、Adapter 接口。
-- `llm/llm-deepseek`：OpenAI 兼容 chat completions、SSE 解析、工具调用增量拼接。
+- `llm/llm-deepseek`：Anthropic Messages 兼容适配、SSE 解析、工具调用增量拼接。
+- `llm/llm-seed`：Ark 与智谱 GLM 共用的 OpenAI Chat Completions 兼容适配器（`seed` / `zhipu` 路由）。
 - 配置来自 env / bundle 行。
 - `agent-loop` 接入真实 adapter。
 

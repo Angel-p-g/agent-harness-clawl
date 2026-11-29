@@ -9,7 +9,6 @@ import { assertUsableApiKey, LlmError } from '@dsh-mini/llm'
 import { resolveAdapterOptions } from './config.ts'
 import type { Config as SeedConfig } from './config.ts'
 import { resolveSeedApiKey } from './credential.ts'
-import { PROVIDER_NAME } from './defaults.ts'
 import { registerSeedProvider } from './host.ts'
 
 export { SeedAdapter } from './adapter.ts'
@@ -61,5 +60,9 @@ export function apply(ctx: Context, config: SeedConfig): void {
     }
     return key
   }
-  registerSeedProvider(ctx, config.provider, { providerName: PROVIDER_NAME, options, resolveApiKey })
+  registerSeedProvider(ctx, config.provider, {
+    providerName: config.providerName,
+    options,
+    resolveApiKey,
+  })
 }

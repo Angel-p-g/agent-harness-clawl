@@ -13,6 +13,7 @@ import {
   DEFAULT_MAX_TOKENS,
   DEFAULT_PROVIDER_ID,
   DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+  PROVIDER_NAME,
 } from './defaults.ts'
 import { DEFAULT_MODELS } from './models.ts'
 import type { SeedCatalogModel, SeedConnectionOptions } from './types.ts'
@@ -21,6 +22,8 @@ import type { SeedCatalogModel, SeedConnectionOptions } from './types.ts'
 export interface Config {
   /** Provider route this plugin owns; fixed for the plugin lifetime. */
   provider: string
+  /** Human-readable provider label used by selectors and error text. */
+  providerName: string
   /** Literal API key; prefer {@link apiKeyEnv} so no secret enters configuration files. */
   apiKey: Volatile<string | undefined>
   /** Credential reference resolved for each request; defaults to `ARK_API_KEY`. */
@@ -51,6 +54,7 @@ const catalogModel: z<SeedCatalogModel> = z.object({
 
 export const Config = z.object({
   provider: z.string().default(DEFAULT_PROVIDER_ID),
+  providerName: z.string().default(PROVIDER_NAME),
   apiKey: z.string().role('secret').volatile(),
   apiKeyEnv: z.string().role('credential-ref').default(DEFAULT_API_KEY_ENV).volatile(),
   baseURL: z.string().volatile(),

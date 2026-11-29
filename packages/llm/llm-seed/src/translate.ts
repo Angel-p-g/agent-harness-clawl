@@ -87,6 +87,7 @@ export async function* translate(events: AsyncIterable<SeedEvent>): AsyncGenerat
   let reasoningBlock: BlockState<ReasoningBlock> | undefined
   let nextIndex = 0
   let finish: FinishReason | undefined
+  let finishReason: unknown
   let usage: TokenUsage | undefined
 
   const open = <T extends EmittedBlock>(content: T): BlockState<T> => {
@@ -159,8 +160,13 @@ export async function* translate(events: AsyncIterable<SeedEvent>): AsyncGenerat
       }
     }
     if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
-      if (finish !== undefined) return malformed('duplicate finish reason')
-      finish = stopReason(choice.finish_reason)
+      // Some OpenAI-compatible providers repeat the same finish reason on the usage chunk.
+      if (finish === undefined) {
+        finish = stopReason(choice.finish_reason)
+        finishReason = choice.finish_reason
+      } else if (choice.finish_reason !== finishReason) {
+        return malformed('duplicate finish reason')
+      }
     }
   }
 
