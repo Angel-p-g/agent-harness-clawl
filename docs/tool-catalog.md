@@ -4,7 +4,8 @@
 
 web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search` 与
 `web-fetch`，后续增加浏览器工具时使用 `web-browser`。provider 包名仍按
-`web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-fetch-tavily`。
+`web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-fetch-http`、
+`web-fetch-tavily`。
 
 ## `read`
 
@@ -122,9 +123,10 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 ## `web-fetch`
 
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider（基础 bundle 默认
-`web-fetch-tavily`，调用 Tavily Extract）。超时和输出上限是部署配置，不是模型参数。
-fetch 当前只选择一个 provider，没有 `searchFallbacks` 那样的降级链。工具描述明确要求
-模型在需要深度阅读文章或核对事实时使用它，而不是只依赖搜索摘要。
+`web-fetch-http`：本机匿名 HTTP，免 API Key，与官方 dsh 组合一致）。超时和输出上限是
+部署配置，不是模型参数。fetch 当前只选择一个 provider，没有 `searchFallbacks` 那样的
+降级链。工具描述明确要求模型在需要深度阅读文章或核对事实时使用它，而不是只依赖搜索
+摘要。
 
 参数：
 
@@ -159,7 +161,16 @@ fetch 当前只选择一个 provider，没有 `searchFallbacks` 那样的降级�
 `body.kind` 是封闭联合：`html` 或 `text`。`html` 由 `tool-web` 在模型可见渲染阶段
 转换成 Markdown；`text` 原样输出。
 
-Tavily Extract 的差异：
+默认的 `web-fetch-http`：
+
+- 直接向目标 URL 发 GET，不带 Cookie、登录态或浏览器伪装；不执行 JavaScript。
+- 只跟随同源重定向，最多 5 跳；跨域重定向返回 `WEB_REDIRECT_BLOCKED`，需要模型改用
+  最终 URL 重新调用。
+- 支持 HTML、JSON、XML 和纯文本；二进制、PDF 等返回 `WEB_UNSUPPORTED_CONTENT_TYPE`。
+- 原始响应体上限 5,000,000 字节，解码后正文上限 100,000 字符，超时 30 秒。
+- 非 2xx 响应是结果而不是工具错误，`statusCode` 反映真实状态。
+
+可选替换为 `@dsh-mini/web-fetch-tavily`（Tavily Extract）时：
 
 - 请求固定为单 URL、`extract_depth: "basic"`、`format: "markdown"`，
   `include_images: false`；这些由 `web-fetch-tavily` 配置，模型不可见。

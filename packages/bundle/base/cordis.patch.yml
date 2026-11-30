@@ -135,14 +135,17 @@
     - id: web
       name: '@dsh-mini/web'
 
-    # Tavily Extract is the default fetch backend. The anonymous HTTP provider
-    # remains available as `@dsh-mini/web-fetch-http` for explicit patches.
-    - id: web-fetch-tavily
-      name: '@dsh-mini/web-fetch-tavily'
+    # The anonymous HTTP provider is the default fetch backend, matching the
+    # official dsh composition: no API key, direct retrieval, same-origin
+    # redirects only. Tavily Extract remains available as
+    # `@dsh-mini/web-fetch-tavily` for explicit patches.
+    - id: web-fetch-http
+      name: '@dsh-mini/web-fetch-http'
       config:
-        apiKeyEnv: TAVILY_API_KEY
+        maxResponseBytes: 5000000
+        maxBodyChars: 100000
         timeoutMs: 30000
-        maxContentChars: 100000
+        maxRedirects: 5
 
     - id: web-search-tavily
       name: '@dsh-mini/web-search-tavily'

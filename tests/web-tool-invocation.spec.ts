@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
 import { ToolCallId } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
 import { bootProfile } from '../apps/cli/src/boot.ts'
@@ -103,26 +104,19 @@ test('executes web-search through the model-facing tool pipeline', async () => {
 })
 
 test('executes web-fetch through the model-facing tool pipeline', async () => {
-  const previousApiKey = process.env.TAVILY_API_KEY
-  const previousFetch = globalThis.fetch
-  const calls: CapturedRequest[] = []
-  process.env.TAVILY_API_KEY = 'tvly-test'
-  globalThis.fetch = async (input, init) => {
-    const url = typeof input === 'string'
-      ? input
-      : input instanceof URL ? input.href : input.url
-    calls.push({ url, init: init ?? {} })
-    return new Response(JSON.stringify({
-      results: [{
-        url: 'https://example.com/article',
-        raw_content: '# Example article\n\nExtracted by Tavily.',
-      }],
-      failed_results: [],
-    }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    })
-  }
+  const requests: { url: string | undefined; userAgent: string | undefined }[] = []
+  const server = createServer((request, response) => {
+    requests.push({ url: request.url, userAgent: request.headers['user-agent'] })
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    response.end('<!doctype html><html><body><h1>Example article</h1><p>Fetched by the local HTTP provider.</p></body></html>')
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  assert.ok(address !== null && typeof address === 'object')
+  const url = `http://127.0.0.1:${address.port}/article`
 
   const restoreSessionDir = isolateSessionDir()
   const { ctx } = await bootProfile({ profile: 'headless', home: false })
@@ -147,7 +141,7 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
             type: 'tool-call',
             id: ToolCallId('call_web_fetch'),
             name: 'web-fetch',
-            arguments: JSON.stringify({ url: 'https://example.com/article' }),
+            arguments: JSON.stringify({ url }),
           }],
           signal,
           agent: handle.agent,
@@ -161,9 +155,9 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
           .filter(block => block.type === 'text')
           .map(block => block.text)
           .join('\n')
-        assert.match(text, /Fetched https:\/\/example\.com\/article \(HTTP 200\)/)
-        assert.match(text, /Example article/)
-        assert.match(text, /Extracted by Tavily/)
+        assert.ok(text.includes(`Fetched ${url} (HTTP 200)`))
+        assert.match(text, /# Example article/u)
+        assert.match(text, /Fetched by the local HTTP provider/u)
       } finally {
         toolSet.dispose()
       }
@@ -173,19 +167,13 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
   } finally {
     await ctx.fiber.dispose()
     restoreSessionDir()
-    globalThis.fetch = previousFetch
-    if (previousApiKey === undefined) delete process.env.TAVILY_API_KEY
-    else process.env.TAVILY_API_KEY = previousApiKey
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections()
+      server.close(() => resolve())
+    })
   }
 
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0]?.url, 'https://api.tavily.com/extract')
-  const headers = new Headers(calls[0]?.init.headers)
-  assert.equal(headers.get('authorization'), 'Bearer tvly-test')
-  assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), {
-    urls: ['https://example.com/article'],
-    extract_depth: 'basic',
-    format: 'markdown',
-    include_images: false,
-  })
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0]?.url, '/article')
+  assert.match(requests[0]?.userAgent ?? '', /^deepseek-harness\//u)
 })

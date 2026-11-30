@@ -10,7 +10,7 @@
 | 模型 | `llm`, `llm-deepseek`, `llm-seed`（seed 路由）, `llm-zhipu`（复用 `@dsh-mini/llm-seed`，智谱 GLM 路由） |
 | 核心 | `session`, `session-projection`, `session-persistence`, `system-prompt`, `tools`, `tool-executor-native`, `tool-experience` |
 | 文件系统 | `fs-local`, `sandbox-policy`, `working-directory`, `tool-fs` |
-| Web | `web`, `web-fetch-tavily`, `web-search-tavily`, `tool-web` |
+| Web | `web`, `web-fetch-http`, `web-search-tavily`, `tool-web` |
 | Agent | `agent`, `agent-loop` |
 
 ## 覆盖方式

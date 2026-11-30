@@ -56,7 +56,7 @@ apps/cli
             │                     memory/tool-experience
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu)
             ├─ capability seams   fs/fs-local
-            │                     web/web + web/web-fetch-tavily + web/web-search-tavily
+            │                     web/web + web/web-fetch-http + web/web-search-tavily
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
 ```
 
@@ -91,8 +91,8 @@ dsh-mini/
 │   ├── sandbox/sandbox/         # 沙箱策略类型、可写根与升级原语（库，不是插件）
 │   ├── sandbox/sandbox-policy/  # 会话沙箱策略服务（ctx.sandboxPolicy）
 │   ├── web/web/                 # search/fetch provider seam
-│   ├── web/web-fetch-tavily/    # Tavily Extract provider（默认抓取）
-│   ├── web/web-fetch-http/      # 本地 HTTP fetch provider（legacy，HTML → text）
+│   ├── web/web-fetch-http/      # 本机匿名 HTTP fetch provider（默认抓取）
+│   ├── web/web-fetch-tavily/    # Tavily Extract provider（可选，需 API Key）
 │   ├── web/web-search-tavily/   # Tavily Search API provider（默认）
 │   └── web/tool-web/            # web-search + web-fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
@@ -114,7 +114,7 @@ system-prompt
 tools                tool-executor-native
 tool-experience
 fs-local             sandbox-policy, working-directory
-web                  web-fetch-tavily, web-search-tavily
+web                  web-fetch-http, web-search-tavily
 tool-fs              → read, write, edit
 tool-web             → web-search, web-fetch
 agent
@@ -201,7 +201,7 @@ pnpm dsh --list-sessions         # 列出已存会话
 | `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
 | `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要 |
-| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；默认经 Tavily Extract 返回 Markdown/纯文本 |
+| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；默认由本机匿名 HTTP 返回 Markdown/纯文本 |
 
 模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用
 `web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-fetch` 与后续的 `web-browser`
@@ -223,8 +223,9 @@ pnpm dsh --list-sessions         # 列出已存会话
 `web/provider-fallback` 事件。fallback 包必须在该 composition 中实际加载。
 
 `web-fetch` 当前只使用一个 fetch provider，不提供 fallback 链；基础 bundle 选择
-`web-fetch-tavily`（Tavily Extract），配置 `apiKeyEnv` 时也可显式改用
-`@dsh-mini/web-fetch-http`。
+`web-fetch-http`，即官方 dsh 使用的本机匿名抓取实现：不需要 API Key，直接请求目标
+URL，只跟随同源重定向，不执行 JavaScript。需要由厂商代抓时，可显式替换为
+`@dsh-mini/web-fetch-tavily`（Tavily Extract，需 `TAVILY_API_KEY`）。
 
 详细 schema 见 [docs/tool-catalog.md](docs/tool-catalog.md)。
 
@@ -274,7 +275,7 @@ pnpm test
 ```sh
 source ./scripts/env.sh
 export ZHIPU_API_KEY=...         # 模型；默认使用 zhipu/glm-z1-flash
-export TAVILY_API_KEY=...        # Tavily Search（web-search）与 Extract（web-fetch）
+export TAVILY_API_KEY=...        # Tavily Search（web-search）；web-fetch 默认本机 HTTP，无需密钥
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
 
@@ -317,7 +318,7 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 ## 运行时要求
 
 - `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-z1-flash`，推理过程见 `reasoning_content`；该模型偶发把 tool-call 对象写进正文，适配器会自动恢复为工具调用）
-- `TAVILY_API_KEY`：Tavily Search（`web-search`）与 Extract（`web-fetch`）凭据；缺失时这两个工具在该步隐藏
+- `TAVILY_API_KEY`：Tavily Search（`web-search`）凭据；缺失时该工具在该步隐藏。`web-fetch` 默认由本机 HTTP provider 执行，不需要 API Key
 - `DEEPSEEK_API_KEY`：DeepSeek 模型
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
 
@@ -346,8 +347,7 @@ https://www.btsj6.com/subject/njowq0n.html
 -> output/www.btsj6.com_subject_njowq0n.md
 ```
 
-HTML 格式化使用 2 空格缩进、120 列换行；默认超时 30 秒、响应体上限 2 MiB，与 legacy
-`web-fetch-http` 的默认值一致。
+HTML 格式化使用 2 空格缩进、120 列换行；测试夹具默认超时 30 秒、响应体上限 2 MiB。
 
 ### Markdown 转换
 
@@ -419,7 +419,7 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 为了保持“最小”，骨架主动丢掉了很多东西，但保留了它们的 seam 形状：
 
 - session 默认使用 JSONL 持久化（`~/.dsh/sessions`），可通过替换 `session-persistence` 行切换到其他后端
-- 每个 seam 只提供一个默认 provider（智谱 GLM / DeepSeek、local fs、Tavily Extract fetch、Tavily Search）
+- 每个 seam 只提供一个默认 provider（智谱 GLM / DeepSeek、local fs、本机 HTTP fetch、Tavily Search）
 - 没有 HMR、plugin market、settings UI
 - 没有 MCP、subagent、agent team、workflow、compaction
 - 已有基础文件沙箱（`fs-local` + `sandbox-policy`），但没有审批服务、凭证层和系统级进程沙箱

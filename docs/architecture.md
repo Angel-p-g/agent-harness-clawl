@@ -159,7 +159,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-tavily`（默认抓取）、`web-fetch-http`（legacy 本地抓取）、`web-search-tavily`（默认搜索）、`llm-deepseek`、`llm-seed`（`seed` 与 `zhipu` 两个路由）。
+2. **Service Provider**：`fs-local`、`web-fetch-http`（默认抓取，本机匿名 HTTP）、`web-fetch-tavily`（可选，Tavily Extract）、`web-search-tavily`（默认搜索）、`llm-deepseek`、`llm-seed`（`seed` 与 `zhipu` 两个路由）。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -279,7 +279,7 @@ system-prompt
 tools ── tool-executor-native
 tool-experience
 fs-local ── sandbox-policy, working-directory
-web ── web-fetch-tavily, web-search-tavily
+web ── web-fetch-http, web-search-tavily
 tool-fs  → read, write, edit
 tool-web → web-search, web-fetch
 agent
