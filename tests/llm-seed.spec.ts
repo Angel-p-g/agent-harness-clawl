@@ -92,6 +92,7 @@ test('serialize maps system, user, assistant tool calls, and tool results', () =
   assert.deepEqual(body.tools, [
     { type: 'function', function: { name: 'lookup', description: 'Look up a value', parameters: { type: 'object' } } },
   ])
+  assert.equal(body.parallel_tool_calls, true)
 })
 
 test('serialize falls back to the catalog model output cap', () => {

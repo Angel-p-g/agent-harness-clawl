@@ -120,6 +120,6 @@ export function serialize(options: GenerateOptions<string>, connection: SeedConn
     ...thinking === undefined ? {} : { thinking },
     ...options.temperature === undefined ? {} : { temperature: options.temperature },
     ...options.stop === undefined ? {} : { stop: options.stop },
-    ...tools === undefined ? {} : { tools },
+    ...tools === undefined ? {} : { tools, parallel_tool_calls: true },
   }
 }

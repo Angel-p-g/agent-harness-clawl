@@ -116,9 +116,9 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 模型可见文本由 `output.render` 生成：来源逐条渲染为 Markdown 链接，并附带摘要或
 snippet；文本开头有外部不可信内容提示，结尾要求模型引用 URL。
 
-摘要只用于筛选来源。系统提示词要求模型在摘要不足以完整回答、或需要核对具体细节与
-数据时，必须从结果中挑选 1–3 个最相关 URL 继续调用 `web-fetch` 读取正文，不能仅凭
-摘要编造答案。
+摘要只用于筛选来源。系统提示词要求模型在搜索结果返回后，必须为最相关的 1–3 个 URL
+在同一 assistant 回合内并行调用 `web-fetch` 读取正文；未取得正文前禁止直接生成最终
+回答，不能仅凭摘要编造答案。
 
 ## `web-fetch`
 
@@ -137,12 +137,21 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
     "url": {
       "type": "string",
       "description": "The HTTP(S) URL to fetch."
+    },
+    "max_chars": {
+      "type": "integer",
+      "description": "Maximum characters of page text to return (500-5000); defaults to 4000."
     }
   },
   "required": ["url"],
   "additionalProperties": false
 }
 ```
+
+一次 assistant 响应可以并行发出多个 `web-fetch` 调用（每个 URL 一个），agent-loop 的
+`maxParallelToolCalls` 默认为 10，基础 bundle 配置为 12；`web-fetch` 声明
+`isConcurrencySafe`，因此同组 fetch 会并发执行。OpenAI 兼容请求会显式发送
+`parallel_tool_calls: true`；DeepSeek 的 Anthropic Messages 路由默认允许并行工具调用。
 
 规范化返回值：
 
@@ -160,6 +169,16 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 
 `body.kind` 是封闭联合：`html` 或 `text`。`html` 由 `tool-web` 在模型可见渲染阶段
 转换成 Markdown；`text` 原样输出。
+
+抓取结果先做有效正文校验：去掉 `script`/`style` 等非内容元素、HTML 标签、常见实体和
+空白后，如果不足 300 个字符，本次调用判定为失败（`isError: true`），模型可见内容固定为：
+
+```json
+{"status":"error","message":"正文抓取失败，可能遇到反爬或动态渲染，请尝试更换其他URL或直接告知用户。"}
+```
+
+这条规则用于拦截 HTTP 200 但只有标题或“请启用 JavaScript”的空壳页，防止模型用搜索
+摘要补写正文细节。系统提示词同时要求：遇到该失败必须如实告知用户，不能从摘要捏造。
 
 默认的 `web-fetch-http`：
 
@@ -184,8 +203,9 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 
 - 只允许 `http:` / `https:`；非 2xx 响应是结果而不是工具错误。
 - provider 负责重定向、响应体大小上限、超时和内容类型分类。
-- 工具输出整体受 `tool-web.fetchMaxOutputChars` 限制；来源转换前还会做一次
-  同步字符裁剪，避免大页面阻塞事件循环。
+- 工具输出整体受 `tool-web.fetchMaxOutputChars`（基础 bundle 为 50,000）限制；单次
+  调用默认只返回前 4,000 字符，模型可通过 `max_chars` 在 500–5,000 之间调整，
+  避免单个网页撑爆上下文。来源转换前还会做一次同步字符裁剪，避免大页面阻塞事件循环。
 - 超时、DNS/连接失败等基础设施错误抛异常，由注册表转成 `isError`。
 - 私有地址 / localhost 的拦截属于 `web/fetch` 策略事件，不写死在工具里。
 

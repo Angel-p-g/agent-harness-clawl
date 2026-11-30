@@ -103,12 +103,89 @@ test('executes web-search through the model-facing tool pipeline', async () => {
   })
 })
 
+test('fails web-fetch when the extracted page text is too short', async () => {
+  let requests = 0
+  const server = createServer((_request, response) => {
+    requests += 1
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    response.end(
+      '<!doctype html><html><head><title>App shell</title>'
+      + `<script>${'x'.repeat(5000)}</script>`
+      + '</head><body><div id="app"></div></body></html>',
+    )
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  assert.ok(address !== null && typeof address === 'object')
+  const url = `http://127.0.0.1:${address.port}/shell`
+
+  const restoreSessionDir = isolateSessionDir()
+  const { ctx } = await bootProfile({ profile: 'headless', home: false })
+  try {
+    const handle = await ctx.agents.create({
+      sessionId: SessionId(`dsh-${randomUUID()}`),
+      agentOptions: { provider: 'deepseek', model: 'deepseek-flash' },
+      meta: { cwd: process.cwd() },
+    })
+    try {
+      const signal = new AbortController().signal
+      const toolSet = await ctx.tools.resolve({
+        agent: handle.agent,
+        modelSelection: { provider: 'deepseek', model: 'deepseek-flash' },
+        signal,
+      })
+      try {
+        const batch = await ctx.tools.execute({
+          calls: [{
+            type: 'tool-call',
+            id: ToolCallId('call_web_fetch_shell'),
+            name: 'web-fetch',
+            arguments: JSON.stringify({ url, max_chars: 500 }),
+          }],
+          signal,
+          agent: handle.agent,
+          toolSet,
+        })
+
+        const outcome = batch.results[0]?.result
+        assert.ok(outcome !== undefined)
+        assert.equal(outcome.isError, true)
+        assert.equal(
+          outcome.content.filter(block => block.type === 'text').map(block => block.text).join('\n'),
+          '{"status":"error","message":"正文抓取失败，可能遇到反爬或动态渲染，请尝试更换其他URL或直接告知用户。"}',
+        )
+      } finally {
+        toolSet.dispose()
+      }
+    } finally {
+      await handle.dispose()
+    }
+  } finally {
+    await ctx.fiber.dispose()
+    restoreSessionDir()
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections()
+      server.close(() => resolve())
+    })
+  }
+
+  assert.equal(requests, 1)
+})
+
 test('executes web-fetch through the model-facing tool pipeline', async () => {
   const requests: { url: string | undefined; userAgent: string | undefined }[] = []
   const server = createServer((request, response) => {
     requests.push({ url: request.url, userAgent: request.headers['user-agent'] })
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-    response.end('<!doctype html><html><body><h1>Example article</h1><p>Fetched by the local HTTP provider.</p></body></html>')
+    response.end(
+      '<!doctype html><html><body><h1>Example article</h1>'
+      + '<p>Fetched by the local HTTP provider.</p>'
+      + `<p>${'padding '.repeat(1000)}</p>`
+      + '</body></html>',
+    )
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
@@ -158,6 +235,33 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
         assert.ok(text.includes(`Fetched ${url} (HTTP 200)`))
         assert.match(text, /# Example article/u)
         assert.match(text, /Fetched by the local HTTP provider/u)
+        assert.ok(text.length <= 4000, 'the default per-call cap keeps one page from flooding context')
+        assert.match(text, /Content truncated/u)
+
+        const short = await ctx.tools.execute({
+          calls: [{
+            type: 'tool-call',
+            id: ToolCallId('call_web_fetch_short'),
+            name: 'web-fetch',
+            arguments: JSON.stringify({ url, max_chars: 500 }),
+          }],
+          signal,
+          agent: handle.agent,
+          toolSet,
+        })
+        const shortOutcome = short.results[0]?.result
+        assert.ok(shortOutcome !== undefined)
+        assert.equal(shortOutcome.isError, false)
+        const shortText = shortOutcome.content
+          .filter(block => block.type === 'text')
+          .map(block => block.text)
+          .join('\n')
+        assert.ok(shortText.length <= 500, 'max_chars bounds the complete rendered output')
+        assert.match(shortText, /Content truncated/u)
+        assert.equal(
+          (shortOutcome.meta as { truncated?: boolean } | undefined)?.truncated,
+          true,
+        )
       } finally {
         toolSet.dispose()
       }
@@ -173,7 +277,8 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
     })
   }
 
-  assert.equal(requests.length, 1)
+  assert.equal(requests.length, 2)
   assert.equal(requests[0]?.url, '/article')
   assert.match(requests[0]?.userAgent ?? '', /^deepseek-harness\//u)
+  assert.equal(requests[1]?.url, '/article')
 })

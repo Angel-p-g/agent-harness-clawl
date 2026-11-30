@@ -21,6 +21,15 @@ const TOKENS = {
   error: { hex: '#F07167', c256: 203, c16: 91 },
 } satisfies Record<string, Color>
 
+/** Vivid violet-to-orchid stops for the DSH wordmark. */
+const LOGO_GRADIENT = [
+  { hex: '#6D28D9', c256: 92, c16: 35 },
+  { hex: '#8B5CF6', c256: 99, c16: 35 },
+  { hex: '#C084FC', c256: 141, c16: 35 },
+  { hex: '#E879F9', c256: 213, c16: 95 },
+  { hex: '#F0ABFC', c256: 219, c16: 95 },
+] satisfies readonly Color[]
+
 /** Resolve the color level from the environment and terminal. */
 export function detectColorLevel(env: NodeJS.ProcessEnv = process.env, isTTY = process.stdout.isTTY === true): ColorLevel {
   if (env.NO_COLOR !== undefined || !isTTY) return 'none'
@@ -53,6 +62,8 @@ export interface Palette {
   codeLine(value: string): string
   /** Link text: accent plus underline. */
   link(value: string): string
+  /** DSH wordmark: violet-to-orchid gradient across columns and rows. */
+  logo(value: string, row: number, rows: number): string
 }
 
 /** Build the palette for one terminal. */
@@ -90,6 +101,17 @@ export function createPalette(level: ColorLevel = detectColorLevel()): Palette {
   const linkStyle = enabled
     ? (value: string) => `${fg(TOKENS.accent)}\x1b[4m${value}\x1b[24m\x1b[0m`
     : (value: string) => value
+  const logoStyle = (value: string, row: number, rows: number): string => {
+    if (!enabled) return value
+    const chars = Array.from(value)
+    const rowPosition = rows <= 1 ? 0 : Math.min(1, row / (rows - 1))
+    const painted = chars.map((char, index) => {
+      const columnPosition = chars.length <= 1 ? 0 : index / (chars.length - 1)
+      const position = Math.min(1, rowPosition * 0.65 + columnPosition * 0.35)
+      return `${fg(gradientColor(LOGO_GRADIENT, position))}${char}`
+    }).join('')
+    return `${painted}\x1b[0m`
+  }
   return {
     level,
     enabled,
@@ -107,6 +129,24 @@ export function createPalette(level: ColorLevel = detectColorLevel()): Palette {
     codeBlock: codeBlockStyle,
     codeLine: codeLineStyle,
     link: linkStyle,
+    logo: logoStyle,
+  }
+}
+
+/** Interpolate a palette color between adjacent gradient stops. */
+function gradientColor(stops: readonly Color[], position: number): Color {
+  const scaled = Math.max(0, Math.min(1, position)) * (stops.length - 1)
+  const index = Math.min(stops.length - 2, Math.floor(scaled))
+  const start = stops[index]!
+  const end = stops[index + 1]!
+  const mix = scaled - index
+  const [r1, g1, b1] = hexToRgb(start.hex)
+  const [r2, g2, b2] = hexToRgb(end.hex)
+  const channel = (from: number, to: number): string => Math.round(from + (to - from) * mix).toString(16).padStart(2, '0')
+  return {
+    hex: `#${channel(r1, r2)}${channel(g1, g2)}${channel(b1, b2)}`,
+    c256: mix < 0.5 ? start.c256 : end.c256,
+    c16: mix < 0.5 ? start.c16 : end.c16,
   }
 }
 

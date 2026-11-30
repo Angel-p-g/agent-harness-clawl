@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import test from 'node:test'
+import { createUserMessage } from '@dsh-mini/llm'
+import { SessionId } from '@dsh-mini/session'
+import type { SessionEvent } from '@dsh-mini/session'
+import { bootProfile } from '../apps/cli/src/boot.ts'
+import {
+  ANSWER_GUARD_MESSAGE,
+  createAnswerGuardCorrection,
+  findDeferredAnswer,
+} from '../packages/core/agent-loop/src/answer-guard.ts'
+import { isolateSessionDir } from './support/session-dir.ts'
+
+test('answer guard recognizes deferred answers without mistaking ordinary advice', () => {
+  assert.equal(findDeferredAnswer('建议调用 web-fetch 获取正文。'), '建议调用')
+  assert.equal(findDeferredAnswer('还需要进一步验证。'), '需要进一步验证')
+  assert.equal(findDeferredAnswer('未能获取相关信息。'), '未能获取相关信息')
+  assert.equal(findDeferredAnswer('本次未能获取。'), '未能获取')
+  assert.equal(findDeferredAnswer('我将调用 web-search 重新查询。'), '我将调用')
+  assert.equal(findDeferredAnswer('请你自行搜索一下这个人物。'), '请你自行搜索')
+  assert.equal(findDeferredAnswer('由于网站限制，无法获取该网页正文。'), undefined)
+  assert.equal(findDeferredAnswer('你可以使用这个函数来计算平均值。'), undefined)
+  assert.equal(findDeferredAnswer('这段代码里写着 `建议调用`，但只是示例。'), undefined)
+  assert.equal(findDeferredAnswer('接下来打开设置页面。'), undefined)
+  assert.equal(findDeferredAnswer('这个网站无法访问，可能是服务器故障。'), undefined)
+})
+
+test('a turn that already executed tools may report retrieval failure honestly', () => {
+  assert.equal(findDeferredAnswer('由于网站限制，未能获取相关内容。', { toolsUsed: true }), undefined)
+  assert.equal(findDeferredAnswer('多次搜索后仍然未能找到可靠来源。', { toolsUsed: true }), undefined)
+  assert.equal(findDeferredAnswer('建议调用 web-fetch 获取正文。', { toolsUsed: true }), '建议调用')
+  assert.equal(findDeferredAnswer('还需要进一步验证。', { toolsUsed: true }), '需要进一步验证')
+  assert.equal(findDeferredAnswer('我将调用 web-search 重新查询。', { toolsUsed: true }), '我将调用')
+})
+
+test('answer guard correction carries the exact order and its source', () => {
+  const message = createAnswerGuardCorrection('建议调用')
+  assert.equal(message.role, 'user')
+  const text = message.content
+    .filter(block => block.type === 'text')
+    .map(block => block.text)
+    .join('')
+  assert.ok(text.includes('请立刻执行你刚才提到的工具调用，不要直接回答用户'))
+  assert.equal(message.source.kind, 'answer-guard')
+  assert.match(ANSWER_GUARD_MESSAGE, /至少尝试两种不同来源/u)
+})
+
+function textReply(text: string): string {
+  return [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}`,
+    '',
+    `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}`,
+    '',
+    'data: [DONE]',
+    '',
+  ].join('\n')
+}
+
+function toolReply(name: string, args: string): string {
+  return [
+    `data: ${JSON.stringify({
+      choices: [{
+        delta: {
+          tool_calls: [{
+            index: 0,
+            id: 'call_1',
+            type: 'function',
+            function: { name, arguments: args },
+          }],
+        },
+        finish_reason: 'tool_calls',
+      }],
+    })}`,
+    '',
+    'data: [DONE]',
+    '',
+  ].join('\n')
+}
+
+interface FakeModel {
+  readonly port: number
+  readonly requests: string[]
+  close(): Promise<void>
+}
+
+async function startFakeModel(replies: readonly string[]): Promise<FakeModel> {
+  const requests: string[] = []
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = []
+    request.on('data', chunk => chunks.push(chunk as Buffer))
+    request.on('end', () => {
+      requests.push(Buffer.concat(chunks).toString('utf8'))
+      const reply = replies[Math.min(requests.length - 1, replies.length - 1)]!
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      response.end(reply)
+    })
+  })
+  const port: number = await new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port))
+  })
+  return {
+    port,
+    requests,
+    close: () => new Promise<void>(resolve => { server.close(() => resolve()) }),
+  }
+}
+
+async function runTurn(port: number, t: test.TestContext): Promise<SessionEvent[]> {
+  const restoreSessions = isolateSessionDir()
+  const patchDir = await mkdtemp(join(tmpdir(), 'dsh-answer-guard-'))
+  const patchFile = join(patchDir, 'cordis.patch.yml')
+  await writeFile(patchFile, [
+    '- id: llm-zhipu',
+    '  config:',
+    '    provider: zhipu',
+    '    providerName: Zhipu GLM',
+    '    apiKeyEnv: ZHIPU_API_KEY',
+    `    baseURL: http://127.0.0.1:${port}/v1`,
+    '    maxTokens: 4096',
+    '    defaultContextWindow: 128000',
+    '    models:',
+    '      - id: glm-z1-flash',
+    '        name: GLM-Z1-Flash',
+    '        contextWindow: 128000',
+    '        maxTokens: 4096',
+    '',
+  ].join('\n'))
+
+  const previousZhipu = process.env.ZHIPU_API_KEY
+  const previousTavily = process.env.TAVILY_API_KEY
+  process.env.ZHIPU_API_KEY = 'test-key'
+  process.env.TAVILY_API_KEY = 'tvly-test'
+  const { ctx } = await bootProfile({ profile: 'headless', home: false, patches: [patchFile] })
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    restoreSessions()
+    await rm(patchDir, { recursive: true, force: true })
+    if (previousZhipu === undefined) delete process.env.ZHIPU_API_KEY
+    else process.env.ZHIPU_API_KEY = previousZhipu
+    if (previousTavily === undefined) delete process.env.TAVILY_API_KEY
+    else process.env.TAVILY_API_KEY = previousTavily
+  })
+
+  const handle = await ctx.agents.create({
+    sessionId: SessionId(`dsh-${randomUUID()}`),
+    agentOptions: { provider: 'zhipu', model: 'glm-z1-flash' },
+    meta: { cwd: process.cwd() },
+  })
+  const events: SessionEvent[] = []
+  try {
+    const off = ctx.on('session/event', (session, event) => {
+      if (session === handle.agent.session) events.push(event)
+    })
+    try {
+      handle.agent.followup(createUserMessage({
+        content: [{ type: 'text', text: '查一下这个人物是谁' }],
+        source: { kind: 'user' },
+      }))
+      await handle.agent.whenIdle()
+    } finally {
+      off()
+    }
+  } finally {
+    await handle.dispose()
+  }
+  return events
+}
+
+function assistantTexts(events: readonly SessionEvent[]): string[] {
+  return events
+    .filter(event => event.type === 'assistant/message')
+    .map(event => event.data.message.content
+      .filter(block => block.type === 'text')
+      .map(block => block.text)
+      .join(''))
+}
+
+test('a deferred answer is withheld and the model is forced to act', async (t) => {
+  const model = await startFakeModel([
+    textReply('建议调用 web-fetch 获取正文，需要进一步验证。'),
+    toolReply('read', JSON.stringify({ path: '/nonexistent-dsh-answer-guard' })),
+    textReply('已实际调用工具后的正式回答。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t)
+
+  assert.equal(model.requests.length, 3, 'the loop must run three model steps')
+  const attempts = events.filter(event => event.type === 'assistant/attempt')
+  assert.equal(attempts.length, 1, 'the withheld answer is recorded only as an attempt')
+
+  const texts = assistantTexts(events)
+  assert.ok(texts.length >= 1)
+  assert.ok(texts.every(text => !text.includes('建议调用') && !text.includes('需要进一步')))
+  assert.match(texts.at(-1)!, /已实际调用工具后的正式回答/u)
+
+  const corrections = events.filter(
+    (event): event is Extract<SessionEvent, { type: 'user/message' }> =>
+      event.type === 'user/message' && event.data.source.kind === 'answer-guard',
+  )
+  assert.equal(corrections.length, 1)
+  const correctionText = corrections[0]!.data.content
+    .filter(block => block.type === 'text')
+    .map(block => block.text)
+    .join('')
+  assert.match(correctionText, /请立刻执行你刚才提到的工具调用，不要直接回答用户/u)
+
+  const calls = events.filter(
+    (event): event is Extract<SessionEvent, { type: 'tool/call' }> => event.type === 'tool/call',
+  )
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]!.data.name, 'read')
+
+  const end = events.at(-1)
+  assert.equal(end?.type, 'turn/end')
+  assert.deepEqual(end?.data.reason, { kind: 'completed' })
+})
+
+test('a turn that executed tools may end with an honest failure report', async (t) => {
+  const model = await startFakeModel([
+    toolReply('read', JSON.stringify({ path: '/nonexistent-dsh-honest-failure' })),
+    textReply('由于网站限制，未能获取相关内容。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t)
+
+  assert.equal(model.requests.length, 2, 'the honest answer must not trigger a correction')
+  assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 0)
+
+  const texts = assistantTexts(events).filter(text => text !== '')
+  assert.equal(texts.length, 1)
+  assert.match(texts[0]!, /未能获取相关内容/u)
+
+  const corrections = events.filter(
+    (event): event is Extract<SessionEvent, { type: 'user/message' }> =>
+      event.type === 'user/message' && event.data.source.kind === 'answer-guard',
+  )
+  assert.equal(corrections.length, 0)
+
+  const end = events.at(-1)
+  assert.equal(end?.type, 'turn/end')
+  assert.deepEqual(end?.data.reason, { kind: 'completed' })
+})
+
+test('an unrepentant deferred answer fails the turn instead of reaching the user', async (t) => {
+  const model = await startFakeModel([
+    textReply('建议调用 web-fetch 获取正文。'),
+    textReply('需要进一步验证这个人物。'),
+    textReply('未能获取相关信息。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t)
+
+  assert.equal(model.requests.length, 3, 'two corrections are attempted before giving up')
+  assert.equal(events.filter(event => event.type === 'assistant/message').length, 0)
+  assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 3)
+  assert.ok(assistantTexts(events).every(text => !text.includes('建议调用')))
+
+  const end = events.at(-1)
+  assert.equal(end?.type, 'turn/end')
+  assert.equal(end?.data.reason.kind, 'error')
+  assert.equal(end?.data.reason.error.code, 'ANSWER_GUARD_EXHAUSTED')
+  assert.match(end?.data.reason.error.message ?? '', /模型多次只给出/u)
+})

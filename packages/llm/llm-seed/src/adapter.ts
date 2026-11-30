@@ -73,7 +73,8 @@ export class SeedAdapter extends LlmAdapter {
       }
       if (options.signal?.aborted) throw new LlmError(`${this.label()} request aborted`, 'ABORTED', { cause: error })
       if (error instanceof LlmError) throw error
-      throw new LlmError(`${this.label()} transport failed`, 'TRANSPORT', { cause: error })
+      const causeMessage = error instanceof Error && error.message !== '' ? error.message : String(error)
+      throw new LlmError(`${this.label()} transport failed: ${causeMessage}`, 'TRANSPORT', { cause: error })
     } finally {
       consumer.abort()
       // The abort above owns the socket teardown; an abandoned demand may never settle.

@@ -37,6 +37,12 @@ import type { PromptAssembly } from '@dsh-mini/system-prompt'
 import { ToolActivationError, ToolBatchExecutionError } from '@dsh-mini/tools'
 import type { ResolvedToolSet } from '@dsh-mini/tools'
 import type { Context } from '@dsh-mini/cordis'
+import {
+  ANSWER_GUARD_EXHAUSTED_MESSAGE,
+  MAX_ANSWER_GUARD_RETRIES,
+  createAnswerGuardCorrection,
+  findDeferredAnswer,
+} from './answer-guard.ts'
 import { ReactLoopInbox } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
@@ -130,6 +136,9 @@ export class ReactLoopAgent implements Agent {
   /** Process-local revision of assistant frames for this attached Session. */
   private assistantStreamRevision = 0
   private assistantAttemptCounter = 0
+  /** Lazy-answer corrections already injected in the current turn. */
+  private answerGuardRetries = 0
+  private answerGuardToolsUsed = false
   private readonly systemPrompt: SystemPromptProjection
   /** Identities fully frozen by this loop; weak references do not retain replaced history. */
   private readonly frozenMessages = new WeakSet<Message>()
@@ -338,6 +347,8 @@ export class ReactLoopAgent implements Agent {
       this.throwError(error)
     }
     phase.turn = turn
+    this.answerGuardRetries = 0
+    this.answerGuardToolsUsed = false
     let turnEnds: TurnEndReason | null = null
     let target: InboxTarget = 'next-turn'
     try {
@@ -570,6 +581,25 @@ export class ReactLoopAgent implements Agent {
             ...live.replayState !== undefined ? { replayState: live.replayState } : {},
           },
         })
+        const toolCalls = message.content.filter(block => block.type === 'tool-call')
+        if ((finish.kind === 'stop' || finish.kind === 'tool-calls') && toolCalls.length === 0) {
+          const deferred = findDeferredAnswer(
+            message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'),
+            { toolsUsed: this.answerGuardToolsUsed },
+          )
+          if (deferred !== undefined) {
+            live.settle(
+              'assistant/attempt',
+              () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
+            )
+            if (this.answerGuardRetries >= MAX_ANSWER_GUARD_RETRIES) {
+              throw new LlmError(ANSWER_GUARD_EXHAUSTED_MESSAGE, 'ANSWER_GUARD_EXHAUSTED')
+            }
+            this.answerGuardRetries++
+            this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [createAnswerGuardCorrection(deferred)])
+            return null
+          }
+        }
         live.settle(
           'assistant/message',
           () => this.session.append('assistant/message', {
@@ -585,9 +615,11 @@ export class ReactLoopAgent implements Agent {
         // provider cut off at the safety boundary.
         if (finish.kind === 'content-filter') return { kind: 'content-filter', failure: finish.failure }
 
-        const toolCalls = message.content.filter(block => block.type === 'tool-call')
         if (toolCalls.length === 0) return { kind: 'completed' }
         const maxParallelToolCalls = this.loopCtx.agentLoop.config.maxParallelToolCalls.get()
+        // Tool calls were emitted and execution is attempted; from here on the
+        // turn counts as having acted, so an honest failure report is allowed.
+        this.answerGuardToolsUsed = true
         try {
           const result = await this.loopCtx.tools.execute({
             calls: toolCalls, signal, agent: this, log: { turn, step },

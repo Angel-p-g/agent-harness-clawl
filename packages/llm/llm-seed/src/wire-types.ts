@@ -39,5 +39,7 @@ export interface WireRequest {
   temperature?: number
   stop?: string[]
   tools?: WireTool[]
+  /** Let one assistant turn contain multiple tool calls (provider-dependent support). */
+  parallel_tool_calls?: true
   thinking?: { type: 'enabled' | 'disabled' | 'auto' }
 }

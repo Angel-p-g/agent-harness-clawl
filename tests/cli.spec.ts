@@ -132,9 +132,17 @@ test('bootProfile starts every plugin and resolves agent tools', async () => {
       const suffix = prompt.sections.find(section => section.name === 'deployment:persona-suffix')?.text ?? ''
       assert.match(prefix, /well-structured Markdown/u)
       assert.match(suffix, /Simplified Chinese/u)
-      assert.match(suffix, /Web research rule/u)
+      assert.match(suffix, /Web research hard rule/u)
+      assert.match(suffix, /SAME assistant turn/u)
       assert.match(suffix, /web-fetch/u)
       assert.match(suffix, /Never invent or infer facts/u)
+      assert.match(suffix, /由于网站限制，无法获取该网页正文/u)
+      assert.match(suffix, /MUST NOT\s+fabricate details from the original search snippets/u)
+      assert.match(suffix, /Multi-round search rule/u)
+      assert.match(suffix, /at least 2-3\s+distinct web-search calls/u)
+      assert.match(suffix, /Self-reflection before the final answer/u)
+      assert.match(suffix, /建议补充查询/u)
+      assert.match(suffix, /You must perform the tool call yourself/u)
       assert.match(suffix, /Keep internal reasoning short/u)
 
       const handle = await ctx.agents.create({

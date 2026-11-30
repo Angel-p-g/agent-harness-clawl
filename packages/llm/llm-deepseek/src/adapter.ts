@@ -52,7 +52,8 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
       if (timeoutOf(watchdog.signal, 'MESSAGES_IDLE') !== undefined) throw new LlmError('DeepSeek Messages stream idle timeout', 'TIMEOUT', { cause: error })
       if (options.signal?.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', { cause: error })
       if (error instanceof LlmError) throw error
-      throw new LlmError('DeepSeek Messages transport failed', 'TRANSPORT', { cause: error })
+      const causeMessage = error instanceof Error && error.message !== '' ? error.message : String(error)
+      throw new LlmError(`DeepSeek Messages transport failed: ${causeMessage}`, 'TRANSPORT', { cause: error })
     } finally {
       consumer.abort()
       // The abort above owns the socket teardown. A demand the deadline abandoned

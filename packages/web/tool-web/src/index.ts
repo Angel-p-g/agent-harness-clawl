@@ -16,8 +16,22 @@ import { applyWebFetchTool } from './fetch.ts'
 
 export { WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, applyWebSearchTool, formatSearchOutput, presentSearchCall, presentSearchResult, searchMetaFromValue, searchMetaFromResult } from './search.ts'
 export type { WebSearchMeta } from './search.ts'
-export { applyWebFetchTool, formatFetchOutput, parseFetchArgs, presentFetchCall, presentFetchResult, fetchMetaFromValue, fetchMetaFromResult } from './fetch.ts'
-export type { WebFetchMeta } from './fetch.ts'
+export {
+  applyWebFetchTool,
+  fetchBodyTextLength,
+  fetchCharLimit,
+  formatFetchOutput,
+  parseFetchArgs,
+  presentFetchCall,
+  presentFetchResult,
+  fetchMetaFromValue,
+  fetchMetaFromResult,
+  WEB_FETCH_DEFAULT_MAX_CHARS,
+  WEB_FETCH_EMPTY_CONTENT_MESSAGE,
+  WEB_FETCH_MAX_CHARS,
+  WEB_FETCH_MIN_CONTENT_CHARS,
+} from './fetch.ts'
+export type { WebFetchArgs, WebFetchMeta } from './fetch.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'

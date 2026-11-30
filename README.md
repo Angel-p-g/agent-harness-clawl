@@ -225,7 +225,16 @@ pnpm dsh --list-sessions         # 列出已存会话
 `web-fetch` 当前只使用一个 fetch provider，不提供 fallback 链；基础 bundle 选择
 `web-fetch-http`，即官方 dsh 使用的本机匿名抓取实现：不需要 API Key，直接请求目标
 URL，只跟随同源重定向，不执行 JavaScript。需要由厂商代抓时，可显式替换为
-`@dsh-mini/web-fetch-tavily`（Tavily Extract，需 `TAVILY_API_KEY`）。
+`@dsh-mini/web-fetch-tavily`（Tavily Extract，需 `TAVILY_API_KEY`）。单次 fetch
+默认只向模型返回前 4,000 字符（`max_chars` 可在 500–5,000 间调整），并可在同一回合
+并行抓取 1–3 个 URL。
+
+基础 bundle 的 persona 要求复杂实体查询至少执行 2–3 次不同关键词的 `web-search`；
+agent-loop 还会拦截只含“建议调用 / 需要进一步验证”等推诿措辞的最终回答：该回答只记为
+`assistant/attempt`，不进入会话正文；系统向模型注入同一轮的纠偏消息，要求它立即执行工具。
+“未能获取 / 无法获取”这类失败汇报只在整轮没有执行过任何工具调用时才拦截——已经调用过工具
+后的诚实失败结论（例如所有 `web-fetch` 都不可达）会正常展示给用户。每轮最多纠偏 2 次，
+仍然只说不做时本轮以 `ANSWER_GUARD_EXHAUSTED` 失败，不会把推诿内容展示给用户。
 
 详细 schema 见 [docs/tool-catalog.md](docs/tool-catalog.md)。
 
@@ -289,7 +298,10 @@ CLI 启动时会读取当前目录的 `.env` 和 `~/.dsh/.env`；已存在的进
 退出。转录区由 pi-tui 的 `ScrollView` 管理，可用鼠标滚轮或 PgUp/PgDn 滚动；
 输入框以圆角边框固定在屏幕底部，支持多行编辑，`Shift+Enter` 换行；转录区独立
 滚动，不会推动输入框。用户输入为青色，助手回答为绿色并按 Markdown 渲染
-（标题、列表、代码块语法高亮）；模型返回的 `<think>` 或 `reasoning_content`
+（标题、列表、代码块语法高亮）；Markdown 链接会同时显示完整 URL，点击链接或
+使用 `/open <序号>` 可用系统默认浏览器打开，`/open` 不带参数时列出本轮引用的
+全部链接；鼠标拖选文本会自动复制到系统剪贴板（原生剪贴板命令优先，失败回退
+OSC 52）。模型返回的 `<think>` 或 `reasoning_content`
 会收进暗灰推理区，工具调用显示为 `├─ ⚙ [Step N] 调用 name(args)` 和
 `└─ ✅ 返回 N 字`，不打印原始 JSON 或结果正文。等待模型或搜索时状态栏显示
 盲文 spinner，完成后留下静态 `✓`。厂商安全策略拦截（如智谱返回的

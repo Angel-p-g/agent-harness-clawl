@@ -15,6 +15,7 @@ import {
   Spacer,
   TuiAltScreen,
   VStack,
+  getCapabilities,
   matchesKey,
   truncateToWidth,
   type Component,
@@ -22,6 +23,7 @@ import {
   type TUI,
 } from '@earendil-works/pi-tui'
 import { displayWidth, formatDuration, wrapText } from './format.ts'
+import { copyToClipboard, extractUrls, openInBrowser, withVisibleLinkUrls } from './links.ts'
 import { ThinkTagFilter, formatElapsed, formatToolCall, splitThink, stripToolPayloads, toolResultChars } from './present.ts'
 import { createEditorTheme, createMarkdownTheme, type Palette } from './theme.ts'
 
@@ -61,8 +63,8 @@ const MASCOT = [
   '/_____/   U',
 ].join('\n')
 
-const HINTS = '/help 帮助 · Esc 取消 · Ctrl+C 取消或退出 · Shift+Enter 换行'
-const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /exit 退出`
+const HINTS = '/help 帮助 · /open 打开链接 · Esc 取消 · Ctrl+C 取消或退出 · Shift+Enter 换行'
+const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /open <序号> 在浏览器打开本轮第 n 个链接 · /exit 退出`
 
 /** One interactive TUI instance. */
 export class Tui {
@@ -80,6 +82,9 @@ export class Tui {
   private assistant: AssistantView | undefined
   private assistantSpacer: Spacer | undefined
   private assistantPrevious: EntryKind | undefined
+  /** Blocks finalized by the current model attempt; removable when it is discarded. */
+  private attemptViews: Component[] = []
+  private attemptStartKind: EntryKind | undefined
   private phase: 'thinking' | 'responding' = 'thinking'
   private reveal: { view: StreamView; text: string } | undefined
   private revealTimer: ReturnType<typeof setInterval> | undefined
@@ -93,10 +98,19 @@ export class Tui {
   private turnStartedAt: number | undefined
   private turnEndedAt: number | undefined
   private turnTools = 0
+  private referencedUrls: string[] = []
 
   constructor(private readonly options: TuiOptions) {
     this.palette = options.palette
-    this.tui = new TuiAltScreen(new ProcessTerminal())
+    const terminal = new ProcessTerminal()
+    this.tui = new TuiAltScreen(terminal, undefined, undefined, {
+      openUrl: url => this.launchBrowser(url),
+      copySelection: async text => {
+        if (await copyToClipboard(text)) return true
+        terminal.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`)
+        return true
+      },
+    })
     this.editor = new Composer(this.tui, createEditorTheme(this.palette), this.palette)
     this.editor.onSubmit = text => this.submit(text)
 
@@ -183,6 +197,10 @@ export class Tui {
 
   private onSession(event: SessionEvent, historical = false): void {
     switch (event.type) {
+      case 'turn/start': {
+        this.referencedUrls = []
+        break
+      }
       case 'user/message': {
         if (event.data.source.kind !== 'user') break
         const text = event.data.content
@@ -193,8 +211,11 @@ export class Tui {
         break
       }
       case 'assistant/message': {
-        if (!historical) break
         const split = splitThink(textOf(event.data.message))
+        for (const url of extractUrls(split.text)) {
+          if (!this.referencedUrls.includes(url)) this.referencedUrls.push(url)
+        }
+        if (!historical) break
         const reasoning = reasoningOf(event.data.message) || split.reasoning
         if (reasoning.length > 0) {
           const view = new ReasoningView(this.palette, false)
@@ -282,6 +303,8 @@ export class Tui {
       this.think = new ThinkTagFilter()
       this.finishReasoning()
       this.finishAssistant()
+      this.attemptStartKind = this.lastKind
+      this.attemptViews = []
     } else if (frame.type === 'chunk') {
       const chunk = frame.chunk
       switch (chunk.type) {
@@ -328,6 +351,10 @@ export class Tui {
       this.flushThink()
       this.finishReasoning()
       this.finishAssistant()
+      if (frame.outcome.kind === 'abandoned' || frame.outcome.eventType === 'assistant/attempt') {
+        this.discardAttempt()
+      }
+      this.attemptViews = []
     }
     this.requestRender()
   }
@@ -354,6 +381,9 @@ export class Tui {
       this.transcript.removeChild(reasoning)
       if (this.reasoningSpacer !== undefined) this.transcript.removeChild(this.reasoningSpacer)
       this.lastKind = this.reasoningPrevious
+    } else {
+      this.attemptViews.push(reasoning)
+      if (this.reasoningSpacer !== undefined) this.attemptViews.push(this.reasoningSpacer)
     }
     this.reasoning = undefined
     this.reasoningSpacer = undefined
@@ -374,10 +404,21 @@ export class Tui {
     if (assistant === undefined) return
     this.flushReveal(assistant)
     assistant.finish()
-    if (assistant.empty) this.removeAssistant()
+    if (assistant.empty) {
+      this.removeAssistant()
+    } else {
+      this.attemptViews.push(assistant)
+      if (this.assistantSpacer !== undefined) this.attemptViews.push(this.assistantSpacer)
+    }
     this.assistant = undefined
     this.assistantSpacer = undefined
     this.assistantPrevious = undefined
+  }
+
+  /** Remove an attempt's streamed blocks after the loop refused its answer. */
+  private discardAttempt(): void {
+    for (const component of this.attemptViews) this.transcript.removeChild(component)
+    this.lastKind = this.attemptStartKind
   }
 
   private flushThink(): void {
@@ -472,6 +513,11 @@ export class Tui {
       this.requestRender()
       return
     }
+    const open = /^\/open(?:\s+(.*))?$/u.exec(text.trim())
+    if (open !== null) {
+      this.openUrl(open[1]?.trim() ?? '')
+      return
+    }
     this.editor.addToHistory(text)
     this.turnState = 'ready'
     this.errorNotified = false
@@ -484,6 +530,44 @@ export class Tui {
       source: { kind: 'user' },
     }))
     this.requestRender()
+  }
+
+  private openUrl(argument: string): void {
+    if (this.referencedUrls.length === 0) {
+      this.pushNotice('本轮没有可打开的链接', 'warning')
+      this.requestRender()
+      return
+    }
+    if (argument.length === 0) {
+      this.pushNotice('本轮引用的链接:', 'faint')
+      for (const [index, url] of this.referencedUrls.entries()) {
+        this.pushNotice(`${index + 1}. ${url}`, 'faint')
+      }
+      this.pushNotice('使用 /open <序号> 在浏览器打开', 'faint')
+      this.requestRender()
+      return
+    }
+    const index = Number.parseInt(argument, 10)
+    const url = /^\d+$/u.test(argument) ? this.referencedUrls[index - 1] : undefined
+    if (url === undefined) {
+      this.pushNotice(`用法: /open <1-${this.referencedUrls.length}>`, 'warning')
+      this.requestRender()
+      return
+    }
+    this.launchBrowser(url, () => {
+      this.pushNotice(`已在浏览器打开 #${index}: ${url}`, 'success')
+    })
+  }
+
+  private launchBrowser(url: string, onSuccess?: () => void): void {
+    void openInBrowser(url).then(() => {
+      onSuccess?.()
+    }).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error)
+      this.pushNotice(`打开失败: ${message}`, 'error')
+    }).finally(() => {
+      this.requestRender()
+    })
   }
 
   private statusBar(contentWidth: number): { left: string; right: string | undefined } {
@@ -604,13 +688,13 @@ export class BannerView implements Component {
         const mascotLine = this.mascot[row - mascotTop] ?? ''
         const left = logoLine === undefined
           ? ' '.repeat(logoWidth)
-          : `${this.palette.text(logoLine)}${' '.repeat(logoWidth - displayWidth(logoLine))}`
+          : `${this.palette.logo(logoLine, row - logoTop, this.logo.length)}${' '.repeat(logoWidth - displayWidth(logoLine))}`
         lines.push(`${left}${' '.repeat(BANNER_GAP)}${mascotLine}`.trimEnd())
       }
     } else if (logoWidth <= contentWidth && mascotWidth <= contentWidth) {
-      lines.push(...this.logo.map(line => this.palette.text(line)), '', ...this.mascot)
+      lines.push(...this.logo.map((line, index) => this.palette.logo(line, index, this.logo.length)), '', ...this.mascot)
     } else {
-      lines.push(this.palette.text('DSH'))
+      lines.push(this.palette.logo('DSH', 0, 1))
     }
     lines.push('', this.palette.secondary('agent-harness'), this.palette.muted(HINTS))
 
@@ -821,7 +905,7 @@ class AssistantView implements Component {
   constructor(private readonly palette: Palette) {
     this.markdown = new Markdown('', 0, 0, createMarkdownTheme(palette), {
       color: value => palette.answer(value),
-    })
+    }, getCapabilities().hyperlinks ? { transform: withVisibleLinkUrls } : undefined)
     this.sync()
   }
 
