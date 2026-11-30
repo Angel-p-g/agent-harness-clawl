@@ -6,7 +6,7 @@ import { bootProfile } from '../apps/cli/src/boot.ts'
 import { parseArgs } from '../apps/cli/src/args.ts'
 import { displayWidth, stripAnsi, truncate } from '../apps/cli/src/format.ts'
 import { createEditorTheme, createMarkdownTheme, createPalette } from '../apps/cli/src/theme.ts'
-import { ReasoningView, ToolView } from '../apps/cli/src/tui.ts'
+import { ReasoningView, ToolView, BannerView } from '../apps/cli/src/tui.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
 
 test('parseArgs defaults to the headless profile', () => {
@@ -93,6 +93,21 @@ test('tool calls format arguments and summarize the result size', () => {
   view.finish('done', 388, undefined, 3307)
   const done = view.render(80).map(stripAnsi)
   assert.match(done[1]!, /^ {2}└─ ✅ 返回 3307 字 · 388 ms\s*$/u)
+})
+
+test('banner pairs the figlet wordmark with a boxed mascot', () => {
+  const palette = createPalette('none')
+  const wide = new BannerView(palette).render(100).map(stripAnsi)
+  const text = wide.join('\n')
+  assert.match(text, /██████╗/u)
+  assert.match(text, /agent-harness/u)
+  assert.ok(wide.some(line => line.includes('╭')))
+  assert.ok(wide.some(line => line.includes('@\\___')))
+
+  const narrow = new BannerView(palette).render(20).map(stripAnsi).join('\n')
+  assert.match(narrow, /DSH/u)
+  assert.match(narrow, /agent-harness/u)
+  assert.ok(!narrow.includes('@\\___'))
 })
 
 test('bootProfile starts every plugin and resolves agent tools', async () => {

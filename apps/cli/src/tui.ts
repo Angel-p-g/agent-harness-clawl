@@ -1,4 +1,7 @@
 /** Full-screen transcript UI built on pi-tui. @module */
+import boxen from 'boxen'
+import chalk from 'chalk'
+import figlet from 'figlet'
 import type { Agent, AssistantStreamFrame } from '@dsh-mini/agent'
 import { createUserMessage } from '@dsh-mini/llm'
 import type { AssistantMessage } from '@dsh-mini/llm'
@@ -10,7 +13,6 @@ import {
   ProcessTerminal,
   ScrollView,
   Spacer,
-  Text,
   TuiAltScreen,
   VStack,
   matchesKey,
@@ -49,13 +51,15 @@ const REVEAL_CATCH_UP = 40
 const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 const SPINNER_INTERVAL_MS = 80
 
-const WORDMARK = [
-  'DDDD   SSSS  H   H',
-  'D   D  S     H   H',
-  'D   D   SSS  HHHHH',
-  'D   D      S H   H',
-  'DDDD   SSSS  H   H',
-]
+const BANNER_FONT = 'ANSI Shadow'
+const BANNER_GAP = 4
+const MASCOT = [
+  ' / \\__',
+  ' (    @\\___',
+  ' /         O',
+  '/   (_____/',
+  '/_____/   U',
+].join('\n')
 
 const HINTS = '/help 帮助 · Esc 取消 · Ctrl+C 取消或退出 · Shift+Enter 换行'
 const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /exit 退出`
@@ -147,9 +151,7 @@ export class Tui {
   }
 
   private renderBanner(): void {
-    const lines = WORDMARK.map(line => this.palette.text(line))
-    lines.push('', this.palette.secondary('agent-harness'), this.palette.muted(HINTS))
-    this.transcript.addChild(new Text(lines.join('\n'), 2, 0))
+    this.transcript.addChild(new BannerView(this.palette))
     this.transcript.addChild(new Spacer(1))
     this.lastKind = 'banner'
   }
@@ -554,6 +556,60 @@ export class Tui {
     for (const dispose of this.disposers.splice(0)) dispose()
     this.tui.stop({ preserveScreen: true })
     await this.options.onExit()
+  }
+}
+
+/** Opening splash: figlet wordmark on the left, boxed pixel mascot on the right. */
+export class BannerView implements Component {
+  private readonly logo: string[]
+  private readonly mascot: string[]
+
+  constructor(private readonly palette: Palette) {
+    const logo = figlet.textSync('DSH', { font: BANNER_FONT }).split('\n')
+    while (logo.length > 0 && logo.at(-1)?.trim() === '') logo.pop()
+    this.logo = logo
+
+    const dog = this.palette.enabled ? chalk.white(MASCOT) : MASCOT
+    const dogWidth = Math.max(...dog.split('\n').map(line => displayWidth(line)))
+    const card = boxen(dog, {
+      width: dogWidth + 4,
+      padding: { top: 0, bottom: 0, left: 1, right: 1 },
+      borderStyle: 'round',
+      ...(this.palette.enabled ? { borderColor: 'gray' as const } : {}),
+    })
+    this.mascot = card.split('\n').filter(line => line.length > 0)
+  }
+
+  invalidate(): void {}
+
+  render(width: number): string[] {
+    const paddingX = Math.min(2, Math.max(0, Math.floor((width - 1) / 2)))
+    const contentWidth = Math.max(1, width - paddingX * 2)
+    const padding = ' '.repeat(paddingX)
+    const logoWidth = Math.max(...this.logo.map(line => displayWidth(line)))
+    const mascotWidth = Math.max(...this.mascot.map(line => displayWidth(line)))
+
+    const lines: string[] = ['']
+    if (logoWidth + BANNER_GAP + mascotWidth <= contentWidth) {
+      const height = Math.max(this.logo.length, this.mascot.length)
+      const logoTop = Math.floor((height - this.logo.length) / 2)
+      const mascotTop = Math.floor((height - this.mascot.length) / 2)
+      for (let row = 0; row < height; row++) {
+        const logoLine = this.logo[row - logoTop]
+        const mascotLine = this.mascot[row - mascotTop] ?? ''
+        const left = logoLine === undefined
+          ? ' '.repeat(logoWidth)
+          : `${this.palette.text(logoLine)}${' '.repeat(logoWidth - displayWidth(logoLine))}`
+        lines.push(`${left}${' '.repeat(BANNER_GAP)}${mascotLine}`.trimEnd())
+      }
+    } else if (logoWidth <= contentWidth && mascotWidth <= contentWidth) {
+      lines.push(...this.logo.map(line => this.palette.text(line)), '', ...this.mascot)
+    } else {
+      lines.push(this.palette.text('DSH'))
+    }
+    lines.push('', this.palette.secondary('agent-harness'), this.palette.muted(HINTS))
+
+    return lines.map(line => `${padding}${truncateToWidth(line, contentWidth, '…', true)}${padding}`)
   }
 }
 
