@@ -6,7 +6,7 @@ import { bootProfile } from '../apps/cli/src/boot.ts'
 import { parseArgs } from '../apps/cli/src/args.ts'
 import { displayWidth, stripAnsi, truncate } from '../apps/cli/src/format.ts'
 import { createEditorTheme, createMarkdownTheme, createPalette } from '../apps/cli/src/theme.ts'
-import { ReasoningView } from '../apps/cli/src/tui.ts'
+import { ReasoningView, ToolView } from '../apps/cli/src/tui.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
 
 test('parseArgs defaults to the headless profile', () => {
@@ -65,15 +65,32 @@ test('reasoning streams dim above the answer and stays visible', () => {
   assert.equal(view.empty, false)
 
   const streaming = view.render(30).map(stripAnsi)
-  assert.match(streaming[0]!, /^ {2}🤔 思考中\s*$/u)
+  assert.match(streaming[0]!, /^ {2}├─ 🤔 \[思考\]\s*$/u)
   assert.ok(streaming[1]!.includes('│ 先分析问题▍'))
 
   view.finish()
   const settled = view.render(30).map(stripAnsi)
-  assert.match(settled[0]!, /^ {2}🤔 思考\s*$/u)
+  assert.match(settled[0]!, /^ {2}├─ 🤔 \[思考\]\s*$/u)
   assert.ok(settled[1]!.includes('│ 先分析问题'))
-  assert.match(settled.at(-1)!, /^ {2}─+ {2}$/u)
   assert.ok(!settled.join('\n').includes('▍'))
+})
+
+test('tool calls format arguments and summarize the result size', () => {
+  const palette = createPalette('none')
+  const view = new ToolView({
+    name: 'web-search',
+    step: 1,
+    args: '{"queries":["北京天气"]}',
+    startedAt: 0,
+  }, palette)
+
+  const running = view.render(80).map(stripAnsi)
+  assert.match(running[0]!, /^ {2}├─ ⚙ \[Step 1\] 调用 web-search\(query="北京天气"\)\s*$/u)
+  assert.ok(!running.join('\n').includes('{'))
+
+  view.finish('done', 388, undefined, 3307)
+  const done = view.render(80).map(stripAnsi)
+  assert.match(done[1]!, /^ {2}└─ ✅ 返回 3307 字 · 388 ms\s*$/u)
 })
 
 test('bootProfile starts every plugin and resolves agent tools', async () => {

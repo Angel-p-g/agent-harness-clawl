@@ -10,6 +10,7 @@ interface Color { readonly hex: string; readonly c256: number; readonly c16: num
 const TOKENS = {
   bg: { hex: '#000000', c256: 16, c16: 30 },
   surface: { hex: '#262626', c256: 235, c16: 40 },
+  input: { hex: '#1A1A1A', c256: 233, c16: 30 },
   text: { hex: '#FAFAFA', c256: 231, c16: 97 },
   secondary: { hex: '#C7C7C7', c256: 251, c16: 37 },
   muted: { hex: '#8C8C8C', c256: 245, c16: 90 },
@@ -50,6 +51,10 @@ export interface Palette {
   band(value: string): string
   /** Band prompt glyph: muted text on the surface background. */
   bandMuted(value: string): string
+  /** Composer input: user text on a darker surface. */
+  input(value: string): string
+  /** Composer chrome: muted text on the darker input surface. */
+  inputMuted(value: string): string
   /** Inline code: text on the surface background. */
   code(value: string): string
   /** Code block body: secondary text on the surface background. */
@@ -86,6 +91,12 @@ export function createPalette(level: ColorLevel = detectColorLevel()): Palette {
   const bandMutedStyle = enabled
     ? (value: string) => `${bg(TOKENS.surface)}${fg(TOKENS.muted)}${value}\x1b[0m`
     : (value: string) => value
+  const inputStyle = enabled
+    ? (value: string) => `${bg(TOKENS.input)}${fg(TOKENS.user)}${value}\x1b[0m`
+    : (value: string) => value
+  const inputMutedStyle = enabled
+    ? (value: string) => `${bg(TOKENS.input)}${fg(TOKENS.muted)}${value}\x1b[0m`
+    : (value: string) => value
   const codeStyle = enabled
     ? (value: string) => `${bg(TOKENS.surface)}${fg(TOKENS.text)}${value}\x1b[0m`
     : (value: string) => value
@@ -116,6 +127,8 @@ export function createPalette(level: ColorLevel = detectColorLevel()): Palette {
     error: style(TOKENS.error),
     band: bandStyle,
     bandMuted: bandMutedStyle,
+    input: inputStyle,
+    inputMuted: inputMutedStyle,
     code: codeStyle,
     codeBlock: codeBlockStyle,
     codeLine: codeLineStyle,

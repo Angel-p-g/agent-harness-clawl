@@ -19,7 +19,8 @@ import {
   type EditorTheme,
   type TUI,
 } from '@earendil-works/pi-tui'
-import { compactJson, displayWidth, formatDuration, wrapText } from './format.ts'
+import { displayWidth, formatDuration, wrapText } from './format.ts'
+import { ThinkTagFilter, formatElapsed, formatToolCall, splitThink, toolResultChars } from './present.ts'
 import { createEditorTheme, createMarkdownTheme, type Palette } from './theme.ts'
 
 /** Construction options for {@link Tui}. */
@@ -84,6 +85,10 @@ export class Tui {
   private turnState: TurnState = 'ready'
   private errorNotified = false
   private closed = false
+  private think = new ThinkTagFilter()
+  private turnStartedAt: number | undefined
+  private turnEndedAt: number | undefined
+  private turnTools = 0
 
   constructor(private readonly options: TuiOptions) {
     this.palette = options.palette
@@ -187,14 +192,15 @@ export class Tui {
       }
       case 'assistant/message': {
         if (!historical) break
-        const reasoning = reasoningOf(event.data.message)
+        const split = splitThink(textOf(event.data.message))
+        const reasoning = reasoningOf(event.data.message) || split.reasoning
         if (reasoning.length > 0) {
           const view = new ReasoningView(this.palette, false)
           view.push(reasoning)
           view.finish()
           this.addBlock(view, 'reasoning')
         }
-        const text = textOf(event.data.message)
+        const text = split.text
         if (text.length === 0) break
         const view = new AssistantView(this.palette)
         view.push(text)
@@ -205,12 +211,14 @@ export class Tui {
       case 'tool/call': {
         const view = new ToolView({
           name: event.data.name,
-          args: compactJson(event.data.arguments),
+          step: event.data.step,
+          args: event.data.arguments,
           startedAt: event.time,
-        }, this.palette, () => SPINNER_FRAMES[this.spinnerFrame]!)
+        }, this.palette)
         const callId = String(event.data.callId)
         this.tools.set(callId, view)
         this.runningTools++
+        if (!historical) this.turnTools++
         this.addBlock(view, 'tool')
         break
       }
@@ -218,20 +226,27 @@ export class Tui {
         const view = this.tools.get(String(event.data.message.toolCallId))
         if (view !== undefined && view.state === 'running') {
           const failed = event.data.message.isError === true
-          view.finish(failed ? 'error' : 'done', event.time, failed ? resultErrorText(event.data.message.content) : undefined)
+          view.finish(
+            failed ? 'error' : 'done',
+            event.time,
+            failed ? resultErrorText(event.data.message.content) : undefined,
+            toolResultChars(event.data.message.content),
+          )
           this.runningTools = Math.max(0, this.runningTools - 1)
         }
         break
       }
       case 'turn/end': {
         for (const view of this.tools.values()) {
-          if (view.state === 'running') view.finish('error', event.time, '本轮已结束')
+          if (view.state === 'running') view.finish('error', event.time, '本轮已结束', 0)
         }
         this.runningTools = 0
+        this.flushThink()
         this.finishReasoning()
         this.finishAssistant()
         const reason = event.data.reason
         if (historical) break
+        if (this.turnStartedAt !== undefined) this.turnEndedAt = event.time
         if (reason.kind === 'completed') {
           this.turnState = 'ready'
           this.pushNotice('✓ 本轮完成', 'success')
@@ -259,6 +274,7 @@ export class Tui {
   private onFrame(frame: AssistantStreamFrame): void {
     if (frame.type === 'start') {
       this.phase = 'thinking'
+      this.think = new ThinkTagFilter()
       this.finishReasoning()
       this.finishAssistant()
     } else if (frame.type === 'chunk') {
@@ -269,7 +285,7 @@ export class Tui {
             this.phase = 'thinking'
             this.appendReasoning()
           } else if (chunk.blockType === 'text') {
-            this.phase = 'responding'
+            this.think.reset()
           } else if (chunk.blockType === 'tool-call') {
             this.finishReasoning()
           }
@@ -278,19 +294,33 @@ export class Tui {
           this.phase = 'thinking'
           this.enqueue(this.appendReasoning(), chunk.text)
           break
-        case 'text-delta':
-          this.phase = 'responding'
-          this.finishReasoning()
-          this.enqueue(this.appendAssistant(), chunk.text)
+        case 'text-delta': {
+          const split = this.think.push(chunk.text)
+          if (split.reasoning.length > 0) {
+            this.phase = 'thinking'
+            this.enqueue(this.appendReasoning(), split.reasoning)
+          }
+          if (split.text.length > 0) {
+            this.phase = 'responding'
+            this.finishReasoning()
+            this.enqueue(this.appendAssistant(), split.text)
+          }
           break
+        }
         case 'block-end':
-          if (chunk.block.type === 'reasoning') this.finishReasoning()
-          else if (chunk.block.type === 'text') this.finishAssistant()
+          if (chunk.block.type === 'reasoning') {
+            this.finishReasoning()
+          } else if (chunk.block.type === 'text') {
+            this.flushThink()
+            this.finishAssistant()
+            this.finishReasoning()
+          }
           break
         default:
           break
       }
     } else {
+      this.flushThink()
       this.finishReasoning()
       this.finishAssistant()
     }
@@ -343,6 +373,19 @@ export class Tui {
     this.assistant = undefined
     this.assistantSpacer = undefined
     this.assistantPrevious = undefined
+  }
+
+  private flushThink(): void {
+    const split = this.think.flush()
+    if (split.reasoning.length > 0) {
+      this.phase = 'thinking'
+      this.enqueue(this.appendReasoning(), split.reasoning)
+    }
+    if (split.text.length > 0) {
+      this.phase = 'responding'
+      this.finishReasoning()
+      this.enqueue(this.appendAssistant(), split.text)
+    }
   }
 
   private enqueue(view: StreamView, text: string): void {
@@ -426,6 +469,9 @@ export class Tui {
     this.turnState = 'ready'
     this.errorNotified = false
     this.phase = 'thinking'
+    this.turnStartedAt = Date.now()
+    this.turnEndedAt = undefined
+    this.turnTools = 0
     this.options.agent.followup(createUserMessage({
       content: [{ type: 'text', text }],
       source: { kind: 'user' },
@@ -442,8 +488,11 @@ export class Tui {
     const running = agent.status === 'running'
     const tone = word === '错误' ? this.palette.error : running ? this.palette.accent : this.palette.faint
     const pendingText = pending > 0 ? this.palette.warning(`待处理 ${pending}`) : this.palette.faint('待处理 0')
+    const elapsed = this.turnStartedAt === undefined
+      ? 0
+      : (this.turnEndedAt ?? Date.now()) - this.turnStartedAt
     const dot = this.palette.faint('·')
-    const left = `${this.palette.secondary(model)} ${dot} ${tone(this.statusGlyph())} ${tone(word)} ${dot} ${pendingText}`
+    const left = `${this.palette.secondary(`模型: ${model}`)} ${dot} ${this.palette.faint(`耗时: ${formatElapsed(elapsed)}`)} ${dot} ${this.palette.faint(`工具调用: ${this.turnTools}次`)} ${dot} ${tone(this.statusGlyph())} ${tone(word)} ${dot} ${pendingText}`
     const id = String(agent.session.id)
     const leftWidth = displayWidth(left)
     const right = [
@@ -508,18 +557,22 @@ export class Tui {
   }
 }
 
-/** pi-tui editor with the `>` prompt and an accent divider as its bottom edge. */
+/** pi-tui editor rendered as a rounded, bottom-anchored input box. */
 class Composer extends Editor {
   constructor(tui: TUI, theme: EditorTheme, private readonly palette: Palette) {
     super(tui, theme, { paddingX: 1 })
   }
 
   override render(width: number): string[] {
-    if (width < 4) return super.render(width)
-    const inner = super.render(width - 2)
-    const content = inner.slice(1, -1)
-      .map((line, index) => `${this.palette.bandMuted(index === 0 ? '> ' : '  ')}${this.palette.band(line)}`)
-    return ['', ...content, this.palette.accent('─'.repeat(width))]
+    if (width < 8) return super.render(width)
+    const inner = super.render(width - 5)
+    const content = inner.slice(1, -1).map((line, index) => {
+      const prompt = index === 0 ? this.palette.inputMuted('>') : this.palette.input(' ')
+      return `${this.palette.faint('│')}${this.palette.input(' ')}${prompt}${this.palette.input(line)}${this.palette.input(' ')}${this.palette.faint('│')}`
+    })
+    const border = (left: string, right: string): string =>
+      this.palette.faint(`${left}${'─'.repeat(Math.max(0, width - 2))}${right}`)
+    return ['', border('╭', '╮'), ...content, border('╰', '╯')]
   }
 }
 
@@ -597,26 +650,27 @@ class Divider implements Component {
   }
 }
 
-/** Two-line tool trajectory: call line while running, call + result afterwards. */
-class ToolView implements Component {
+/** Two-line tool trajectory: formatted call + compact result summary. */
+export class ToolView implements Component {
   state: 'running' | 'done' | 'error' = 'running'
   private endedAt: number | undefined
   private error: string | undefined
+  private chars = 0
 
   constructor(
-    private readonly call: { name: string; args: string; startedAt: number },
+    private readonly call: { name: string; step: number; args: string; startedAt: number },
     private readonly palette: Palette,
-    private readonly spinner: () => string,
   ) {}
 
   get name(): string {
     return this.call.name
   }
 
-  finish(state: 'done' | 'error', endedAt: number, error: string | undefined): void {
+  finish(state: 'done' | 'error', endedAt: number, error: string | undefined, chars: number): void {
     this.state = state
     this.endedAt = endedAt
     this.error = error
+    this.chars = chars
   }
 
   invalidate(): void {}
@@ -626,29 +680,25 @@ class ToolView implements Component {
     const contentWidth = Math.max(1, width - paddingX * 2)
     const padding = ' '.repeat(paddingX)
     const cell = (text: string): string => `${padding}${truncateToWidth(text, contentWidth, '…', true)}${padding}`
-    const { name, args, startedAt } = this.call
-    if (this.state === 'running') {
-      const detail = this.searching() ? 'Searching...' : args
-      return [cell(`${this.palette.accent(this.spinner())} ${this.palette.accent(name)} ${this.palette.secondary(detail)}`)]
-    }
-    const lines = [
-      cell(`${this.palette.muted('●')} ${this.palette.muted(name)} ${this.palette.faint(args)}`),
-    ]
+    const { name, step, args, startedAt } = this.call
+    const callLine = cell(
+      `${this.palette.accent('├─ ⚙')} ${this.palette.accent(`[Step ${step}]`)} ${this.palette.secondary('调用')} ${this.palette.text(formatToolCall(name, args))}`,
+    )
+    if (this.state === 'running') return [callLine]
+
     const duration = formatDuration((this.endedAt ?? Date.now()) - startedAt)
     const failed = this.state === 'error'
-    const icon = failed ? this.palette.error('✗') : this.palette.success('✓')
-    const label = failed ? ` ${this.palette.error('失败')}` : ''
-    lines.push(cell(`${icon} ${this.palette.muted(name)}${label} ${this.palette.faint(`· ${duration}`)}`))
+    const icon = failed ? this.palette.error('✗') : this.palette.success('✅')
+    const label = failed ? '失败' : `返回 ${this.chars} 字`
+    const lines = [
+      callLine,
+      cell(`${this.palette.faint('└─')} ${icon} ${failed ? this.palette.error(label) : this.palette.secondary(label)} ${this.palette.faint(`· ${duration}`)}`),
+    ]
     if (this.error !== undefined) {
-      for (const line of wrapText(this.error, Math.max(1, contentWidth - 2)).slice(0, 2)) {
-        lines.push(cell(`  ${this.palette.secondary(line)}`))
-      }
+      const first = this.error.split('\n').find(line => line.length > 0) ?? '工具执行失败'
+      lines.push(cell(`   ${this.palette.secondary(truncateToWidth(first, Math.max(1, contentWidth - 3), '…', true))}`))
     }
     return lines
-  }
-
-  private searching(): boolean {
-    return this.name.toLowerCase().includes('search')
   }
 }
 
@@ -686,13 +736,12 @@ export class ReasoningView implements Component {
     const padding = ' '.repeat(paddingX)
     const cell = (text: string): string => `${padding}${truncateToWidth(text, contentWidth, '…', true)}${padding}`
     const header = cell(
-      `${this.palette.muted(`🤔 ${this.streaming ? '思考中' : '思考'}`)}${this.duration()}`,
+      `${this.palette.muted('├─ 🤔 [思考]')}${this.duration()}`,
     )
     const bodyWidth = Math.max(1, contentWidth - 4)
     const body = wrapText(this.text.trim(), bodyWidth)
     const lines = body.map(line => cell(`  ${this.palette.faint(`│ ${line}`)}`))
     if (this.streaming) lines[lines.length - 1] = cell(`  ${this.palette.faint(`│ ${body.at(-1)}`)}${this.palette.accent('▍')}`)
-    if (!this.streaming) lines.push(padding + this.palette.faint('─'.repeat(contentWidth)) + padding)
     return [header, ...lines]
   }
 
@@ -726,7 +775,7 @@ class AssistantView implements Component {
   }
 
   get empty(): boolean {
-    return this.text.length === 0
+    return this.text.trim().length === 0
   }
 
   invalidate(): void {
@@ -734,8 +783,8 @@ class AssistantView implements Component {
   }
 
   render(width: number): string[] {
-    const lines = this.markdown.render(Math.max(1, width - 2))
-    return lines.map((line, index) => `${index === 0 ? `${this.palette.muted('●')} ` : '  '}${line}`)
+    const lines = this.markdown.render(Math.max(1, width - 4))
+    return lines.map((line, index) => `${index === 0 ? `  ${this.palette.muted('●')} ` : '    '}${line}`)
   }
 
   private sync(): void {

@@ -17,6 +17,7 @@ import type { CliOptions } from './args.ts'
 import { bootProfile, composeEntries, formatEntries } from './boot.ts'
 import { loadDotEnv } from './env.ts'
 import { createPalette } from './theme.ts'
+import { splitThink } from './present.ts'
 import { Tui } from './tui.ts'
 
 const require = createRequire(import.meta.url)
@@ -138,7 +139,7 @@ async function main(): Promise<void> {
     const off = ctx.on('session/event', (session, event) => {
       if (session !== handle.agent.session) return
       if (event.type === 'assistant/message') {
-        replies.push(textOf(event.data.message))
+        replies.push(splitThink(textOf(event.data.message)).text)
         return
       }
       if (spinner === undefined) return
