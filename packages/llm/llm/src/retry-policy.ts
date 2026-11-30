@@ -9,7 +9,7 @@
 
 import z from '@dsh-mini/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@dsh-mini/timeout'
-import { EMPTY_RESPONSE_CODE } from './error.ts'
+import { EMPTY_RESPONSE_CODE, HarnessError } from './error.ts'
 
 const DEFAULT_MAX_RETRIES = 5
 const DEFAULT_INITIAL_DELAY_MS = 500
@@ -192,4 +192,68 @@ export function resolveRetryPolicy(
     default:
       throw new Error(`${path}.mode must be "normal" or "always"`)
   }
+}
+
+/** Failure code a retry decision applies to; an error outside the taxonomy is a raw transport fault. */
+function retryCodeOf(error: unknown): string {
+  return error instanceof HarnessError ? error.code : 'TRANSPORT'
+}
+
+/**
+ * Whether one failed request may be retried under the policy.
+ *
+ * @param policy - the provider route's resolved policy.
+ * @param error - the caught request failure.
+ * @param attempt - the failing request's 1-based number; retry number
+ *   `attempt` is eligible while it does not exceed `maxRetries`, so a
+ *   `maxRetries: 5` policy issues at most six requests.
+ */
+export function retryEligible(policy: ResolvedRetryPolicy, error: unknown, attempt: number): boolean {
+  if (policy.mode === 'always') return true
+  return attempt <= policy.maxRetries && policy.retryableCodes.includes(retryCodeOf(error))
+}
+
+/**
+ * Backoff delay in milliseconds before retry number `attempt` (1-based):
+ * exponential from `initialDelayMs`, capped at `maxDelayMs`, with symmetric
+ * jitter. A provider `Retry-After` hint replaces the local schedule, still
+ * capped so one header cannot park a request arbitrarily long.
+ *
+ * @param policy - the provider route's resolved policy.
+ * @param providerRetryAfterMs - the failure's `Retry-After` hint, when the
+ *   caller's error type carries one.
+ * @param attempt - the failing request's 1-based number.
+ * @param random - uniform [0, 1) source; overridden only by tests.
+ * @returns the delay to sleep before the next attempt.
+ */
+export function retryDelayMs(
+  policy: ResolvedRetryPolicy,
+  providerRetryAfterMs: number | undefined,
+  attempt: number,
+  random: () => number = Math.random,
+): number {
+  const base = typeof providerRetryAfterMs === 'number' && Number.isFinite(providerRetryAfterMs) && providerRetryAfterMs > 0
+    ? Math.min(providerRetryAfterMs, policy.maxDelayMs)
+    : Math.min(policy.initialDelayMs * 2 ** (attempt - 1), policy.maxDelayMs)
+  const jitter = base * policy.jitterRatio
+  return Math.round(Math.min(Math.max(base + (random() * 2 - 1) * jitter, 0), policy.maxDelayMs))
+}
+
+/**
+ * Sleep one retry delay, resolving early when the request is cancelled.
+ * @param ms - the delay from {@link retryDelayMs}.
+ * @param signal - the request's cancellation signal.
+ */
+export function retrySleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (ms <= 0 || signal?.aborted === true) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = (): void => {
+      if (timer !== undefined) clearTimeout(timer)
+      signal?.removeEventListener('abort', finish)
+      resolve()
+    }
+    timer = setTimeout(finish, ms)
+    signal?.addEventListener('abort', finish, { once: true })
+  })
 }

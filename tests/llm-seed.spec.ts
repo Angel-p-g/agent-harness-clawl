@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  LlmError,
   ReasoningEffortId,
   ToolCallId,
   createAssistantMessage,
@@ -355,6 +356,108 @@ test('adapter streams from the Ark endpoint with bearer auth', async () => {
     assert.equal((init?.headers as Record<string, string>).authorization, 'Bearer test-key')
     assert.equal(JSON.parse(String(init?.body)).model, 'doubao-seed')
     assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'stop' } })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+const RETRY_CONNECTION: SeedConnectionOptions = {
+  ...connection,
+  retryPolicy: resolveRetryPolicy({
+    mode: 'normal',
+    maxRetries: 1,
+    backoff: { initialDelayMs: 10, maxDelayMs: 50, jitterRatio: 0 },
+  }, 'llm-seed retry test'),
+}
+
+const STOP_STREAM = [
+  'data: {"choices":[{"delta":{"content":"hi"}}]}',
+  'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+  'data: [DONE]',
+  '',
+].join('\n\n')
+
+test('adapter retries a transport failure before any chunk is yielded', async () => {
+  const originalFetch = globalThis.fetch
+  let attempts = 0
+  globalThis.fetch = (async () => {
+    attempts += 1
+    if (attempts === 1) throw new Error('fetch failed')
+    return new Response(STOP_STREAM, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }) as typeof fetch
+  try {
+    const adapter = new SeedAdapter({ options: () => RETRY_CONNECTION, resolveApiKey: async () => 'test-key' })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({
+      provider: 'seed',
+      model: 'doubao-seed',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+    })) chunks.push(chunk)
+
+    assert.equal(attempts, 2, 'the failed request was retried once')
+    assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'stop' } })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('adapter gives up after the retry budget is exhausted', async () => {
+  const originalFetch = globalThis.fetch
+  let attempts = 0
+  globalThis.fetch = (async () => {
+    attempts += 1
+    throw new Error('fetch failed')
+  }) as typeof fetch
+  try {
+    const adapter = new SeedAdapter({ options: () => RETRY_CONNECTION, resolveApiKey: async () => 'test-key' })
+    await assert.rejects(
+      async () => {
+        for await (const _chunk of adapter.stream({
+          provider: 'seed',
+          model: 'doubao-seed',
+          messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+        })) {
+          // Drain the failing stream; the rejection surfaces from iteration.
+        }
+      },
+      (error: LlmError) => error.code === 'TRANSPORT' && error.message.includes('transport failed'),
+    )
+    assert.equal(attempts, 2, 'maxRetries 1 issues exactly two requests')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('adapter does not retry after a chunk reached the consumer', async () => {
+  const originalFetch = globalThis.fetch
+  let attempts = 0
+  globalThis.fetch = (async () => {
+    attempts += 1
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'))
+        // Error on a later tick so the piped chain delivers the frame before
+        // the abort; failing inside start() drops the queued chunk entirely.
+        setTimeout(() => controller.error(new Error('connection reset')), 20)
+      },
+    })
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }) as typeof fetch
+  try {
+    const adapter = new SeedAdapter({ options: () => RETRY_CONNECTION, resolveApiKey: async () => 'test-key' })
+    const chunks: StreamChunk[] = []
+    await assert.rejects(
+      async () => {
+        for await (const chunk of adapter.stream({
+          provider: 'seed',
+          model: 'doubao-seed',
+          messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+        })) chunks.push(chunk)
+      },
+      (error: LlmError) => error.code === 'TRANSPORT',
+    )
+    assert.equal(attempts, 1, 'a mid-stream failure is never retried')
+    assert.equal(chunks.some(chunk => chunk.type === 'text-delta'), true)
   } finally {
     globalThis.fetch = originalFetch
   }

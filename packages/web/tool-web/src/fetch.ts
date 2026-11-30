@@ -114,6 +114,16 @@ const WEB_FETCH_MIN_MAX_CHARS = 500
  */
 export const WEB_FETCH_MIN_CONTENT_CHARS = 300
 
+/**
+ * Maximum source characters converted per fetch. Real article pages exceed the
+ * per-call output cap many times over, and slicing the source to that cap would
+ * convert only the `<head>` — the model would see metadata while the article
+ * body never reached it. The provider already caps its decoded body (default
+ * 100,000 characters), so this binds only callers that configure a larger
+ * provider, keeping the synchronous conversion bounded.
+ */
+export const WEB_FETCH_MAX_SOURCE_CHARS = 100_000
+
 /** Model-facing message when a page yields too little visible text. */
 export const WEB_FETCH_EMPTY_CONTENT_MESSAGE = '正文抓取失败，可能遇到反爬或动态渲染，请尝试更换其他URL或直接告知用户。'
 
@@ -172,6 +182,17 @@ export function fetchBodyTextLength(body: WebFetchBody): number {
     .replace(HTML_COMMENT, ' ')
     .replace(HTML_TAG, ' ')) : body.content
   return Array.from(text.replace(/\s+/gu, '')).length
+}
+
+/**
+ * Visible text the model actually receives after HTML→markdown conversion.
+ * Raw stripped HTML can look substantial while the converted markdown is a
+ * few characters — the source cut left only the `<head>`, or turndown failed
+ * and returned the omission marker — so the sufficiency check must measure
+ * the rendered text, not the raw body.
+ */
+function renderedBodyTextLength(body: WebFetchBody): number {
+  return Array.from(renderBody(body, WEB_FETCH_MAX_SOURCE_CHARS).text.replace(/\s+/gu, '')).length
 }
 
 /** Raw model-facing `web-fetch` arguments. */
@@ -398,9 +419,10 @@ interface RenderedFetch {
 /**
  * Render a fetch result to its bounded model-facing text and effective
  * truncation. The single source of both the `render` text and the fetch card's
- * `truncated`, so the card never disagrees with the text the model saw. The cap
- * limits the source prefix processed synchronously, then applies again where the
- * complete output — header, rendered body, and footer — is known.
+ * `truncated`, so the card never disagrees with the text the model saw. The
+ * output cap applies only after conversion, where the complete output — header,
+ * rendered body, and footer — is known; the source itself is bounded by
+ * {@link WEB_FETCH_MAX_SOURCE_CHARS}.
  *
  * Package-internal: the only callers are {@link formatFetchOutput} and
  * {@link fetchMetaFromValue}, both reached through the tool registry, which
@@ -445,7 +467,7 @@ const renderCache = new WeakMap<WebFetchResult, Map<number, RenderedFetch>>()
  */
 function computeFetchOutput(result: WebFetchResult, maxOutputChars: number): RenderedFetch {
   const header = `Fetched ${result.url} (HTTP ${result.statusCode})\n\n${EXTERNAL_WEB_CONTENT_NOTICE}\n\n`
-  const rendered = renderBody(result.body, maxOutputChars)
+  const rendered = renderBody(result.body, WEB_FETCH_MAX_SOURCE_CHARS)
   const prefix = `${header}${rendered.text}`
   const truncated = result.truncated || rendered.sourceTruncated || prefix.length > maxOutputChars
   const full = `${prefix}${truncated ? TRUNCATION_FOOTER : ''}`
@@ -562,7 +584,8 @@ export function presentFetchResult(args: { url: string }, result: ToolResult): W
  * @param timeoutMs - the cooperative tool-call budget (ms) attached as the tool's
  *   `ToolDefinition.timeoutMs` for `@deepseek-ai/dsh-tool-call-timeout-policy` to enforce.
  * @param maxOutputChars - cap on the complete rendered tool output (see
- *   {@link formatFetchOutput}) and on source characters converted synchronously.
+ *   {@link formatFetchOutput}); the conversion source is bounded separately by
+ *   {@link WEB_FETCH_MAX_SOURCE_CHARS}.
  */
 export function applyWebFetchTool(ctx: Context, timeoutMs: number, maxOutputChars: number): void {
   ctx.systemPrompt.section({
@@ -636,7 +659,11 @@ export function applyWebFetchTool(ctx: Context, timeoutMs: number, maxOutputChar
         { url: input.url },
         exec.signal,
       )
-      if (fetchBodyTextLength(result.body) < WEB_FETCH_MIN_CONTENT_CHARS) {
+      // Raw length rejects script-padded shells; rendered length rejects pages
+      // whose model-facing markdown is still tiny (head-only source cut,
+      // conversion failure). A page can pass either check while failing the other.
+      if (fetchBodyTextLength(result.body) < WEB_FETCH_MIN_CONTENT_CHARS
+        || renderedBodyTextLength(result.body) < WEB_FETCH_MIN_CONTENT_CHARS) {
         throw new Error(WEB_FETCH_EMPTY_CONTENT_MESSAGE)
       }
       return {

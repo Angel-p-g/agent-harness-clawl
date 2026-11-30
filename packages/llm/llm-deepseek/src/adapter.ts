@@ -2,6 +2,7 @@
 
 import { attributionHeaders, LlmAdapter, LlmError } from '@dsh-mini/llm'
 import type { GenerateOptions, PreparedAdapterCall, StreamChunk } from '@dsh-mini/llm'
+import { retryDelayMs, retryEligible, retrySleep } from '@dsh-mini/llm'
 import { idleWatchdog, timeoutOf } from '@dsh-mini/timeout'
 import { modelInfo } from './model-info.ts'
 import type { DeepSeekAdapterOptions, DeepSeekConnectionOptions as Connection } from './types.ts'
@@ -41,27 +42,42 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     const consumer = new AbortController()
     const signal = options.signal === undefined ? consumer.signal : AbortSignal.any([consumer.signal, options.signal])
     using watchdog = idleWatchdog(signal, connection.streamIdleTimeoutMs, 'MESSAGES_IDLE')
-    const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() })
+    const policy = connection.retryPolicy
+    let yielded = false
     try {
-      while (true) {
-        const next = await watchdog.next(iterator)
-        if (next.done) return
-        yield next.value
+      for (let attempt = 1; ; attempt += 1) {
+        const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() })
+        try {
+          while (true) {
+            const next = await watchdog.next(iterator)
+            if (next.done) return
+            yielded = true
+            yield next.value
+          }
+        } catch (error) {
+          if (timeoutOf(watchdog.signal, 'MESSAGES_IDLE') !== undefined) throw new LlmError('DeepSeek Messages stream idle timeout', 'TIMEOUT', { cause: error })
+          if (options.signal?.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', { cause: error })
+          if (yielded || !retryEligible(policy, error, attempt)) throw this.transportError(error)
+          const retryAfter = error instanceof LlmError ? error.failure.providerRetryAfterMs : undefined
+          await retrySleep(retryDelayMs(policy, retryAfter, attempt), signal)
+          if (signal.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', { cause: error })
+        } finally {
+          // A retried attempt's iterator already unwound with its error; the
+          // drain covers the watchdog-abandoned case, which must not be awaited.
+          /* v8 ignore next -- the detached drain only rejects while unwinding an abandoned request. */
+          void iterator.return(undefined).catch(() => {})
+        }
       }
-    } catch (error) {
-      if (timeoutOf(watchdog.signal, 'MESSAGES_IDLE') !== undefined) throw new LlmError('DeepSeek Messages stream idle timeout', 'TIMEOUT', { cause: error })
-      if (options.signal?.aborted) throw new LlmError('DeepSeek Messages request aborted', 'ABORTED', { cause: error })
-      if (error instanceof LlmError) throw error
-      const causeMessage = error instanceof Error && error.message !== '' ? error.message : String(error)
-      throw new LlmError(`DeepSeek Messages transport failed: ${causeMessage}`, 'TRANSPORT', { cause: error })
     } finally {
       consumer.abort()
-      // The abort above owns the socket teardown. A demand the deadline abandoned
-      // can stay pending forever, and this generator queues its own return behind
-      // that demand, so awaiting the drain would re-hang the settled outcome.
-      /* v8 ignore next -- the detached drain only rejects while unwinding an abandoned request. */
-      void iterator.return(undefined).catch(() => {})
     }
+  }
+
+  /** Wrap a raw stream fault as TRANSPORT, passing provider errors through. */
+  private transportError(error: unknown): LlmError {
+    if (error instanceof LlmError) return error
+    const causeMessage = error instanceof Error && error.message !== '' ? error.message : String(error)
+    return new LlmError(`DeepSeek Messages transport failed: ${causeMessage}`, 'TRANSPORT', { cause: error })
   }
 
   private async * request(

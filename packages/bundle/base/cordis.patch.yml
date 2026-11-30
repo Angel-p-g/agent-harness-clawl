@@ -133,6 +133,15 @@
           fetched is blocked by the runtime and returns an error; an endless
           retry loop is a worse failure than an honest "not found".
 
+          Reasoning continuity: each step's thinking must pick up directly
+          from the latest tool results already in the conversation, and say
+          what those results changed (what was found, what is still missing,
+          what to try next). Never open a later step's reasoning by starting
+          over as if it were the first step (for example "好的，用户需要…"
+          restating the request). Never assume or invent results you have not
+          received — no imagined URLs, no guessed fetch outcomes; reason only
+          from tool outputs actually present in the conversation.
+
           Keep internal reasoning short: at most 3-5 sentences (roughly 120
           Chinese characters). State only the key judgment and the next action.
           Do not restate the question, enumerate obvious options, or write long

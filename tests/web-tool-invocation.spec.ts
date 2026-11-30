@@ -284,6 +284,78 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
   assert.equal(requests[1]?.url, '/article-mirror')
 })
 
+test('renders the article body even when the HTML source exceeds the output cap', async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    response.end(
+      '<!doctype html><html><head><title>Long head</title>'
+      + `<script>${'x'.repeat(6000)}</script>`
+      + '</head><body><h1>Real article</h1>'
+      + `<p>${'这是正文内容，不会被源码截断丢弃。'.repeat(120)}</p><p>FINALMARKER</p></body></html>`,
+    )
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  assert.ok(address !== null && typeof address === 'object')
+  const url = `http://127.0.0.1:${address.port}/long-article`
+
+  const restoreSessionDir = isolateSessionDir()
+  const { ctx } = await bootProfile({ profile: 'headless', home: false })
+  try {
+    const handle = await ctx.agents.create({
+      sessionId: SessionId(`dsh-${randomUUID()}`),
+      agentOptions: { provider: 'deepseek', model: 'deepseek-flash' },
+      meta: { cwd: process.cwd() },
+    })
+    try {
+      const signal = new AbortController().signal
+      const toolSet = await ctx.tools.resolve({
+        agent: handle.agent,
+        modelSelection: { provider: 'deepseek', model: 'deepseek-flash' },
+        signal,
+      })
+      try {
+        const batch = await ctx.tools.execute({
+          calls: [{
+            type: 'tool-call',
+            id: ToolCallId('call_web_fetch_long'),
+            name: 'web-fetch',
+            arguments: JSON.stringify({ url }),
+          }],
+          signal,
+          agent: handle.agent,
+          toolSet,
+        })
+
+        const outcome = batch.results[0]?.result
+        assert.ok(outcome !== undefined)
+        assert.equal(outcome.isError, false, 'a real article behind a long head must not fail the sufficiency check')
+        const text = outcome.content
+          .filter(block => block.type === 'text')
+          .map(block => block.text)
+          .join('\n')
+        assert.match(text, /# Real article/u)
+        assert.ok(text.includes('FINALMARKER'), 'the source cap keeps the body reachable past the output cap')
+        assert.ok(text.length <= 4000, 'the output cap still bounds the complete rendered text')
+      } finally {
+        toolSet.dispose()
+      }
+    } finally {
+      await handle.dispose()
+    }
+  } finally {
+    await ctx.fiber.dispose()
+    restoreSessionDir()
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections()
+      server.close(() => resolve())
+    })
+  }
+})
+
 test('rejects a second fetch of the same URL within one session', async () => {
   const server = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
