@@ -3,8 +3,8 @@
 | 项 | 内容 |
 |---|---|
 | 状态 | Implemented |
-| 版本 | 0.3 |
-| 日期 | 2026-11-29 |
+| 版本 | 0.4 |
+| 日期 | 2026-11-30 |
 | 风格参考 | Codex CLI 风格的平铺会话流（见参考图） |
 | 关联文档 | [架构设计](architecture.md) · [工具契约](tool-catalog.md) |
 
@@ -202,7 +202,7 @@ DDDD   SSSS  H   H
 | 表格 | 无外框，表头下 1 行 `text.faint` 细分隔线 |
 
 - 助手流式输出时只追加，不重排已完成的行；光标可用 `▍` 或反显块，位于最后一段末尾。
-- 推理内容默认折叠，以 `… 思考` 开头、`text.faint` 显示；展开后缩进 2 列，样式同引用。
+- 推理内容在流式期间实时展开：首行 `… 思考`（`text.faint`），正文缩进 2 列并以 `│`（`text.muted`）引导、正文用 `text.secondary`，末尾跟随 `▍` 光标；结束后折叠为单行 `… 思考 · <耗时>`（`text.faint`）。`Ctrl+T` 切换所有推理块的展开/折叠；折叠态只保留首行。
 
 ### 5.6 回合结束
 
@@ -252,7 +252,7 @@ zhipu/glm-4-flash · ● 思考中 · 待处理 0                    会话 dsh-
 
 ## 6. 状态与动效
 
-- 转录区只追加；已完成的行不重绘、不改变高度。
+- 转录区只追加；已完成的行不重绘、不改变高度。推理块在流式结束时的折叠是显式状态转换，属于唯一例外。
 - 唯一持续动效是输入光标和状态词；工具行保持静态。
 - 若需要活动指示，状态栏的状态词可做 1 Hz 明暗呼吸（`accent` ↔ `text.muted`），不做逐帧 spinner。
 - 耗时文本每 100 ms 更新一次，但只在结果行出现时定稿；不显示实时跳秒。
@@ -269,6 +269,7 @@ zhipu/glm-4-flash · ● 思考中 · 待处理 0                    会话 dsh-
 | `Esc` | 取消当前回合；保留转录与待处理队列 |
 | `Ctrl+C` | 第一次取消当前回合，1 秒内第二次退出 |
 | `Ctrl+D` | 退出 |
+| `Ctrl+T` | 展开/折叠所有推理块 |
 | `PgUp` / `PgDn` | 滚动转录区 |
 | `/help` | 打开键位与命令帮助层 |
 | `/expand` | 展开最近一条工具结果卡片 |
@@ -296,6 +297,7 @@ zhipu/glm-4-flash · ● 思考中 · 待处理 0                    会话 dsh-
 | 转录区滚动 | `ScrollView`（`follow: "end"`） | session / agent 事件 |
 | 输入与多行编辑 | `Editor`（`Composer` 子类补 `>` 提示与 accent 底边） | 本地输入状态 |
 | 助手 Markdown | `Markdown` + `MarkdownTheme` | `agent/assistant-stream` 的 `text-delta` |
+| 推理区 | 自定义 `ReasoningView` | `agent/assistant-stream` 的 `reasoning-delta`、`block-*` |
 | 用户消息条 | 自定义 `UserView`（surface 背景） | `user/message`（session log） |
 | 工具轨迹 | 自定义 `ToolView` | `tool/call`、`tool/result` |
 | 轮次分隔线 | 自定义 `Divider` | `user/message` 块插入点 |
@@ -328,6 +330,7 @@ zhipu/glm-4-flash · ● 思考中 · 待处理 0                    会话 dsh-
 - [ ] 并行工具结果按完成顺序出现，不合并、不重排。
 - [ ] 工具调用与助手回答之间恰好 1 个空行。
 - [ ] 助手正文使用主白色，用户输入使用次级灰，层级一眼可辨。
+- [ ] 推理内容流式时实时展开，结束后折叠为单行，`Ctrl+T` 可切换。
 - [ ] 底栏始终可见：输入条、1 行青绿分隔线、单行状态栏。
 - [ ] 状态栏始终包含 `provider/model`、状态词、`待处理 N` 与会话 ID。
 - [ ] 每轮用户消息前有 1 行 `text.faint` 分隔线，首轮除外。

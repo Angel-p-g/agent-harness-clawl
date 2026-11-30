@@ -35,7 +35,7 @@ export interface TuiOptions {
   onExit: () => Promise<void>
 }
 
-type EntryKind = 'banner' | 'user' | 'assistant' | 'tool' | 'notice'
+type EntryKind = 'banner' | 'user' | 'reasoning' | 'assistant' | 'tool' | 'notice'
 
 type TurnState = 'ready' | 'cancelled' | 'error'
 
@@ -48,7 +48,7 @@ const WORDMARK = [
 ]
 
 const HINTS = '/help 帮助 · Esc 取消 · Ctrl+C 取消或退出 · Shift+Enter 换行'
-const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /exit 退出`
+const HELP = `${HINTS} · Ctrl+D 退出 · Ctrl+T 展开/折叠思考过程 · PgUp/PgDn 滚动 · /exit 退出`
 
 /** One interactive TUI instance. */
 export class Tui {
@@ -60,6 +60,10 @@ export class Tui {
   private readonly disposers: Array<() => void> = []
 
   private lastKind: EntryKind | undefined
+  private reasoning: ReasoningView | undefined
+  private reasoningSpacer: Spacer | undefined
+  private reasoningPrevious: EntryKind | undefined
+  private showThinking = false
   private assistant: AssistantView | undefined
   private assistantSpacer: Spacer | undefined
   private assistantPrevious: EntryKind | undefined
@@ -151,6 +155,11 @@ export class Tui {
       this.requestRender()
       return { consume: true }
     }
+    if (matchesKey(data, 'ctrl+t')) {
+      this.showThinking = !this.showThinking
+      this.requestRender(true)
+      return { consume: true }
+    }
     return undefined
   }
 
@@ -167,6 +176,13 @@ export class Tui {
       }
       case 'assistant/message': {
         if (!historical) break
+        const reasoning = reasoningOf(event.data.message)
+        if (reasoning.length > 0) {
+          const view = new ReasoningView(this.palette, () => this.showThinking, false)
+          view.push(reasoning)
+          view.finish()
+          this.addBlock(view, 'reasoning')
+        }
         const text = textOf(event.data.message)
         if (text.length === 0) break
         const view = new AssistantView(this.palette)
@@ -201,10 +217,8 @@ export class Tui {
           if (view.state === 'running') view.finish('error', event.time, '本轮已结束')
         }
         this.runningTools = 0
-        this.assistant?.finish()
-        this.assistant = undefined
-        this.assistantSpacer = undefined
-        this.assistantPrevious = undefined
+        this.finishReasoning()
+        this.finishAssistant()
         const reason = event.data.reason
         if (historical) break
         if (reason.kind === 'completed') {
@@ -233,18 +247,32 @@ export class Tui {
 
   private onFrame(frame: AssistantStreamFrame): void {
     if (frame.type === 'start') {
-      this.appendAssistant()
+      this.finishReasoning()
+      this.finishAssistant()
     } else if (frame.type === 'chunk') {
-      if (frame.chunk.type === 'text-delta') this.assistant?.push(frame.chunk.text)
-    } else {
-      const assistant = this.assistant
-      if (assistant !== undefined) {
-        assistant.finish()
-        if (assistant.empty) this.removeAssistant()
-        this.assistant = undefined
-        this.assistantSpacer = undefined
-        this.assistantPrevious = undefined
+      const chunk = frame.chunk
+      switch (chunk.type) {
+        case 'block-start':
+          if (chunk.blockType === 'reasoning') this.appendReasoning()
+          else if (chunk.blockType === 'tool-call') this.finishReasoning()
+          break
+        case 'reasoning-delta':
+          this.appendReasoning().push(chunk.text)
+          break
+        case 'text-delta':
+          this.finishReasoning()
+          this.appendAssistant().push(chunk.text)
+          break
+        case 'block-end':
+          if (chunk.block.type === 'reasoning') this.finishReasoning()
+          else if (chunk.block.type === 'text') this.finishAssistant()
+          break
+        default:
+          break
       }
+    } else {
+      this.finishReasoning()
+      this.finishAssistant()
     }
     this.requestRender()
   }
@@ -253,11 +281,45 @@ export class Tui {
     this.addBlock(new UserView(text, this.palette), 'user')
   }
 
-  private appendAssistant(): void {
+  private appendReasoning(): ReasoningView {
+    if (this.reasoning !== undefined) return this.reasoning
+    const view = new ReasoningView(this.palette, () => this.showThinking)
+    this.reasoningPrevious = this.lastKind
+    this.reasoningSpacer = this.addBlock(view, 'reasoning')
+    this.reasoning = view
+    return view
+  }
+
+  private finishReasoning(): void {
+    const reasoning = this.reasoning
+    if (reasoning === undefined) return
+    reasoning.finish()
+    if (reasoning.empty) {
+      this.transcript.removeChild(reasoning)
+      if (this.reasoningSpacer !== undefined) this.transcript.removeChild(this.reasoningSpacer)
+      this.lastKind = this.reasoningPrevious
+    }
+    this.reasoning = undefined
+    this.reasoningSpacer = undefined
+    this.reasoningPrevious = undefined
+  }
+
+  private appendAssistant(): AssistantView {
     const view = new AssistantView(this.palette)
     this.assistantPrevious = this.lastKind
     this.assistantSpacer = this.addBlock(view, 'assistant')
     this.assistant = view
+    return view
+  }
+
+  private finishAssistant(): void {
+    const assistant = this.assistant
+    if (assistant === undefined) return
+    assistant.finish()
+    if (assistant.empty) this.removeAssistant()
+    this.assistant = undefined
+    this.assistantSpacer = undefined
+    this.assistantPrevious = undefined
   }
 
   private removeAssistant(): void {
@@ -344,8 +406,8 @@ export class Tui {
     return '○'
   }
 
-  private requestRender(): void {
-    if (!this.closed) this.tui.requestRender()
+  private requestRender(force = false): void {
+    if (!this.closed) this.tui.requestRender(force)
   }
 
   /** Restore the terminal and dispose the owning process. */
@@ -492,6 +554,57 @@ class ToolView implements Component {
   }
 }
 
+/** Streaming reasoning; expanded live, folded to one faint line once settled. */
+export class ReasoningView implements Component {
+  private text = ''
+  private streaming = true
+  private endedAt: number | undefined
+  private readonly startedAt = Date.now()
+
+  constructor(
+    private readonly palette: Palette,
+    private readonly expanded: () => boolean,
+    private readonly timed = true,
+  ) {}
+
+  push(delta: string): void {
+    this.text += delta
+  }
+
+  finish(): void {
+    if (!this.streaming) return
+    this.streaming = false
+    this.endedAt = Date.now()
+  }
+
+  get empty(): boolean {
+    return this.text.trim().length === 0
+  }
+
+  invalidate(): void {}
+
+  render(width: number): string[] {
+    const paddingX = 2
+    const contentWidth = Math.max(1, width - paddingX * 2)
+    const padding = ' '.repeat(paddingX)
+    const cell = (text: string): string => `${padding}${truncateToWidth(text, contentWidth, '…', true)}${padding}`
+    const header = cell(`${this.palette.faint('… 思考')}${this.duration()}`)
+    if (!this.streaming && !this.expanded()) return [header]
+    const bodyWidth = Math.max(1, contentWidth - 4)
+    const body = wrapText(this.text.trim(), bodyWidth)
+    if (this.streaming) body[body.length - 1] = `${body.at(-1)}${this.palette.accent('▍')}`
+    return [
+      header,
+      ...body.map(line => cell(`  ${this.palette.muted('│')} ${this.palette.secondary(line)}`)),
+    ]
+  }
+
+  private duration(): string {
+    if (!this.timed || this.endedAt === undefined) return ''
+    return this.palette.faint(` · ${formatDuration(this.endedAt - this.startedAt)}`)
+  }
+}
+
 /** Markdown answer with a hanging `●` bullet and a streaming cursor. */
 class AssistantView implements Component {
   private text = ''
@@ -542,6 +655,13 @@ function shortSessionId(id: string, length: number): string {
 function textOf(message: AssistantMessage): string {
   return message.content
     .map(block => block.type === 'text' ? block.text : '')
+    .filter(text => text.length > 0)
+    .join('\n')
+}
+
+function reasoningOf(message: AssistantMessage): string {
+  return message.content
+    .map(block => block.type === 'reasoning' ? block.text : '')
     .filter(text => text.length > 0)
     .join('\n')
 }

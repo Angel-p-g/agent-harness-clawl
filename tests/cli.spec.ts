@@ -6,6 +6,7 @@ import { bootProfile } from '../apps/cli/src/boot.ts'
 import { parseArgs } from '../apps/cli/src/args.ts'
 import { displayWidth, stripAnsi, truncate } from '../apps/cli/src/format.ts'
 import { createEditorTheme, createMarkdownTheme, createPalette } from '../apps/cli/src/theme.ts'
+import { ReasoningView } from '../apps/cli/src/tui.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
 
 test('parseArgs defaults to the headless profile', () => {
@@ -52,6 +53,27 @@ test('pi-tui themes resolve through the shared palette', () => {
   const plain = createMarkdownTheme(createPalette('none'))
   assert.equal(plain.code('x'), 'x')
   assert.equal(plain.link('x'), 'x')
+})
+
+test('reasoning streams expanded, then folds to one faint line', () => {
+  const palette = createPalette('none')
+  let expanded = false
+  const view = new ReasoningView(palette, () => expanded)
+  view.push('先分析问题')
+
+  const streaming = view.render(30).map(stripAnsi)
+  assert.match(streaming[0]!, /^ {2}… 思考\s*$/u)
+  assert.ok(streaming[1]!.includes('│ 先分析问题▍'))
+
+  view.finish()
+  const folded = view.render(30).map(stripAnsi)
+  assert.equal(folded.length, 1)
+  assert.match(folded[0]!, /^ {2}… 思考 · \d+ ms\s*$/u)
+
+  expanded = true
+  const reopened = view.render(30).map(stripAnsi)
+  assert.ok(reopened.length > 1)
+  assert.ok(reopened[1]!.includes('│ 先分析问题'))
 })
 
 test('bootProfile starts every plugin and resolves agent tools', async () => {
