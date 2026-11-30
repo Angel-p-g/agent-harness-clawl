@@ -29,4 +29,7 @@ test('registers the web tools under kebab-case command names', () => {
 
   assert.deepEqual(tools.map(tool => tool.name), ['web-search', 'web-fetch'])
   assert.deepEqual(sections, ['tool:web-search', 'tool:web-fetch'])
+  const fetch = tools.find(tool => tool.name === 'web-fetch')
+  assert.match(fetch?.description ?? '', /full page content/u)
+  assert.match(fetch?.description ?? '', /verify facts/u)
 })

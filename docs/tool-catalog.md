@@ -115,11 +115,16 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 模型可见文本由 `output.render` 生成：来源逐条渲染为 Markdown 链接，并附带摘要或
 snippet；文本开头有外部不可信内容提示，结尾要求模型引用 URL。
 
+摘要只用于筛选来源。系统提示词要求模型在摘要不足以完整回答、或需要核对具体细节与
+数据时，必须从结果中挑选 1–3 个最相关 URL 继续调用 `web-fetch` 读取正文，不能仅凭
+摘要编造答案。
+
 ## `web-fetch`
 
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider（基础 bundle 默认
 `web-fetch-tavily`，调用 Tavily Extract）。超时和输出上限是部署配置，不是模型参数。
-fetch 当前只选择一个 provider，没有 `searchFallbacks` 那样的降级链。
+fetch 当前只选择一个 provider，没有 `searchFallbacks` 那样的降级链。工具描述明确要求
+模型在需要深度阅读文章或核对事实时使用它，而不是只依赖搜索摘要。
 
 参数：
 
