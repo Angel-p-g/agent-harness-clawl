@@ -42,6 +42,8 @@ test('truncate keeps ANSI styling and respects the column budget', () => {
 
 test('pi-tui themes resolve through the shared palette', () => {
   const palette = createPalette('truecolor')
+  assert.ok(!palette.user('x').includes('\x1b[48;'))
+  assert.ok(palette.code('x').includes('\x1b[48;'))
   const markdown = createMarkdownTheme(palette)
   assert.equal(markdown.code('x'), palette.code('x'))
   assert.equal(markdown.link('x'), palette.link('x'))

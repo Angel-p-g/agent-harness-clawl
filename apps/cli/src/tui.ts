@@ -567,8 +567,8 @@ class Composer extends Editor {
     if (width < 8) return super.render(width)
     const inner = super.render(width - 5)
     const content = inner.slice(1, -1).map((line, index) => {
-      const prompt = index === 0 ? this.palette.inputMuted('>') : this.palette.input(' ')
-      return `${this.palette.faint('│')}${this.palette.input(' ')}${prompt}${this.palette.input(line)}${this.palette.input(' ')}${this.palette.faint('│')}`
+      const prompt = index === 0 ? this.palette.muted('>') : ' '
+      return `${this.palette.faint('│')} ${prompt}${this.palette.user(line)} ${this.palette.faint('│')}`
     })
     const border = (left: string, right: string): string =>
       this.palette.faint(`${left}${'─'.repeat(Math.max(0, width - 2))}${right}`)
@@ -576,7 +576,7 @@ class Composer extends Editor {
   }
 }
 
-/** Full-width user message band with a `>` prompt and a hanging indent. */
+/** User message row with a `>` prompt and a hanging indent. */
 class UserView implements Component {
   constructor(
     private readonly text: string,
@@ -588,11 +588,11 @@ class UserView implements Component {
   render(width: number): string[] {
     const contentWidth = Math.max(1, width - 4)
     const lines = wrapText(this.text, contentWidth, '> ', '  ')
-    const band = (line: string): string => {
+    const row = (line: string): string => {
       const padded = truncateToWidth(line, contentWidth, '…', true)
-      return `  ${this.palette.bandMuted(padded.slice(0, 2))}${this.palette.band(padded.slice(2))}  `
+      return `  ${this.palette.muted(padded.slice(0, 2))}${this.palette.user(padded.slice(2))}  `
     }
-    return [band(''), ...lines.map(line => band(line)), band('')]
+    return [row(''), ...lines.map(line => row(line)), row('')]
   }
 }
 
