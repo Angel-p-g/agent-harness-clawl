@@ -68,7 +68,41 @@ export function splitThink(text: string): ThinkSplit {
   const filter = new ThinkTagFilter()
   const first = filter.push(text)
   const last = filter.flush()
-  return { text: first.text + last.text, reasoning: first.reasoning + last.reasoning }
+  return {
+    text: stripToolPayloads(first.text + last.text),
+    reasoning: stripToolPayloads(first.reasoning + last.reasoning),
+  }
+}
+
+/**
+ * Remove provider wire payloads that some models serialize into the content
+ * channel. GLM-Z1, for example, may emit a complete `choices[0]` object
+ * containing `finish_reason: "tool_calls"` and `tool_calls: [...]`.
+ * Complete JSON is checked structurally; an unfinished candidate is held
+ * back rather than rendering half of it.
+ */
+export function stripToolPayloads(text: string): string {
+  let output = ''
+  let cursor = 0
+  while (cursor < text.length) {
+    const start = text.indexOf('{', cursor)
+    if (start < 0) return output + text.slice(cursor)
+    output += text.slice(cursor, start)
+    if (!payloadStart(text, start)) {
+      output += '{'
+      cursor = start + 1
+      continue
+    }
+    const end = objectEnd(text, start)
+    if (end < 0) {
+      // Hold an unfinished payload instead of rendering the first half of it.
+      return output
+    }
+    const candidate = text.slice(start, end + 1)
+    if (!isToolPayload(candidate)) output += candidate
+    cursor = end + 1
+  }
+  return output
 }
 
 /** `web-search(query="…")` style label; never exposes raw JSON. */
@@ -87,6 +121,60 @@ export function toolResultChars(content: readonly { type: string; text?: string 
 /** One-decimal seconds for the status bar, e.g. `2.6s`. */
 export function formatElapsed(milliseconds: number): string {
   return `${Math.max(0, milliseconds / 1000).toFixed(1)}s`
+}
+
+const PAYLOAD_START = /^\{\s*"(?:index|finish_reason|tool_calls|choices|id|delta)"\s*:/u
+const TOOL_PAYLOAD_TEXT = /"(?:finish_reason|tool_calls)"\s*:/u
+
+function payloadStart(text: string, start: number): boolean {
+  return PAYLOAD_START.test(text.slice(start, start + 40))
+}
+
+function objectEnd(text: string, start: number): number {
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let index = start; index < text.length; index++) {
+    const char = text[index]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') inString = true
+    else if (char === '{') depth++
+    else if (char === '}') {
+      depth--
+      if (depth === 0) return index
+    }
+  }
+  return -1
+}
+
+function isToolPayload(candidate: string): boolean {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(candidate)
+  } catch {
+    return isToolPayloadText(candidate)
+  }
+  return hasToolPayload(parsed, 0)
+}
+
+function hasToolPayload(value: unknown, depth: number): boolean {
+  if (depth > 3 || typeof value !== 'object' || value === null) return false
+  if (Array.isArray(value)) return value.some(item => hasToolPayload(item, depth + 1))
+  const record = value as Record<string, unknown>
+  if (record.finish_reason === 'tool_calls') return true
+  if (Array.isArray(record.tool_calls)) return true
+  return hasToolPayload(record.delta, depth + 1)
+    || hasToolPayload(record.message, depth + 1)
+    || hasToolPayload(record.choices, depth + 1)
+}
+
+function isToolPayloadText(text: string): boolean {
+  return TOOL_PAYLOAD_TEXT.test(text)
 }
 
 function partialTagStart(buffer: string, closing: boolean): number {

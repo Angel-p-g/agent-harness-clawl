@@ -316,7 +316,7 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 
 ## 运行时要求
 
-- `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-z1-flash`，推理过程见 `reasoning_content`）
+- `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-z1-flash`，推理过程见 `reasoning_content`；该模型偶发把 tool-call 对象写进正文，适配器会自动恢复为工具调用）
 - `TAVILY_API_KEY`：Tavily Search（`web-search`）与 Extract（`web-fetch`）凭据；缺失时这两个工具在该步隐藏
 - `DEEPSEEK_API_KEY`：DeepSeek 模型
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型

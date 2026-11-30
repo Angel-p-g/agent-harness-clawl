@@ -110,6 +110,13 @@ test('bootProfile starts every plugin and resolves agent tools', async () => {
       assert.ok(entries.some(entry => entry.id === 'tool-executor-native'))
       assert.equal(ctx.llm.listProviders().find(provider => provider.id === 'zhipu')?.name, 'Zhipu GLM')
 
+      const prompt = await ctx.systemPrompt.assemble()
+      const prefix = prompt.sections.find(section => section.name === 'deployment:persona-prefix')?.text ?? ''
+      const suffix = prompt.sections.find(section => section.name === 'deployment:persona-suffix')?.text ?? ''
+      assert.match(prefix, /well-structured Markdown/u)
+      assert.match(suffix, /Simplified Chinese/u)
+      assert.match(suffix, /Keep internal reasoning short/u)
+
       const handle = await ctx.agents.create({
         sessionId: SessionId(`dsh-${randomUUID()}`),
         agentOptions: { provider: 'deepseek', model: 'deepseek-flash' },

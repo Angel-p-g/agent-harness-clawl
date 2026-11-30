@@ -172,6 +172,66 @@ test('translate assembles streamed tool arguments', async () => {
   ])
 })
 
+test('translate recovers tool calls embedded in content', async () => {
+  const embedded = JSON.stringify({
+    index: 0,
+    finish_reason: 'tool_calls',
+    delta: {
+      role: 'assistant',
+      tool_calls: [{
+        id: 'call_1',
+        index: 0,
+        type: 'function',
+        function: { name: 'web-search', arguments: '{"queries":["x"]}' },
+      }],
+    },
+  })
+  const chunks = await collect(eventStream([
+    { choices: [{ delta: { content: `>\n${embedded}` } }] },
+    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+    DONE,
+  ]))
+
+  assert.deepEqual(chunks, [
+    { type: 'block-start', index: 0, blockType: 'tool-call' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', name: 'web-search', argumentsDelta: '' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', argumentsDelta: '{"queries":["x"]}' },
+    {
+      type: 'block-end',
+      index: 0,
+      block: { type: 'tool-call', id: 'call_1', name: 'web-search', arguments: '{"queries":["x"]}' },
+    },
+    { type: 'finish', reason: { kind: 'tool-calls' } },
+  ])
+})
+
+test('translate preserves a split think-tag close before an embedded tool call', async () => {
+  const embedded = JSON.stringify({
+    index: 0,
+    finish_reason: 'tool_calls',
+    delta: {
+      tool_calls: [{
+        id: 'call_1',
+        index: 0,
+        type: 'function',
+        function: { name: 'read', arguments: '{"file_path":"package.json"}' },
+      }],
+    },
+  })
+  const chunks = await collect(eventStream([
+    { choices: [{ delta: { content: '<think>想</' } }] },
+    { choices: [{ delta: { content: 'think' } }] },
+    { choices: [{ delta: { content: `>\n${embedded}` } }] },
+    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+    DONE,
+  ]))
+
+  let text = ''
+  for (const chunk of chunks) if (chunk.type === 'text-delta') text += chunk.text
+  assert.equal(text, '<think>想</think>\n')
+  assert.ok(chunks.some(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call'))
+})
+
 test('translate reports a filtered response as an error finish', async () => {
   const chunks = await collect(eventStream([
     { choices: [{ delta: { content: 'partial' } }] },

@@ -20,7 +20,7 @@ import {
   type TUI,
 } from '@earendil-works/pi-tui'
 import { displayWidth, formatDuration, wrapText } from './format.ts'
-import { ThinkTagFilter, formatElapsed, formatToolCall, splitThink, toolResultChars } from './present.ts'
+import { ThinkTagFilter, formatElapsed, formatToolCall, splitThink, stripToolPayloads, toolResultChars } from './present.ts'
 import { createEditorTheme, createMarkdownTheme, type Palette } from './theme.ts'
 
 /** Construction options for {@link Tui}. */
@@ -725,7 +725,7 @@ export class ReasoningView implements Component {
   }
 
   get empty(): boolean {
-    return this.text.trim().length === 0
+    return stripToolPayloads(this.text).trim().length === 0
   }
 
   invalidate(): void {}
@@ -739,7 +739,7 @@ export class ReasoningView implements Component {
       `${this.palette.muted('├─ 🤔 [思考]')}${this.duration()}`,
     )
     const bodyWidth = Math.max(1, contentWidth - 4)
-    const body = wrapText(this.text.trim(), bodyWidth)
+    const body = wrapText(stripToolPayloads(this.text).trim(), bodyWidth)
     const lines = body.map(line => cell(`  ${this.palette.faint(`│ ${line}`)}`))
     if (this.streaming) lines[lines.length - 1] = cell(`  ${this.palette.faint(`│ ${body.at(-1)}`)}${this.palette.accent('▍')}`)
     return [header, ...lines]
@@ -775,7 +775,7 @@ class AssistantView implements Component {
   }
 
   get empty(): boolean {
-    return this.text.trim().length === 0
+    return stripToolPayloads(this.text).trim().length === 0
   }
 
   invalidate(): void {
@@ -789,7 +789,7 @@ class AssistantView implements Component {
 
   private sync(): void {
     const cursor = this.streaming ? this.palette.accent('▍') : ''
-    this.markdown.setText(`${this.text}${cursor}`)
+    this.markdown.setText(`${stripToolPayloads(this.text)}${cursor}`)
   }
 }
 

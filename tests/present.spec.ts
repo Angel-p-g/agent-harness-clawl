@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ThinkTagFilter, formatToolCall, splitThink, toolResultChars } from '../apps/cli/src/present.ts'
+import { ThinkTagFilter, formatToolCall, splitThink, stripToolPayloads, toolResultChars } from '../apps/cli/src/present.ts'
 
 test('splitThink moves think tags out of the answer', () => {
   assert.deepEqual(splitThink('前言<think>推理</think>正文'), { text: '前言正文', reasoning: '推理' })
@@ -32,4 +32,33 @@ test('toolResultChars counts visible text only', () => {
     { type: 'image' },
     { type: 'text', text: 'de' },
   ]), 5)
+})
+
+test('provider tool-call payloads never reach the transcript', () => {
+  const payload = JSON.stringify({
+    index: 0,
+    finish_reason: 'tool_calls',
+    delta: {
+      role: 'assistant',
+      tool_calls: [{
+        id: 'call_1',
+        index: 0,
+        type: 'function',
+        function: { name: 'web-search', arguments: '{"queries":["北京天气"]}' },
+      }],
+    },
+  })
+  assert.equal(stripToolPayloads(`前言\n${payload}\n结论`), '前言\n\n结论')
+  assert.deepEqual(splitThink(`<think>思考</think>\n${payload}\n结论`), {
+    text: '\n\n结论',
+    reasoning: '思考',
+  })
+  assert.equal(
+    stripToolPayloads(`{"id":"x","choices":[{"finish_reason":"tool_calls","delta":{"tool_calls":[]}}]}`),
+    '',
+  )
+  assert.equal(stripToolPayloads('前言\n{"index":0,"finish_reason":"tool_calls"'), '前言\n')
+  assert.equal(stripToolPayloads('前言\n{"index":0,"finish_reason":"tool_'), '前言\n')
+  assert.equal(stripToolPayloads('前言\n{"index":0,"finish_reason":"tool_calls","delta":{"tool_calls":[]}}'), '前言\n')
+  assert.equal(stripToolPayloads('示例：{"id": 1, "name": "x"}'), '示例：{"id": 1, "name": "x"}')
 })

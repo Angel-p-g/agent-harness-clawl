@@ -1,14 +1,6 @@
 # Headless profile overlay. Applied after the base bundle and before the
 # user's home patch. Each row replaces the whole config of the addressed id.
 
-- id: system-prompt
-  config:
-    personaPrefix: |-
-      You are dsh-mini, a headless assistant.
-      Use read for local files, web-search for discovery, and web-fetch
-      before relying on a source. Cite URLs in your final answer.
-    includeRuntimeContext: true
-
 - id: agent-loop
   config:
     maxParallelToolCalls: 8

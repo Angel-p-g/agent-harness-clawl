@@ -172,7 +172,7 @@ adapter.prepare(modelSelection) → PreparedCall
 PreparedCall.stream(messages, tools, signal) → AsyncIterable<StreamChunk>
 ```
 
-`StreamChunk` 统一表达文本增量、推理增量、工具调用增量、usage 与结束原因。`llm-deepseek` 映射 Anthropic Messages；`llm-seed` 映射 OpenAI Chat Completions，基础 bundle 用同一插件加载 `seed`（豆包）与 `zhipu`（智谱 GLM）两个 provider 路由。
+`StreamChunk` 统一表达文本增量、推理增量、工具调用增量、usage 与结束原因。`llm-deepseek` 映射 Anthropic Messages；`llm-seed` 映射 OpenAI Chat Completions，基础 bundle 用同一插件加载 `seed`（豆包）与 `zhipu`（智谱 GLM）两个 provider 路由。GLM-Z1 有时会把完整的 choice 对象（含 `finish_reason: "tool_calls"` 与 `tool_calls`）序列化进 `delta.content`；`llm-seed` 会识别并恢复为正常的 tool call，避免 wire JSON 进入会话和 TUI。
 
 ### FS seam
 

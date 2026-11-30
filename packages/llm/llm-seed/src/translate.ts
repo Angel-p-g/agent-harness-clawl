@@ -75,6 +75,103 @@ function stopReason(raw: unknown): FinishReason {
   }
 }
 
+interface EmbeddedToolCall {
+  index: number
+  id: string
+  name: string
+  arguments: string
+}
+
+const EMBEDDED_START = /^\{\s*"(?:index|finish_reason|tool_calls|choices|id|delta)"\s*:/u
+
+/**
+ * GLM-Z1 sometimes serializes a complete choice object into `delta.content`
+ * instead of filling `delta.tool_calls`. Recover those calls so the agent
+ * executes them and the wire JSON never reaches the transcript. Only a
+ * content chunk that consists solely of the payload (plus a stray `>`) is
+ * treated this way, so JSON shown inside a normal answer is never executed.
+ */
+function embeddedToolCalls(
+  content: string,
+  keepPrefix: boolean,
+): { text: string; calls: EmbeddedToolCall[] } | undefined {
+  let cursor = 0
+  while (cursor < content.length) {
+    const start = content.indexOf('{', cursor)
+    if (start < 0) return undefined
+    if (!EMBEDDED_START.test(content.slice(start, start + 40))) {
+      cursor = start + 1
+      continue
+    }
+    const end = objectEnd(content, start)
+    if (end < 0) return undefined
+    const calls = embeddedCalls(content.slice(start, end + 1))
+    const visible = content.slice(0, start) + content.slice(end + 1)
+    if (calls !== undefined && /^[\s>]*$/u.test(visible)) {
+      return { text: keepPrefix ? visible : '', calls }
+    }
+    cursor = end + 1
+  }
+  return undefined
+}
+
+function objectEnd(text: string, start: number): number {
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let index = start; index < text.length; index++) {
+    const char = text[index]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') inString = true
+    else if (char === '{') depth++
+    else if (char === '}') {
+      depth--
+      if (depth === 0) return index
+    }
+  }
+  return -1
+}
+
+function embeddedCalls(candidate: string): EmbeddedToolCall[] | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(candidate)
+  } catch {
+    return undefined
+  }
+  if (!isObject(parsed) || parsed.finish_reason !== 'tool_calls') return undefined
+  const container = isObject(parsed.delta) ? parsed.delta : isObject(parsed.message) ? parsed.message : parsed
+  const rawCalls = container.tool_calls
+  if (!Array.isArray(rawCalls) || rawCalls.length === 0) return undefined
+  const calls: EmbeddedToolCall[] = []
+  for (let position = 0; position < rawCalls.length; position++) {
+    const rawCall = rawCalls[position]
+    if (!isObject(rawCall) || !isObject(rawCall.function)) return undefined
+    const id = typeof rawCall.id === 'string' ? rawCall.id : ''
+    const name = typeof rawCall.function.name === 'string' ? rawCall.function.name : ''
+    if (id.length === 0 || name.length === 0) return undefined
+    const index = Number.isSafeInteger(rawCall.index) && (rawCall.index as number) >= 0
+      ? rawCall.index as number
+      : position
+    calls.push({
+      index,
+      id,
+      name,
+      arguments: typeof rawCall.function.arguments === 'string' ? rawCall.function.arguments : '',
+    })
+  }
+  return calls
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 /**
  * Translate decoded provider events into the Harness stream protocol.
  * @param events - framed, decoded provider events in arrival order.
@@ -122,12 +219,43 @@ export async function* translate(events: AsyncIterable<SeedEvent>): AsyncGenerat
       if (content !== undefined && content !== null) {
         if (typeof content !== 'string') return malformed('delta.content must be a string')
         if (content.length > 0) {
-          if (textBlock === undefined) {
-            textBlock = open({ type: 'text', text: '' })
-            yield { type: 'block-start', index: textBlock.index, blockType: 'text' }
+          const embedded = embeddedToolCalls(
+            content,
+            textBlock !== undefined && /<\/(?:think|thinking|reasoning)$/iu.test(textBlock.content.text),
+          )
+          if (embedded !== undefined) {
+            if (embedded.text.length > 0) {
+              if (textBlock === undefined) {
+                textBlock = open({ type: 'text', text: '' })
+                yield { type: 'block-start', index: textBlock.index, blockType: 'text' }
+              }
+              textBlock.content.text += embedded.text
+              yield { type: 'text-delta', index: textBlock.index, text: embedded.text }
+            }
+            for (const call of embedded.calls) {
+              let block = toolBlocks.get(call.index)
+              if (block === undefined) {
+                block = open({ type: 'tool-call', id: ToolCallId(call.id), name: call.name, arguments: '' })
+                toolBlocks.set(call.index, block)
+                yield { type: 'block-start', index: block.index, blockType: 'tool-call' }
+                yield { type: 'tool-call-delta', index: block.index, id: block.content.id, name: block.content.name, argumentsDelta: '' }
+              } else {
+                if (call.id !== block.content.id) return malformed('tool call id changed mid-stream')
+                if (call.name !== block.content.name) return malformed('tool name changed mid-stream')
+              }
+              if (call.arguments.length > 0) {
+                block.json += call.arguments
+                yield { type: 'tool-call-delta', index: block.index, id: block.content.id, argumentsDelta: call.arguments }
+              }
+            }
+          } else {
+            if (textBlock === undefined) {
+              textBlock = open({ type: 'text', text: '' })
+              yield { type: 'block-start', index: textBlock.index, blockType: 'text' }
+            }
+            textBlock.content.text += content
+            yield { type: 'text-delta', index: textBlock.index, text: content }
           }
-          textBlock.content.text += content
-          yield { type: 'text-delta', index: textBlock.index, text: content }
         }
       }
       if (delta.tool_calls !== undefined && delta.tool_calls !== null) {

@@ -15,9 +15,6 @@
   → --patch 覆盖
 ```
 
-本 profile 演示两件事：
-
-1. profile 可以覆盖 bundle 中的行（`system-prompt`、`agent-loop`）。
-2. 覆盖是整行替换：`system-prompt` 的 `includeRuntimeContext` 必须重述。
+本 profile 演示 profile 可以覆盖 bundle 中的行（`agent-loop`）。覆盖是整行替换：被覆盖行的所有配置都要重述，不能只写需要改的字段。
 
 后续可以增加 `profiles/sdk`、`profiles/web`，而不改任何 package。
