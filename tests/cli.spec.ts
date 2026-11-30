@@ -55,25 +55,22 @@ test('pi-tui themes resolve through the shared palette', () => {
   assert.equal(plain.link('x'), 'x')
 })
 
-test('reasoning streams expanded, then folds to one faint line', () => {
+test('reasoning streams dim above the answer and stays visible', () => {
   const palette = createPalette('none')
-  let expanded = false
-  const view = new ReasoningView(palette, () => expanded)
+  const view = new ReasoningView(palette, false)
   view.push('先分析问题')
+  assert.equal(view.empty, false)
 
   const streaming = view.render(30).map(stripAnsi)
-  assert.match(streaming[0]!, /^ {2}… 思考\s*$/u)
+  assert.match(streaming[0]!, /^ {2}🤔 思考中\s*$/u)
   assert.ok(streaming[1]!.includes('│ 先分析问题▍'))
 
   view.finish()
-  const folded = view.render(30).map(stripAnsi)
-  assert.equal(folded.length, 1)
-  assert.match(folded[0]!, /^ {2}… 思考 · \d+ ms\s*$/u)
-
-  expanded = true
-  const reopened = view.render(30).map(stripAnsi)
-  assert.ok(reopened.length > 1)
-  assert.ok(reopened[1]!.includes('│ 先分析问题'))
+  const settled = view.render(30).map(stripAnsi)
+  assert.match(settled[0]!, /^ {2}🤔 思考\s*$/u)
+  assert.ok(settled[1]!.includes('│ 先分析问题'))
+  assert.match(settled.at(-1)!, /^ {2}─+ {2}$/u)
+  assert.ok(!settled.join('\n').includes('▍'))
 })
 
 test('bootProfile starts every plugin and resolves agent tools', async () => {

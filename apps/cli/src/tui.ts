@@ -37,7 +37,13 @@ export interface TuiOptions {
 
 type EntryKind = 'banner' | 'user' | 'reasoning' | 'assistant' | 'tool' | 'notice'
 
+type StreamView = ReasoningView | AssistantView
+
 type TurnState = 'ready' | 'cancelled' | 'error'
+
+/** Typewriter tick; the longest pending queue is drained in roughly this many ticks. */
+const REVEAL_INTERVAL_MS = 50
+const REVEAL_CATCH_UP = 40
 
 const WORDMARK = [
   'DDDD   SSSS  H   H',
@@ -48,7 +54,7 @@ const WORDMARK = [
 ]
 
 const HINTS = '/help 帮助 · Esc 取消 · Ctrl+C 取消或退出 · Shift+Enter 换行'
-const HELP = `${HINTS} · Ctrl+D 退出 · Ctrl+T 展开/折叠思考过程 · PgUp/PgDn 滚动 · /exit 退出`
+const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /exit 退出`
 
 /** One interactive TUI instance. */
 export class Tui {
@@ -63,10 +69,12 @@ export class Tui {
   private reasoning: ReasoningView | undefined
   private reasoningSpacer: Spacer | undefined
   private reasoningPrevious: EntryKind | undefined
-  private showThinking = false
   private assistant: AssistantView | undefined
   private assistantSpacer: Spacer | undefined
   private assistantPrevious: EntryKind | undefined
+  private phase: 'thinking' | 'responding' = 'thinking'
+  private reveal: { view: StreamView; text: string } | undefined
+  private revealTimer: ReturnType<typeof setInterval> | undefined
   private runningTools = 0
   private turnState: TurnState = 'ready'
   private errorNotified = false
@@ -155,11 +163,6 @@ export class Tui {
       this.requestRender()
       return { consume: true }
     }
-    if (matchesKey(data, 'ctrl+t')) {
-      this.showThinking = !this.showThinking
-      this.requestRender(true)
-      return { consume: true }
-    }
     return undefined
   }
 
@@ -178,7 +181,7 @@ export class Tui {
         if (!historical) break
         const reasoning = reasoningOf(event.data.message)
         if (reasoning.length > 0) {
-          const view = new ReasoningView(this.palette, () => this.showThinking, false)
+          const view = new ReasoningView(this.palette, false)
           view.push(reasoning)
           view.finish()
           this.addBlock(view, 'reasoning')
@@ -247,21 +250,30 @@ export class Tui {
 
   private onFrame(frame: AssistantStreamFrame): void {
     if (frame.type === 'start') {
+      this.phase = 'thinking'
       this.finishReasoning()
       this.finishAssistant()
     } else if (frame.type === 'chunk') {
       const chunk = frame.chunk
       switch (chunk.type) {
         case 'block-start':
-          if (chunk.blockType === 'reasoning') this.appendReasoning()
-          else if (chunk.blockType === 'tool-call') this.finishReasoning()
+          if (chunk.blockType === 'reasoning') {
+            this.phase = 'thinking'
+            this.appendReasoning()
+          } else if (chunk.blockType === 'text') {
+            this.phase = 'responding'
+          } else if (chunk.blockType === 'tool-call') {
+            this.finishReasoning()
+          }
           break
         case 'reasoning-delta':
-          this.appendReasoning().push(chunk.text)
+          this.phase = 'thinking'
+          this.enqueue(this.appendReasoning(), chunk.text)
           break
         case 'text-delta':
+          this.phase = 'responding'
           this.finishReasoning()
-          this.appendAssistant().push(chunk.text)
+          this.enqueue(this.appendAssistant(), chunk.text)
           break
         case 'block-end':
           if (chunk.block.type === 'reasoning') this.finishReasoning()
@@ -283,7 +295,7 @@ export class Tui {
 
   private appendReasoning(): ReasoningView {
     if (this.reasoning !== undefined) return this.reasoning
-    const view = new ReasoningView(this.palette, () => this.showThinking)
+    const view = new ReasoningView(this.palette)
     this.reasoningPrevious = this.lastKind
     this.reasoningSpacer = this.addBlock(view, 'reasoning')
     this.reasoning = view
@@ -293,6 +305,7 @@ export class Tui {
   private finishReasoning(): void {
     const reasoning = this.reasoning
     if (reasoning === undefined) return
+    this.flushReveal(reasoning)
     reasoning.finish()
     if (reasoning.empty) {
       this.transcript.removeChild(reasoning)
@@ -305,6 +318,7 @@ export class Tui {
   }
 
   private appendAssistant(): AssistantView {
+    if (this.assistant !== undefined) return this.assistant
     const view = new AssistantView(this.palette)
     this.assistantPrevious = this.lastKind
     this.assistantSpacer = this.addBlock(view, 'assistant')
@@ -315,11 +329,49 @@ export class Tui {
   private finishAssistant(): void {
     const assistant = this.assistant
     if (assistant === undefined) return
+    this.flushReveal(assistant)
     assistant.finish()
     if (assistant.empty) this.removeAssistant()
     this.assistant = undefined
     this.assistantSpacer = undefined
     this.assistantPrevious = undefined
+  }
+
+  private enqueue(view: StreamView, text: string): void {
+    if (this.reveal !== undefined && this.reveal.view !== view) this.flushReveal()
+    this.reveal ??= { view, text: '' }
+    this.reveal.text += text
+    this.revealTimer ??= setInterval(() => this.tickReveal(), REVEAL_INTERVAL_MS)
+  }
+
+  private tickReveal(): void {
+    const reveal = this.reveal
+    if (this.closed || reveal === undefined) {
+      this.reveal = undefined
+      this.stopReveal()
+      return
+    }
+    const step = Math.max(1, Math.ceil(reveal.text.length / REVEAL_CATCH_UP))
+    reveal.view.push(reveal.text.slice(0, step))
+    reveal.text = reveal.text.slice(step)
+    this.requestRender()
+    if (reveal.text.length === 0) this.flushReveal()
+  }
+
+  private flushReveal(view?: StreamView): void {
+    const reveal = this.reveal
+    if (reveal === undefined || (view !== undefined && reveal.view !== view)) return
+    this.reveal = undefined
+    this.stopReveal()
+    if (reveal.text.length === 0) return
+    reveal.view.push(reveal.text)
+    this.requestRender()
+  }
+
+  private stopReveal(): void {
+    if (this.revealTimer === undefined) return
+    clearInterval(this.revealTimer)
+    this.revealTimer = undefined
   }
 
   private removeAssistant(): void {
@@ -363,6 +415,7 @@ export class Tui {
     this.editor.addToHistory(text)
     this.turnState = 'ready'
     this.errorNotified = false
+    this.phase = 'thinking'
     this.options.agent.followup(createUserMessage({
       content: [{ type: 'text', text }],
       source: { kind: 'user' },
@@ -393,7 +446,8 @@ export class Tui {
 
   private statusWord(): string {
     if (this.options.agent.status === 'running') {
-      return this.runningTools > 0 ? '执行工具' : '思考中'
+      if (this.runningTools > 0) return '执行工具'
+      return this.phase === 'responding' ? 'Responding...' : 'Thinking...'
     }
     if (this.turnState === 'error') return '错误'
     if (this.turnState === 'cancelled') return '已取消'
@@ -413,6 +467,8 @@ export class Tui {
   /** Restore the terminal and dispose the owning process. */
   async shutdown(): Promise<void> {
     if (this.closed) return
+    this.flushReveal()
+    this.stopReveal()
     this.closed = true
     for (const dispose of this.disposers.splice(0)) dispose()
     this.tui.stop({ preserveScreen: true })
@@ -554,7 +610,7 @@ class ToolView implements Component {
   }
 }
 
-/** Streaming reasoning; expanded live, folded to one faint line once settled. */
+/** Streaming reasoning kept on screen, rendered dim above the answer. */
 export class ReasoningView implements Component {
   private text = ''
   private streaming = true
@@ -563,7 +619,6 @@ export class ReasoningView implements Component {
 
   constructor(
     private readonly palette: Palette,
-    private readonly expanded: () => boolean,
     private readonly timed = true,
   ) {}
 
@@ -588,15 +643,15 @@ export class ReasoningView implements Component {
     const contentWidth = Math.max(1, width - paddingX * 2)
     const padding = ' '.repeat(paddingX)
     const cell = (text: string): string => `${padding}${truncateToWidth(text, contentWidth, '…', true)}${padding}`
-    const header = cell(`${this.palette.faint('… 思考')}${this.duration()}`)
-    if (!this.streaming && !this.expanded()) return [header]
+    const header = cell(
+      `${this.palette.muted(`🤔 ${this.streaming ? '思考中' : '思考'}`)}${this.duration()}`,
+    )
     const bodyWidth = Math.max(1, contentWidth - 4)
     const body = wrapText(this.text.trim(), bodyWidth)
-    if (this.streaming) body[body.length - 1] = `${body.at(-1)}${this.palette.accent('▍')}`
-    return [
-      header,
-      ...body.map(line => cell(`  ${this.palette.muted('│')} ${this.palette.secondary(line)}`)),
-    ]
+    const lines = body.map(line => cell(`  ${this.palette.faint(`│ ${line}`)}`))
+    if (this.streaming) lines[lines.length - 1] = cell(`  ${this.palette.faint(`│ ${body.at(-1)}`)}${this.palette.accent('▍')}`)
+    if (!this.streaming) lines.push(padding + this.palette.faint('─'.repeat(contentWidth)) + padding)
+    return [header, ...lines]
   }
 
   private duration(): string {
