@@ -91,8 +91,8 @@ dsh-mini/
 │   ├── sandbox/sandbox/         # 沙箱策略类型、可写根与升级原语（库，不是插件）
 │   ├── sandbox/sandbox-policy/  # 会话沙箱策略服务（ctx.sandboxPolicy）
 │   ├── web/web/                 # search/fetch provider seam
-│   ├── web/web-fetch-http/      # 本机匿名 HTTP fetch provider（默认抓取）
-│   ├── web/web-fetch-tavily/    # Tavily Extract provider（可选，需 API Key）
+│   ├── web/web-fetch-http/      # 本机匿名 HTTP fetch provider（兜底抓取）
+│   ├── web/web-fetch-tavily/    # Tavily Extract provider（首选抓取，需 API Key）
 │   ├── web/web-search-tavily/   # Tavily Search API provider（默认）
 │   └── web/tool-web/            # web-search + web-fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
@@ -114,7 +114,7 @@ system-prompt
 tools                tool-executor-native
 tool-experience
 fs-local             sandbox-policy, working-directory
-web                  web-fetch-http, web-search-tavily
+web                  web-fetch-http, web-fetch-tavily, web-search-tavily
 tool-fs              → read, write, edit
 tool-web             → web-search, web-fetch
 agent
@@ -201,7 +201,7 @@ pnpm dsh --list-sessions         # 列出已存会话
 | `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
 | `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要 |
-| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；默认由本机匿名 HTTP 返回 Markdown/纯文本 |
+| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Tavily Extract 优先、本机 HTTP 兜底，返回 Markdown/纯文本 |
 
 模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用
 `web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-fetch` 与后续的 `web-browser`
@@ -222,14 +222,17 @@ pnpm dsh --list-sessions         # 列出已存会话
 返回聚合错误。HTTP 400/413/422 与调用取消不会切换后端。每次切换发出
 `web/provider-fallback` 事件。fallback 包必须在该 composition 中实际加载。
 
-`web-fetch` 当前只使用一个 fetch provider，不提供 fallback 链；基础 bundle 选择
-`web-fetch-http`，即官方 dsh 使用的本机匿名抓取实现：不需要 API Key，直接请求目标
-URL，只跟随同源重定向，不执行 JavaScript。请求默认携带桌面 Chrome 的 `User-Agent`
-与 `Accept-Language`，避免被门户站点以反爬空壳拦截。需要由厂商代抓时，可显式替换为
-`@dsh-mini/web-fetch-tavily`（Tavily Extract，需 `TAVILY_API_KEY`）。单次 fetch
-默认只向模型返回前 4,000 字符（`max_chars` 可在 500–5,000 间调整），但 HTML→Markdown
-转换最多处理 100,000 字符源码——真实文章页的源码远大于输出上限，若按输出上限切片，
-正文会整体丢在 `<head>` 后面，模型只能看到几百字的元数据壳。抓取结果还做双重正文校验
+`web-fetch` 与搜索一样支持显式的有序 provider 降级。基础 bundle 配置为
+`fetchProvider: tavily` + `fetchFallbacks: [http]`：优先由 `@dsh-mini/web-fetch-tavily`
+（Tavily Extract，需 `TAVILY_API_KEY`）代抓，返回干净的正文章 Markdown，能穿过多数
+反爬与动态渲染页；Tavily 失败（配额耗尽、凭据缺失、提取失败）或不可用时，自动切换到
+`@dsh-mini/web-fetch-http` 本机匿名抓取——不需要 API Key，直接请求目标 URL，只跟随
+同源重定向，不执行 JavaScript，请求默认携带桌面 Chrome 的 `User-Agent` 与
+`Accept-Language`。两条链都失败时，工具向模型明确报错“该网页彻底不可达”并附上每个
+provider 的失败原因。单次 fetch 默认只向模型返回前 4,000 字符（`max_chars` 可在
+500–5,000 间调整），但 HTML→Markdown 转换最多处理 100,000 字符源码——真实文章页的
+源码远大于输出上限，若按输出上限切片，正文会整体丢在 `<head>` 后面，模型只能看到
+几百字的元数据壳。抓取结果还做双重正文校验
 （原始去标记文本与渲染后文本都须 ≥300 字符），空壳页直接报“正文抓取失败”而不是伪装
 成功。抓取可在同一回合并行抓取 1–3 个 URL；同一会话内对同一个 URL 的重复抓取会被直接
 拒绝，错误提示模型基于现有信息作答或放弃，从物理上斩断重复抓取的死循环。
@@ -299,7 +302,7 @@ pnpm test
 ```sh
 source ./scripts/env.sh
 export ZHIPU_API_KEY=...         # 模型；默认使用 zhipu/glm-z1-flash
-export TAVILY_API_KEY=...        # Tavily Search（web-search）；web-fetch 默认本机 HTTP，无需密钥
+export TAVILY_API_KEY=...        # Tavily Search（web-search）与 Tavily Extract（web-fetch 首选）
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
 
@@ -350,7 +353,7 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 ## 运行时要求
 
 - `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-z1-flash`，推理过程见 `reasoning_content`；该模型偶发把 tool-call 对象写进正文，适配器会自动恢复为工具调用）
-- `TAVILY_API_KEY`：Tavily Search（`web-search`）凭据；缺失时该工具在该步隐藏。`web-fetch` 默认由本机 HTTP provider 执行，不需要 API Key
+- `TAVILY_API_KEY`：Tavily Search（`web-search`）与 Tavily Extract（`web-fetch` 首选 provider）凭据；缺失时 `web-search` 在该步隐藏，`web-fetch` 自动降级到本机 HTTP provider
 - `DEEPSEEK_API_KEY`：DeepSeek 模型
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
 

@@ -75,6 +75,68 @@ export function splitThink(text: string): ThinkSplit {
 }
 
 /**
+ * Filler openers the model's chain-of-thought habitually emits
+ * (“好的，用户…”、“好的，我现在需要…”). Applied at the rendering layer only;
+ * the model's context keeps the original text.
+ */
+const REASONING_FILLER = /^\s*好的[，,、\s]*(?:用户|我)[^。！？!?\n]{0,80}[。！？!?\n]/u
+
+/** Strip the filler opener from a complete reasoning text. */
+export function stripReasoningFiller(text: string): string {
+  return text.replace(REASONING_FILLER, '')
+}
+
+/**
+ * Streaming variant of {@link stripReasoningFiller}: holds the first clause
+ * until it is decidable, so a filler opener split across deltas is still
+ * stripped. Everything after the first clause passes through untouched.
+ */
+export class ReasoningPrefixFilter {
+  private buffer = ''
+  private decided = false
+
+  reset(): void {
+    this.buffer = ''
+    this.decided = false
+  }
+
+  push(delta: string): string {
+    if (this.decided) return delta
+    this.buffer += delta
+    const end = firstClauseEnd(this.buffer)
+    if (end < 0) {
+      if (this.buffer.length <= FILLER_MAX_HOLD) return ''
+      this.decided = true
+    } else {
+      this.decided = true
+    }
+    const output = stripReasoningFiller(this.buffer)
+    this.buffer = ''
+    return output
+  }
+
+  /** Release anything still held; called when a reasoning block closes. */
+  flush(): string {
+    if (this.decided) return ''
+    this.decided = true
+    const output = stripReasoningFiller(this.buffer)
+    this.buffer = ''
+    return output
+  }
+}
+
+/** Beyond this length without a clause terminator the opener can no longer match. */
+const FILLER_MAX_HOLD = 120
+
+/** Index just past the first clause terminator, or -1 while still inside it. */
+function firstClauseEnd(text: string): number {
+  for (let index = 0; index < text.length; index++) {
+    if ('。！？!?\n'.includes(text[index]!)) return index + 1
+  }
+  return -1
+}
+
+/**
  * Remove provider wire payloads that some models serialize into the content
  * channel. GLM-Z1, for example, may emit a complete `choices[0]` object
  * containing `finish_reason: "tool_calls"` and `tool_calls: [...]`.

@@ -264,12 +264,11 @@ export function mapTavilyExtractResponse(
   requestedUrl: string,
   maxContentChars: number,
 ): WebFetchResult {
+  // Extraction-side failures stay fallbackable: Tavily's crawler and a direct
+  // HTTP fetch fail on different page shapes, so the configured fallback
+  // provider must still get its chance (tavily → http chain).
   if (!Array.isArray(response.results)) {
-    throw new WebError(
-      'Tavily Extract API response has no results array',
-      'WEB_PROVIDER_ERROR',
-      { fallbackable: false },
-    )
+    throw new WebError('Tavily Extract API response has no results array', 'WEB_PROVIDER_ERROR')
   }
 
   const result = response.results.find(item => item?.url === requestedUrl) ?? response.results[0]
@@ -280,11 +279,7 @@ export function mapTavilyExtractResponse(
       : undefined
     const detail = nonEmpty(failed?.error)
     const reason = detail === undefined ? 'no extracted content was returned' : detail
-    throw new WebError(
-      `Tavily Extract API could not fetch ${requestedUrl}: ${reason}`,
-      'WEB_PROVIDER_ERROR',
-      { fallbackable: false },
-    )
+    throw new WebError(`Tavily Extract API could not fetch ${requestedUrl}: ${reason}`, 'WEB_PROVIDER_ERROR')
   }
 
   const truncated = content.length > maxContentChars

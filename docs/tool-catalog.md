@@ -125,11 +125,11 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 
 ## `web-fetch`
 
-由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider（基础 bundle 默认
-`web-fetch-http`：本机匿名 HTTP，免 API Key，与官方 dsh 组合一致）。超时和输出上限是
-部署配置，不是模型参数。fetch 当前只选择一个 provider，没有 `searchFallbacks` 那样的
-降级链。工具描述明确要求模型在需要深度阅读文章或核对事实时使用它，而不是只依赖搜索
-摘要。
+由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider。fetch 与搜索一样支持
+显式的有序降级链（`fetchProvider` + `fetchFallbacks`）；基础 bundle 配置为
+Tavily Extract（`tavily`）优先、本机匿名 HTTP（`http`）兜底。超时和输出上限是部署
+配置，不是模型参数。工具描述明确要求模型在需要深度阅读文章或核对事实时使用它，而不是
+只依赖搜索摘要。
 
 参数：
 
@@ -193,7 +193,7 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 记账（无论成败），新会话（新 agent 实例）不受影响。这条运行时拦截从物理上斩断“反复
 抓同一页”的死循环。
 
-默认的 `web-fetch-http`：
+兜底的 `web-fetch-http`（首选 provider 不可用或失败时自动接手）：
 
 - 直接向目标 URL 发 GET，不带 Cookie 或登录态；不执行 JavaScript。请求头默认携带
   桌面 Chrome 的 `User-Agent`（`Chrome/120`，可用 `userAgent` 配置覆盖）和
@@ -205,7 +205,7 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 - 原始响应体上限 5,000,000 字节，解码后正文上限 100,000 字符，超时 30 秒。
 - 非 2xx 响应是结果而不是工具错误，`statusCode` 反映真实状态。
 
-可选替换为 `@dsh-mini/web-fetch-tavily`（Tavily Extract）时：
+首选的 `@dsh-mini/web-fetch-tavily`（Tavily Extract）：
 
 - 请求固定为单 URL、`extract_depth: "basic"`、`format: "markdown"`，
   `include_images: false`；这些由 `web-fetch-tavily` 配置，模型不可见。
@@ -225,6 +225,8 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
   的解码正文上限一致，真实文章页通常远大于输出上限，只转 `max_chars` 那一段会把正文
   全部丢在 `<head>` 后面）。
 - 超时、DNS/连接失败等基础设施错误抛异常，由注册表转成 `isError`。
+- 整条降级链都失败时，工具向模型报错「该网页彻底不可达（<错误码>）：…」，附上每个
+  provider 的失败原因，让模型如实汇报而不是猜测。
 - 私有地址 / localhost 的拦截属于 `web/fetch` 策略事件，不写死在工具里。
 
 ## 注册形态
@@ -247,6 +249,7 @@ ctx.tools.register(defineTool({
 ## 工具可见性规则
 
 - 搜索没有任何候选 provider 时，`searchReady()` 返回 true，让工具保留并让执行返回结构化
-  `WebError`；候选已注册但全部不可认证时返回 false。fetch 同理，但当前没有 fallback。
+  `WebError`；候选已注册但全部不可认证时返回 false。fetch 同理，`fetchReady()` 同样按
+降级链逐个候选询问 `ready()`。
 - `core/system-prompt` 在组装一步的请求时跳过 `searchReady()` / `fetchReady()` 为 false 的 web 工具，避免模型调用必然失败的工具。
 - 工具配置里可以单独关闭：`tool-web` 的 `search` / `fetch` 开关，`tool-fs` 的 `read` 开关。

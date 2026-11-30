@@ -31,10 +31,10 @@ declare module '@dsh-mini/cordis' {
   }
 }
 
-/** One search-provider failover transition, for observability and budgeting. */
+/** One provider failover transition, for observability and budgeting. */
 export interface WebProviderFallback {
-  /** The capability that fell back; currently only search supports failover. */
-  readonly capability: 'search'
+  /** The capability that fell back. */
+  readonly capability: 'search' | 'fetch'
   /** The attempted provider id; absent when no primary provider id was configured. */
   readonly from?: string
   /** The provider id about to be attempted. */

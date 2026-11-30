@@ -164,7 +164,7 @@ test('reports a per-URL failure from failed_results', async () => {
     assert.ok(error instanceof WebError)
     assert.equal(error.code, 'WEB_PROVIDER_ERROR')
     assert.match(error.message, /Failed to fetch url/)
-    assert.equal(error.fallbackable, false)
+    assert.equal(error.fallbackable, true)
     return true
   })
 })

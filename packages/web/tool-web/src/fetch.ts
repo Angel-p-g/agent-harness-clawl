@@ -10,6 +10,7 @@ import TurndownService from 'turndown'
 import { gfm } from '@joplin/turndown-plugin-gfm'
 import { defineTool } from '@dsh-mini/tools'
 import type { GenericCallView, ToolResult, WebFetchResultView } from '@dsh-mini/tools'
+import { WebError } from '@dsh-mini/web'
 import type { WebFetchBody, WebFetchResult } from '@dsh-mini/web'
 import { assertNever, type JsonValue } from '@dsh-mini/util-values'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
@@ -129,6 +130,21 @@ export const WEB_FETCH_EMPTY_CONTENT_MESSAGE = '正文抓取失败，可能遇�
 
 /** Model-facing message for a second fetch of the same URL within one session. */
 export const WEB_FETCH_DUPLICATE_MESSAGE = '该网页你已经抓取过，请勿重复抓取，请基于现有信息作答或放弃。'
+
+/**
+ * Model-facing verdict when the whole provider chain (primary and every
+ * fallback) failed for one URL. The detail keeps each provider's failure so
+ * the model can report the cause instead of guessing.
+ */
+export const WEB_FETCH_UNREACHABLE_PREFIX = '该网页彻底不可达'
+
+/** Rewrite an exhausted fetch chain as an explicit unreachable verdict. */
+function unreachableError(error: unknown): Error {
+  if (error instanceof WebError && error.code === 'WEB_ABORTED') return error
+  const code = error instanceof WebError ? error.code : 'UNKNOWN'
+  const detail = error instanceof Error ? error.message : String(error)
+  return new Error(`${WEB_FETCH_UNREACHABLE_PREFIX}（${code}）：${detail}`)
+}
 
 /**
  * Per-agent memory of requested fetch URLs. An agent instance lives for exactly
@@ -658,7 +674,7 @@ export function applyWebFetchTool(ctx: Context, timeoutMs: number, maxOutputChar
       const result = await ctx.web.fetch(
         { url: input.url },
         exec.signal,
-      )
+      ).catch((error: unknown) => { throw unreachableError(error) })
       // Raw length rejects script-padded shells; rendered length rejects pages
       // whose model-facing markdown is still tiny (head-only source cut,
       // conversion failure). A page can pass either check while failing the other.

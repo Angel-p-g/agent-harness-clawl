@@ -52,14 +52,14 @@ packages/web/
 │       ├── credential.ts         # credentials / launch environment 读取
 │       ├── provider.ts           # 请求构造、HTTP、重试、响应映射
 │       └── types.ts              # Tavily 线格式
-├── web-fetch-http/               # 默认 fetch provider
+├── web-fetch-http/               # fetch 兜底 provider（本机匿名 HTTP）
 │   ├── package.json
 │   ├── tsconfig.json
 │   └── src/
 │       ├── index.ts              # Cordis 插件：Config、注册
 │       ├── policy.ts             # URL、Content-Type、charset 校验
 │       └── provider.ts           # 同源重定向、大小上限、解码
-├── web-fetch-tavily/             # 可选 fetch provider
+├── web-fetch-tavily/             # fetch 首选 provider（Tavily Extract）
 │   ├── package.json
 │   ├── tsconfig.json
 │   └── src/

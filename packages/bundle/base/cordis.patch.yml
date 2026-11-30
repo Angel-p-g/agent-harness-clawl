@@ -185,11 +185,21 @@
     # --- web seam -----------------------------------------------------------
     - id: web
       name: '@dsh-mini/web'
+      config:
+        fetchProvider: tavily
+        fetchFallbacks:
+          - http
 
-    # The anonymous HTTP provider is the default fetch backend, matching the
-    # official dsh composition: no API key, direct retrieval, same-origin
-    # redirects only. Tavily Extract remains available as
-    # `@dsh-mini/web-fetch-tavily` for explicit patches.
+    # Fetch chain: Tavily Extract first (returns clean markdown, survives
+    # anti-bot pages), then the anonymous direct HTTP provider. Both are
+    # registered; when every candidate fails, the model is told the page is
+    # outright unreachable. The search primary stays the Tavily search API.
+    - id: web-fetch-tavily
+      name: '@dsh-mini/web-fetch-tavily'
+      config:
+        apiKeyEnv: TAVILY_API_KEY
+        maxContentChars: 100000
+
     - id: web-fetch-http
       name: '@dsh-mini/web-fetch-http'
       config:

@@ -55,8 +55,9 @@ interface Selection<P> {
 /**
  * Config for the web seam. `searchProvider` / `fetchProvider` pin which provider
  * wins for each capability; both are optional (a single registered usable
- * provider auto-selects). `searchFallbacks` is an explicit ordered list tried
- * after search's primary provider fails in a fallback-eligible way.
+ * provider auto-selects). `searchFallbacks` / `fetchFallbacks` are explicit
+ * ordered lists tried after the capability's primary provider fails in a
+ * fallback-eligible way.
  * Each operation reads the current value, so a settings change applies to the
  * next search or fetch without remounting the service. Operational overrides
  * such as environment variables must feed these same fields rather than
@@ -72,6 +73,11 @@ export interface WebRuntimeConfig {
   readonly searchFallbacks: Volatile<readonly string[]>
   /** Explicit fetch provider id. Omitted = auto-select when exactly one usable. */
   readonly fetchProvider: Volatile<string | undefined>
+  /**
+   * Ordered fetch provider ids to try after the primary. Deduplicated;
+   * entries equal to the primary are ignored. Empty = no failover.
+   */
+  readonly fetchFallbacks: Volatile<readonly string[]>
 }
 
 /**
@@ -87,12 +93,12 @@ export interface WebRuntimeConfig {
  * - No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.
  * - No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.
  *
- * Search additionally supports an explicit ordered `searchFallbacks` list. The
- * primary is tried first; when its selection is unusable or its execution fails
- * with a fallback-eligible {@link WebError}, each fallback in order is tried
- * until one succeeds. Invalid query errors and caller cancellation never
- * switch providers. No fallback is implicit: an empty list preserves the
- * single-provider semantics above.
+ * Search and fetch additionally support an explicit ordered fallbacks list
+ * (`searchFallbacks` / `fetchFallbacks`). The primary is tried first; when its
+ * selection is unusable or its execution fails with a fallback-eligible
+ * {@link WebError}, each fallback in order is tried until one succeeds. Invalid
+ * query errors and caller cancellation never switch providers. No fallback is
+ * implicit: an empty list preserves the single-provider semantics above.
  */
 export class WebRuntime extends Service {
   /**
@@ -104,6 +110,7 @@ export class WebRuntime extends Service {
     searchProvider: z.string().volatile(),
     searchFallbacks: z.array(z.string()).default([]).volatile(),
     fetchProvider: z.string().volatile(),
+    fetchFallbacks: z.array(z.string()).default([]).volatile(),
   })
 
   private searchProviders = new Map<string, WebSearchProvider>()
@@ -203,15 +210,15 @@ export class WebRuntime extends Service {
    * @returns the first successful provider's results, capped to `request.maxResults`.
    */
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
-    const plan = this.planSearchProviders()
+    const plan = this.planProviders('search', this.config.searchProvider.get() ?? this.searchProviderEnv, this.config.searchFallbacks.get(), this.searchProviders)
     if (signal?.aborted === true) {
       throw new WebError('web search aborted', 'WEB_ABORTED', { cause: signal.reason })
     }
     if (!plan.primarySelected) {
-      this.emitProviderFallback(plan.configuredId, plan.providers[0]!.id, plan.failures[0]!.error)
+      this.emitProviderFallback(plan.configuredId, plan.providers[0]!.id, plan.failures[0]!.error, 'search')
     }
 
-    const failures: SearchFailure[] = [...plan.failures]
+    const failures: ProviderFailure[] = [...plan.failures]
     for (let index = 0; index < plan.providers.length; index += 1) {
       if (signal?.aborted) {
         throw new WebError('web search aborted', 'WEB_ABORTED', { cause: signal.reason })
@@ -224,14 +231,14 @@ export class WebRuntime extends Service {
         if (signal?.aborted) {
           throw new WebError('web search aborted', 'WEB_ABORTED', { cause: signal.reason })
         }
-        const failure = asWebError(error, provider.id)
+        const failure = asWebError(error, provider.id, 'search')
         failures.push({ provider: provider.id, error: failure })
         const next = plan.providers[index + 1]
-        if (next === undefined || !failure.fallbackable) throw aggregateSearchFailure(failures)
-        this.emitProviderFallback(provider.id, next.id, failure)
+        if (next === undefined || !failure.fallbackable) throw aggregateProviderFailure(failures, 'search')
+        this.emitProviderFallback(provider.id, next.id, failure, 'search')
       }
     }
-    throw aggregateSearchFailure(failures)
+    throw aggregateProviderFailure(failures, 'search')
   }
 
   /**
@@ -245,8 +252,8 @@ export class WebRuntime extends Service {
    * @returns false only when every selected candidate reports that it cannot authenticate.
    */
   async searchReady(llmProvider?: string): Promise<boolean> {
-    let plan: SearchCandidatePlan
-    try { plan = this.planSearchProviders() }
+    let plan: CandidatePlan<WebSearchProvider>
+    try { plan = this.planProviders('search', this.config.searchProvider.get() ?? this.searchProviderEnv, this.config.searchFallbacks.get(), this.searchProviders) }
     catch (_selectionFailure) { return true /* The operation surfaces the same failure when called. */ }
     for (const provider of plan.providers) {
       if (await provider.ready?.(llmProvider) ?? true) return true
@@ -255,19 +262,23 @@ export class WebRuntime extends Service {
   }
 
   /**
-   * Resolve the ordered search candidates. A primary selection failure and
-   * invalid fallback entries are collected for the final aggregate error so
-   * the user can see which configuration entries were skipped.
+   * Resolve the ordered candidates for one capability. A primary selection
+   * failure and invalid fallback entries are collected for the final aggregate
+   * error so the user can see which configuration entries were skipped.
    */
-  private planSearchProviders(): SearchCandidatePlan {
-    const configuredId = this.config.searchProvider.get() ?? this.searchProviderEnv
-    const providers: WebSearchProvider[] = []
-    const failures: SearchFailure[] = []
-    let primary: WebSearchProvider | undefined
+  private planProviders<P extends ResolvableProvider>(
+    kind: 'search' | 'fetch',
+    configuredId: string | undefined,
+    fallbacks: readonly string[],
+    store: ReadonlyMap<string, P>,
+  ): CandidatePlan<P> {
+    const providers: P[] = []
+    const failures: ProviderFailure[] = []
+    let primary: P | undefined
     let primarySelected = false
     try {
       primary = resolveProvider({
-        providers: this.searchProviders,
+        providers: store,
         ...configuredId !== undefined ? { configuredId } : {},
       })
       providers.push(primary)
@@ -275,13 +286,13 @@ export class WebRuntime extends Service {
     } catch (error: unknown) {
       failures.push({
         ...configuredId === undefined ? {} : { provider: configuredId },
-        error: asWebError(error, configuredId ?? 'search'),
+        error: asWebError(error, configuredId ?? kind, kind),
       })
     }
 
-    for (const id of new Set(this.config.searchFallbacks.get())) {
+    for (const id of new Set(fallbacks)) {
       if (id === primary?.id) continue
-      const provider = this.searchProviders.get(id)
+      const provider = store.get(id)
       if (provider === undefined) {
         failures.push({
           provider: id,
@@ -305,7 +316,7 @@ export class WebRuntime extends Service {
       providers.push(provider)
     }
 
-    if (providers.length === 0) throw aggregateSelectionFailure(failures)
+    if (providers.length === 0) throw aggregateSelectionFailure(failures, kind)
     return {
       providers,
       failures,
@@ -314,11 +325,16 @@ export class WebRuntime extends Service {
     }
   }
 
-  /** Emit one failover transition without letting an observer veto the search. */
-  private emitProviderFallback(from: string | undefined, to: string, error: WebError): void {
+  /** Emit one failover transition without letting an observer veto the operation. */
+  private emitProviderFallback(
+    from: string | undefined,
+    to: string,
+    error: WebError,
+    capability: 'search' | 'fetch',
+  ): void {
     try {
       this.ctx.emit('web/provider-fallback', {
-        capability: 'search',
+        capability,
         ...from === undefined ? {} : { from },
         to,
         error,
@@ -330,51 +346,77 @@ export class WebRuntime extends Service {
   }
 
   /**
-   * Retrieve one URL through the selected provider. Resolves the provider at
-   * call time with the selection rules above; throws {@link WebError} when the
-   * capability cannot run. A non-2xx response is a result, not a throw.
+   * Retrieve one URL through the selected provider, then through configured
+   * `fetchFallbacks` in order when a failure permits switching — the same
+   * rules as {@link WebRuntime.search}. Resolves the candidate list at call
+   * time with the selection rules above; throws {@link WebError} when no
+   * candidate is usable or all fail. A non-2xx response is a result, not a
+   * throw. Caller cancellation never switches providers.
    * @param request - the URL plus retrieval options.
    * @param signal - optional cancellation signal forwarded to the provider.
-   * @returns the retrieval outcome; non-2xx responses resolve descriptively.
+   * @returns the first successful provider's retrieval outcome.
    */
   async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
-    return await this.selectFetchProvider().fetch(request, signal)
+    const plan = this.planProviders('fetch', this.config.fetchProvider.get() ?? this.fetchProviderEnv, this.config.fetchFallbacks.get(), this.fetchProviders)
+    if (signal?.aborted === true) {
+      throw new WebError('web fetch aborted', 'WEB_ABORTED', { cause: signal.reason })
+    }
+    if (!plan.primarySelected) {
+      this.emitProviderFallback(plan.configuredId, plan.providers[0]!.id, plan.failures[0]!.error, 'fetch')
+    }
+
+    const failures: ProviderFailure[] = [...plan.failures]
+    for (let index = 0; index < plan.providers.length; index += 1) {
+      if (signal?.aborted) {
+        throw new WebError('web fetch aborted', 'WEB_ABORTED', { cause: signal.reason })
+      }
+      const provider = plan.providers[index]!
+      try {
+        return await provider.fetch(request, signal)
+      } catch (error: unknown) {
+        if (signal?.aborted) {
+          throw new WebError('web fetch aborted', 'WEB_ABORTED', { cause: signal.reason })
+        }
+        const failure = asWebError(error, provider.id, 'fetch')
+        failures.push({ provider: provider.id, error: failure })
+        const next = plan.providers[index + 1]
+        if (next === undefined || !failure.fallbackable) throw aggregateProviderFailure(failures, 'fetch')
+        this.emitProviderFallback(provider.id, next.id, failure, 'fetch')
+      }
+    }
+    throw aggregateProviderFailure(failures, 'fetch')
   }
 
   /**
-   * Whether the provider `fetch()` would select can authenticate a fetch made for a
-   * model request on the `llmProvider` chat route. Asks only that provider's `ready()`;
-   * one without `ready()` counts as ready. Makes no network calls. A selection failure
-   * answers true, because `fetch()` reports that failure as a structured `WebError`.
+   * Whether at least one candidate `fetch()` would try can authenticate a fetch
+   * made for a model request on the `llmProvider` chat route — the same rules
+   * as {@link WebRuntime.searchReady}.
    * @param llmProvider - the provider route id of the model request, when known.
-   * @returns false only when the selected provider reports that it cannot authenticate.
+   * @returns false only when every selected candidate reports that it cannot authenticate.
    */
   async fetchReady(llmProvider?: string): Promise<boolean> {
-    return await selectedProviderReady(() => this.selectFetchProvider(), llmProvider)
-  }
-
-  /** Select the fetch provider with the rules above, throwing the matching {@link WebError}. */
-  private selectFetchProvider(): WebFetchProvider {
-    const configuredId = this.config.fetchProvider.get() ?? this.fetchProviderEnv
-    return resolveProvider({
-      providers: this.fetchProviders,
-      ...configuredId !== undefined ? { configuredId } : {},
-    })
+    let plan: CandidatePlan<WebFetchProvider>
+    try { plan = this.planProviders('fetch', this.config.fetchProvider.get() ?? this.fetchProviderEnv, this.config.fetchFallbacks.get(), this.fetchProviders) }
+    catch (_selectionFailure) { return true /* The operation surfaces the same failure when called. */ }
+    for (const provider of plan.providers) {
+      if (await provider.ready?.(llmProvider) ?? true) return true
+    }
+    return false
   }
 }
 
-/** One provider failure recorded while resolving or running search candidates. */
-interface SearchFailure {
+/** One provider failure recorded while resolving or running candidates. */
+interface ProviderFailure {
   /** The provider id; absent when the primary selection rule itself failed. */
   readonly provider?: string
   readonly error: WebError
 }
 
-/** The ordered search candidates and the selection failures that preceded them. */
-interface SearchCandidatePlan {
-  readonly providers: readonly WebSearchProvider[]
+/** The ordered candidates and the selection failures that preceded them. */
+interface CandidatePlan<P> {
+  readonly providers: readonly P[]
   /** Failures from selecting the primary or validating fallback entries. */
-  readonly failures: readonly SearchFailure[]
+  readonly failures: readonly ProviderFailure[]
   /** Whether the primary provider was selected; false when fallbacks start the list. */
   readonly primarySelected: boolean
   /** The configured primary id, when one was supplied. */
@@ -382,11 +424,11 @@ interface SearchCandidatePlan {
 }
 
 /** Normalize a thrown provider failure so callers always receive a routable code. */
-function asWebError(error: unknown, providerId: string): WebError {
+function asWebError(error: unknown, providerId: string, kind: 'search' | 'fetch'): WebError {
   if (error instanceof WebError) return error
   const detail = error instanceof Error ? error.message : String(error)
   return new WebError(
-    `web search provider "${providerId}" failed: ${detail}`,
+    `web ${kind} provider "${providerId}" failed: ${detail}`,
     'WEB_PROVIDER_ERROR',
     { cause: error },
   )
@@ -396,39 +438,39 @@ function asWebError(error: unknown, providerId: string): WebError {
  * Return the single failure unchanged, or aggregate every failure once multiple
  * candidates or configuration entries have failed.
  */
-function aggregateSearchFailure(failures: readonly SearchFailure[]): WebError {
+function aggregateProviderFailure(failures: readonly ProviderFailure[], kind: 'search' | 'fetch'): WebError {
   const [single] = failures
   if (failures.length === 1 && single !== undefined) return single.error
   const detail = failures.length === 0
-    ? 'no usable search provider is registered'
-    : `all search providers failed:\n${failures.map(formatFailure).join('\n')}`
+    ? `no usable ${kind} provider is registered`
+    : `all ${kind} providers failed:\n${failures.map(formatFailure).join('\n')}`
   return new WebError(detail, 'WEB_PROVIDER_ERROR', {
     cause: new AggregateError(
       failures.map(failure => failure.error),
-      'all search providers failed',
+      `all ${kind} providers failed`,
     ),
     fallbackable: false,
   })
 }
 
 /** Aggregate configuration failures before any provider is called. */
-function aggregateSelectionFailure(failures: readonly SearchFailure[]): WebError {
+function aggregateSelectionFailure(failures: readonly ProviderFailure[], kind: 'search' | 'fetch'): WebError {
   const [single] = failures
   if (failures.length === 1 && single !== undefined) return single.error
   return new WebError(
-    `no usable search provider is registered:\n${failures.map(formatFailure).join('\n')}`,
+    `no usable ${kind} provider is registered:\n${failures.map(formatFailure).join('\n')}`,
     'WEB_PROVIDER_UNAVAILABLE',
     {
       cause: new AggregateError(
         failures.map(failure => failure.error),
-        'no usable search provider is registered',
+        `no usable ${kind} provider is registered`,
       ),
       fallbackable: false,
     },
   )
 }
 
-function formatFailure(failure: SearchFailure): string {
+function formatFailure(failure: ProviderFailure): string {
   return `- ${failure.provider ?? 'primary'} (${failure.error.code}): ${failure.error.message}`
 }
 
@@ -444,20 +486,6 @@ interface ResolvableProvider {
   readonly id: string
   available(): boolean
   ready?(llmProvider: string | undefined): Promise<boolean>
-}
-
-/**
- * Ask the provider an operation selects whether it can authenticate for one chat route.
- * @param select - the operation's selection; throws its {@link WebError} when no provider qualifies.
- * @param llmProvider - the provider route id of the model request, when known.
- * @returns the provider's answer; true when it has no `ready()` or selection fails, because the
- *   operation reports that failure itself.
- */
-async function selectedProviderReady(select: () => ResolvableProvider, llmProvider: string | undefined): Promise<boolean> {
-  let provider: ResolvableProvider
-  try { provider = select() }
-  catch (_selectionFailure) { return true /* The operation surfaces the same failure when called. */ }
-  return await provider.ready?.(llmProvider) ?? true
 }
 
 /** Resolve the selected provider or throw the matching {@link WebError}. */

@@ -3,6 +3,8 @@ import test from 'node:test'
 import { Context } from '@dsh-mini/cordis'
 import { WebError, WebRuntime } from '@dsh-mini/web'
 import type {
+  WebFetchProvider,
+  WebFetchResult,
   WebProviderFallback,
   WebSearchProvider,
   WebSearchRequest,
@@ -330,4 +332,171 @@ test('a failing fallback observer cannot block failover', async () => {
 
   assert.deepEqual(calls, ['primary', 'secondary'])
   assert.equal(search.sources[0]?.url, 'https://results.example/news')
+})
+
+function makeFetchProvider(
+  id: string,
+  calls: string[],
+  options: ProviderOptions = {},
+): WebFetchProvider {
+  return {
+    id,
+    available: () => options.available ?? true,
+    async ready() {
+      return options.ready ?? true
+    },
+    async fetch(): Promise<WebFetchResult> {
+      calls.push(id)
+      if (options.fail !== undefined) throw options.fail
+      return {
+        url: 'https://page.example/article',
+        statusCode: 200,
+        body: { kind: 'text', content: 'page body' },
+        truncated: false,
+      }
+    },
+  }
+}
+
+async function makeFetchRuntime(
+  options: {
+    readonly primary?: string
+    readonly fallbacks?: readonly string[]
+    readonly providers: readonly WebFetchProvider[]
+  },
+  onFallback?: (fallback: WebProviderFallback) => void,
+): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(WebRuntime, {
+    ...options.primary === undefined ? {} : { fetchProvider: options.primary },
+    fetchFallbacks: [...(options.fallbacks ?? [])],
+  })
+  for (const provider of options.providers) ctx.web.registerFetchProvider(provider)
+  if (onFallback !== undefined) {
+    ctx.on('web/provider-fallback', fallback => { onFallback(fallback) })
+  }
+  return ctx
+}
+
+test('fetch falls back after a fallbackable primary failure and reports the transition', async () => {
+  const calls: string[] = []
+  const transitions: WebProviderFallback[] = []
+  const primaryFailure = new WebError('tavily quota exhausted', 'WEB_PROVIDER_ERROR')
+  const ctx = await makeFetchRuntime({
+    primary: 'primary',
+    fallbacks: ['secondary'],
+    providers: [
+      makeFetchProvider('primary', calls, { fail: primaryFailure }),
+      makeFetchProvider('secondary', calls),
+    ],
+  }, fallback => { transitions.push(fallback) })
+
+  const fetch = await ctx.web.fetch({ url: 'https://page.example/article' })
+
+  assert.deepEqual(calls, ['primary', 'secondary'])
+  assert.equal(fetch.statusCode, 200)
+  assert.equal(transitions.length, 1)
+  assert.equal(transitions[0]?.capability, 'fetch')
+  assert.equal(transitions[0]?.from, 'primary')
+  assert.equal(transitions[0]?.to, 'secondary')
+  assert.equal(transitions[0]?.error, primaryFailure)
+})
+
+test('fetch falls back when the configured primary is unusable or missing', async () => {
+  const calls: string[] = []
+  const transitions: WebProviderFallback[] = []
+  const ctx = await makeFetchRuntime({
+    primary: 'unavailable',
+    fallbacks: ['missing', 'secondary'],
+    providers: [
+      makeFetchProvider('unavailable', calls, { available: false }),
+      makeFetchProvider('secondary', calls),
+    ],
+  }, fallback => { transitions.push(fallback) })
+
+  const fetch = await ctx.web.fetch({ url: 'https://page.example/article' })
+
+  assert.deepEqual(calls, ['secondary'])
+  assert.equal(fetch.body.content, 'page body')
+  assert.deepEqual(transitions.map(item => [item.from, item.to, item.error.code]), [
+    ['unavailable', 'secondary', 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE'],
+  ])
+})
+
+test('fetch reports outright failure when every candidate fails', async () => {
+  const calls: string[] = []
+  const ctx = await makeFetchRuntime({
+    primary: 'primary',
+    fallbacks: ['secondary'],
+    providers: [
+      makeFetchProvider('primary', calls, { fail: new WebError('tavily failed', 'WEB_PROVIDER_ERROR') }),
+      makeFetchProvider('secondary', calls, { fail: new WebError('connection refused', 'WEB_PROVIDER_ERROR') }),
+    ],
+  })
+
+  await assert.rejects(ctx.web.fetch({ url: 'https://page.example/article' }), (error: unknown) => {
+    assert.ok(error instanceof WebError)
+    assert.equal(error.code, 'WEB_PROVIDER_ERROR')
+    assert.equal(error.fallbackable, false)
+    assert.match(error.message, /all fetch providers failed/u)
+    assert.match(error.message, /primary \(WEB_PROVIDER_ERROR\): tavily failed/u)
+    assert.match(error.message, /secondary \(WEB_PROVIDER_ERROR\): connection refused/u)
+    assert.ok(error.cause instanceof AggregateError)
+    assert.equal(error.cause.errors.length, 2)
+    return true
+  })
+  assert.deepEqual(calls, ['primary', 'secondary'])
+})
+
+test('fetch keeps caller cancellation from switching providers', async () => {
+  const calls: string[] = []
+  const transitions: WebProviderFallback[] = []
+  const controller = new AbortController()
+  const ctx = await makeFetchRuntime({
+    primary: 'primary',
+    fallbacks: ['secondary'],
+    providers: [
+      {
+        id: 'primary',
+        available: () => true,
+        async fetch() {
+          calls.push('primary')
+          controller.abort()
+          throw new WebError('fetch aborted', 'WEB_ABORTED', { cause: controller.signal.reason })
+        },
+      },
+      makeFetchProvider('secondary', calls),
+    ],
+  }, fallback => { transitions.push(fallback) })
+
+  await assert.rejects(ctx.web.fetch({ url: 'https://page.example/article' }, controller.signal), (error: unknown) => {
+    assert.ok(error instanceof WebError)
+    assert.equal(error.code, 'WEB_ABORTED')
+    return true
+  })
+  assert.deepEqual(calls, ['primary'])
+  assert.deepEqual(transitions, [])
+})
+
+test('fetch readiness is true when any candidate is ready and false when none is', async () => {
+  const calls: string[] = []
+  const readyCtx = await makeFetchRuntime({
+    primary: 'primary',
+    fallbacks: ['secondary'],
+    providers: [
+      makeFetchProvider('primary', calls, { ready: false }),
+      makeFetchProvider('secondary', calls, { ready: true }),
+    ],
+  })
+  assert.equal(await readyCtx.web.fetchReady(), true)
+
+  const notReadyCtx = await makeFetchRuntime({
+    primary: 'primary',
+    fallbacks: ['secondary'],
+    providers: [
+      makeFetchProvider('primary', calls, { ready: false }),
+      makeFetchProvider('secondary', calls, { ready: false }),
+    ],
+  })
+  assert.equal(await notReadyCtx.web.fetchReady(), false)
 })

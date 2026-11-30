@@ -50,6 +50,7 @@
     "@dsh-mini/tools": "workspace:*",
     "@dsh-mini/web": "workspace:*",
     "@dsh-mini/web-fetch-http": "workspace:*",
+    "@dsh-mini/web-fetch-tavily": "workspace:*",
     "@dsh-mini/web-search-tavily": "workspace:*",
     "@dsh-mini/working-directory": "workspace:*"
   },

@@ -24,7 +24,7 @@ import {
 } from '@earendil-works/pi-tui'
 import { displayWidth, formatDuration, wrapText } from './format.ts'
 import { copyToClipboard, extractUrls, openInBrowser, resolveLinkTarget, withVisibleLinkUrls } from './links.ts'
-import { ThinkTagFilter, formatElapsed, formatToolCall, splitThink, stripToolPayloads, toolResultChars } from './present.ts'
+import { ReasoningPrefixFilter, ThinkTagFilter, formatElapsed, formatToolCall, splitThink, stripReasoningFiller, stripToolPayloads, toolResultChars } from './present.ts'
 import { createEditorTheme, createMarkdownTheme, type Palette } from './theme.ts'
 
 /** Construction options for {@link Tui}. */
@@ -95,6 +95,7 @@ export class Tui {
   private errorNotified = false
   private closed = false
   private think = new ThinkTagFilter()
+  private reasoningPrefix = new ReasoningPrefixFilter()
   private turnStartedAt: number | undefined
   private turnEndedAt: number | undefined
   private turnTools = 0
@@ -219,7 +220,7 @@ export class Tui {
         const reasoning = reasoningOf(event.data.message) || split.reasoning
         if (reasoning.length > 0) {
           const view = new ReasoningView(this.palette, false)
-          view.push(reasoning)
+          view.push(stripReasoningFiller(reasoning))
           view.finish()
           this.addBlock(view, 'reasoning')
         }
@@ -318,15 +319,18 @@ export class Tui {
             this.finishReasoning()
           }
           break
-        case 'reasoning-delta':
+        case 'reasoning-delta': {
           this.phase = 'thinking'
-          this.enqueue(this.appendReasoning(), chunk.text)
+          const text = this.reasoningPrefix.push(chunk.text)
+          if (text.length > 0) this.enqueue(this.appendReasoning(), text)
           break
+        }
         case 'text-delta': {
           const split = this.think.push(chunk.text)
           if (split.reasoning.length > 0) {
             this.phase = 'thinking'
-            this.enqueue(this.appendReasoning(), split.reasoning)
+            const reasoning = this.reasoningPrefix.push(split.reasoning)
+            if (reasoning.length > 0) this.enqueue(this.appendReasoning(), reasoning)
           }
           if (split.text.length > 0) {
             this.phase = 'responding'
@@ -365,6 +369,7 @@ export class Tui {
 
   private appendReasoning(): ReasoningView {
     if (this.reasoning !== undefined) return this.reasoning
+    this.reasoningPrefix.reset()
     const view = new ReasoningView(this.palette)
     this.reasoningPrevious = this.lastKind
     this.reasoningSpacer = this.addBlock(view, 'reasoning')
@@ -375,6 +380,8 @@ export class Tui {
   private finishReasoning(): void {
     const reasoning = this.reasoning
     if (reasoning === undefined) return
+    const pending = this.reasoningPrefix.flush()
+    if (pending.length > 0) this.enqueue(reasoning, pending)
     this.flushReveal(reasoning)
     reasoning.finish()
     if (reasoning.empty) {
@@ -425,7 +432,8 @@ export class Tui {
     const split = this.think.flush()
     if (split.reasoning.length > 0) {
       this.phase = 'thinking'
-      this.enqueue(this.appendReasoning(), split.reasoning)
+      const reasoning = this.reasoningPrefix.push(split.reasoning)
+      if (reasoning.length > 0) this.enqueue(this.appendReasoning(), reasoning)
     }
     if (split.text.length > 0) {
       this.phase = 'responding'
