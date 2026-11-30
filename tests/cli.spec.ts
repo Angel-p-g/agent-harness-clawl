@@ -53,6 +53,9 @@ test('pi-tui themes resolve through the shared palette', () => {
   const plain = createMarkdownTheme(createPalette('none'))
   assert.equal(plain.code('x'), 'x')
   assert.equal(plain.link('x'), 'x')
+  assert.deepEqual(plain.highlightCode?.('const x = 1', 'ts'), ['const x = 1'])
+  const highlighted = markdown.highlightCode?.('const x = 1', 'ts')
+  assert.ok(highlighted?.some(line => line.includes('\x1b[')))
 })
 
 test('reasoning streams dim above the answer and stays visible', () => {

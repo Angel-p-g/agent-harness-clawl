@@ -45,6 +45,9 @@ type TurnState = 'ready' | 'cancelled' | 'error'
 const REVEAL_INTERVAL_MS = 50
 const REVEAL_CATCH_UP = 40
 
+const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+const SPINNER_INTERVAL_MS = 80
+
 const WORDMARK = [
   'DDDD   SSSS  H   H',
   'D   D  S     H   H',
@@ -75,6 +78,8 @@ export class Tui {
   private phase: 'thinking' | 'responding' = 'thinking'
   private reveal: { view: StreamView; text: string } | undefined
   private revealTimer: ReturnType<typeof setInterval> | undefined
+  private spinnerFrame = 0
+  private spinnerTimer: ReturnType<typeof setInterval> | undefined
   private runningTools = 0
   private turnState: TurnState = 'ready'
   private errorNotified = false
@@ -117,7 +122,10 @@ export class Tui {
         if (payload.agent === agent) this.onFrame(payload.frame)
       }),
       ctx.on('agent/status', (payload) => {
-        if (payload.agent === agent) this.requestRender()
+        if (payload.agent !== agent) return
+        if (payload.status === 'running') this.startSpinner()
+        else this.stopSpinner()
+        this.requestRender()
       }),
       ctx.on('agent/error', (payload) => {
         if (payload.agent !== agent) return
@@ -199,7 +207,7 @@ export class Tui {
           name: event.data.name,
           args: compactJson(event.data.arguments),
           startedAt: event.time,
-        }, this.palette)
+        }, this.palette, () => SPINNER_FRAMES[this.spinnerFrame]!)
         const callId = String(event.data.callId)
         this.tools.set(callId, view)
         this.runningTools++
@@ -226,7 +234,7 @@ export class Tui {
         if (historical) break
         if (reason.kind === 'completed') {
           this.turnState = 'ready'
-          this.pushNotice('本轮完成', 'faint')
+          this.pushNotice('✓ 本轮完成', 'success')
         } else if (reason.kind === 'aborted') {
           this.turnState = 'cancelled'
           this.pushNotice('已取消', 'faint')
@@ -395,9 +403,11 @@ export class Tui {
     return spacer
   }
 
-  private pushNotice(text: string, tone: 'faint' | 'error'): void {
+  private pushNotice(text: string, tone: 'faint' | 'success' | 'error'): void {
     if (text.length === 0) return
-    const style = tone === 'error' ? this.palette.error : this.palette.faint
+    const style = tone === 'error'
+      ? this.palette.error
+      : tone === 'success' ? this.palette.success : this.palette.faint
     this.addBlock(new LineView(2, () => style(text)), 'notice')
   }
 
@@ -446,7 +456,7 @@ export class Tui {
 
   private statusWord(): string {
     if (this.options.agent.status === 'running') {
-      if (this.runningTools > 0) return '执行工具'
+      if (this.runningTools > 0) return this.searching() ? 'Searching...' : '执行工具'
       return this.phase === 'responding' ? 'Responding...' : 'Thinking...'
     }
     if (this.turnState === 'error') return '错误'
@@ -455,9 +465,30 @@ export class Tui {
   }
 
   private statusGlyph(): string {
-    if (this.options.agent.status === 'running') return '●'
+    if (this.options.agent.status === 'running') return SPINNER_FRAMES[this.spinnerFrame]!
     if (this.turnState === 'error') return '✗'
     return '○'
+  }
+
+  private searching(): boolean {
+    for (const view of this.tools.values()) {
+      if (view.state === 'running' && view.name.toLowerCase().includes('search')) return true
+    }
+    return false
+  }
+
+  private startSpinner(): void {
+    if (this.spinnerTimer !== undefined) return
+    this.spinnerTimer = setInterval(() => {
+      this.spinnerFrame = (this.spinnerFrame + 1) % SPINNER_FRAMES.length
+      this.requestRender()
+    }, SPINNER_INTERVAL_MS)
+  }
+
+  private stopSpinner(): void {
+    if (this.spinnerTimer === undefined) return
+    clearInterval(this.spinnerTimer)
+    this.spinnerTimer = undefined
   }
 
   private requestRender(force = false): void {
@@ -469,6 +500,7 @@ export class Tui {
     if (this.closed) return
     this.flushReveal()
     this.stopReveal()
+    this.stopSpinner()
     this.closed = true
     for (const dispose of this.disposers.splice(0)) dispose()
     this.tui.stop({ preserveScreen: true })
@@ -574,7 +606,12 @@ class ToolView implements Component {
   constructor(
     private readonly call: { name: string; args: string; startedAt: number },
     private readonly palette: Palette,
+    private readonly spinner: () => string,
   ) {}
+
+  get name(): string {
+    return this.call.name
+  }
 
   finish(state: 'done' | 'error', endedAt: number, error: string | undefined): void {
     this.state = state
@@ -591,14 +628,15 @@ class ToolView implements Component {
     const cell = (text: string): string => `${padding}${truncateToWidth(text, contentWidth, '…', true)}${padding}`
     const { name, args, startedAt } = this.call
     if (this.state === 'running') {
-      return [cell(`${this.palette.accent('●')} ${this.palette.accent(name)} ${this.palette.secondary(args)}`)]
+      const detail = this.searching() ? 'Searching...' : args
+      return [cell(`${this.palette.accent(this.spinner())} ${this.palette.accent(name)} ${this.palette.secondary(detail)}`)]
     }
     const lines = [
       cell(`${this.palette.muted('●')} ${this.palette.muted(name)} ${this.palette.faint(args)}`),
     ]
     const duration = formatDuration((this.endedAt ?? Date.now()) - startedAt)
     const failed = this.state === 'error'
-    const icon = failed ? this.palette.error('✗') : this.palette.muted('→')
+    const icon = failed ? this.palette.error('✗') : this.palette.success('✓')
     const label = failed ? ` ${this.palette.error('失败')}` : ''
     lines.push(cell(`${icon} ${this.palette.muted(name)}${label} ${this.palette.faint(`· ${duration}`)}`))
     if (this.error !== undefined) {
@@ -607,6 +645,10 @@ class ToolView implements Component {
       }
     }
     return lines
+  }
+
+  private searching(): boolean {
+    return this.name.toLowerCase().includes('search')
   }
 }
 
@@ -668,7 +710,7 @@ class AssistantView implements Component {
 
   constructor(private readonly palette: Palette) {
     this.markdown = new Markdown('', 0, 0, createMarkdownTheme(palette), {
-      color: value => palette.text(value),
+      color: value => palette.answer(value),
     })
     this.sync()
   }

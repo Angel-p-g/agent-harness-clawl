@@ -3,6 +3,10 @@
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
+import chalk from 'chalk'
+import { Marked } from 'marked'
+import { markedTerminal } from 'marked-terminal'
+import ora, { type Ora } from 'ora'
 import { SessionId } from '@dsh-mini/session'
 import type { SessionEvent } from '@dsh-mini/session'
 import type { SessionPersistence } from '@dsh-mini/session-persistence'
@@ -17,6 +21,37 @@ import { Tui } from './tui.ts'
 
 const require = createRequire(import.meta.url)
 const { version } = require('../package.json') as { version: string }
+
+const onceMarkdown = new Marked()
+onceMarkdown.use(markedTerminal({
+  text: chalk.green,
+  paragraph: chalk.green,
+  heading: chalk.green.bold,
+  firstHeading: chalk.green.bold,
+  strong: chalk.green.bold,
+  em: chalk.green.italic,
+  listitem: chalk.green,
+  codespan: chalk.cyan,
+  code: chalk.green,
+  link: chalk.cyan,
+  href: chalk.gray.underline,
+  blockquote: chalk.gray,
+  hr: chalk.gray,
+  emoji: false,
+  reflowText: process.stdout.isTTY,
+  width: process.stdout.columns ?? 80,
+}))
+
+/** Render the one-shot reply for a terminal; pipes keep the raw Markdown. */
+function renderOnceReply(text: string): string {
+  if (!process.stdout.isTTY) return text
+  return onceMarkdown.parse(text, { async: false }) as string
+}
+
+function createOnceSpinner(): Ora | undefined {
+  if (!process.stderr.isTTY) return undefined
+  return ora({ text: 'Thinking...', stream: process.stderr }).start()
+}
 
 interface ModelSelection {
   provider: string
@@ -98,11 +133,20 @@ async function main(): Promise<void> {
 
   if (options.once !== undefined) {
     const replies: string[] = []
+    const spinner = createOnceSpinner()
     let failure: unknown
     const off = ctx.on('session/event', (session, event) => {
       if (session !== handle.agent.session) return
-      if (event.type !== 'assistant/message') return
-      replies.push(textOf(event.data.message))
+      if (event.type === 'assistant/message') {
+        replies.push(textOf(event.data.message))
+        return
+      }
+      if (spinner === undefined) return
+      if (event.type === 'tool/call') {
+        spinner.text = /search/i.test(event.data.name) ? 'Searching...' : `${event.data.name}...`
+      } else if (event.type === 'tool/result') {
+        spinner.text = 'Thinking...'
+      }
     })
     const offError = ctx.on('agent/error', (payload) => {
       if (payload.agent === handle.agent) failure = payload.error
@@ -114,9 +158,14 @@ async function main(): Promise<void> {
       }))
       await handle.agent.whenIdle()
       if (failure !== undefined) throw failure
+      spinner?.succeed('完成')
       const output = replies.filter(text => text.length > 0)
-      if (output.length > 0) process.stdout.write(`${output.join('\n')}\n`)
+      if (output.length > 0) process.stdout.write(`${output.map(renderOnceReply).join('\n')}\n`)
+    } catch (error) {
+      spinner?.fail('失败')
+      throw error
     } finally {
+      spinner?.stop()
       off()
       offError()
       await handle.dispose()

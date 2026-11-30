@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 状态 | Implemented |
-| 版本 | 0.5 |
+| 版本 | 0.6 |
 | 日期 | 2026-11-30 |
 | 风格参考 | Codex CLI 风格的平铺会话流（见参考图） |
 | 关联文档 | [架构设计](architecture.md) · [工具契约](tool-catalog.md) |
@@ -15,10 +15,10 @@
 ## 1. 设计原则
 
 1. **内容优先**：没有面板、卡片边框和背景块。层级靠灰度、缩进和留白表达，不靠装饰。
-2. **一个强调色**：青绿 `#22B6B6` 是唯一的品牌强调色，只用于“正在进行”和底部分隔线。其余 95% 的画面是黑、白、灰。
+2. **克制的强调色**：青绿 `#22B6B6` 只用于“正在进行”和底部分隔线；用户输入用青色、助手回答用绿色，其余画面仍是黑、白、灰。
 3. **日志式轨迹**：每次工具调用、每个结果各占一行，名称和耗时可直接扫读；并行调用按完成顺序追加，不重新编排。
 4. **安静**：无渐变、无闪烁、无装饰性 emoji。运行反馈由状态栏承担；唯一例外是推理块的 `🤔` 功能前缀。
-5. **终端原生**：只用等宽字体和常见 Unicode 符号（`●` `→` `✗` `›` `…` `🤔`），不依赖 Nerd Font，颜色可降级。
+5. **终端原生**：只用等宽字体和常见 Unicode 符号（`●` `→` `✗` `›` `…` `🤔` `⠋` `✓`），不依赖 Nerd Font，颜色可降级。
 
 ## 2. 色彩
 
@@ -28,24 +28,26 @@
 |---|---|---|---|---|
 | `bg` | `#000000` | 16 | black | 全局背景 |
 | `surface` | `#262626` | 235 | 无（见降级） | 用户消息条、输入条、代码块 |
-| `text` | `#FAFAFA` | 231 | bright white | 助手正文、ASCII wordmark |
-| `text.secondary` | `#C7C7C7` | 251 | white | 用户输入、工具参数、次要正文 |
+| `text` | `#FAFAFA` | 231 | bright white | 代码标识符、加粗强调、ASCII wordmark |
+| `text.secondary` | `#C7C7C7` | 251 | white | 工具参数、次要正文 |
 | `text.muted` | `#8C8C8C` | 245 | bright black | 提示行、助手圆点、完成态工具名 |
 | `text.faint` | `#626262` | 241 | bright black | 状态栏、耗时、会话 ID、完成标记 |
-| `accent` | `#22B6B6` | 37 | bright cyan | 运行中的工具、分隔线、光标 |
-| `success` | `#7FD8A6` | 115 | bright green | diff 新增、显式成功徽标（默认不用） |
-| `warning` | `#E5C07B` | 180 | bright yellow | 截断、配额警告、降级提示 |
-| `error` | `#F07167` | 203 | bright red | 失败、diff 删除 |
+| `accent` | `#22B6B6` | 37 | bright cyan | 运行中的工具、分隔线、光标、语法关键字 |
+| `user` | `#5AD1E0` | 45 | bright cyan | 用户消息条正文 |
+| `answer` | `#8FE3A2` | 114 | bright green | 助手回答正文、Markdown 标题 |
+| `success` | `#7FD8A6` | 115 | bright green | 成功徽标、工具结果 `✓`、语法字符串 |
+| `warning` | `#E5C07B` | 180 | bright yellow | 截断、配额警告、语法数字与字面量 |
+| `error` | `#F07167` | 203 | bright red | 失败、语法正则与删除行 |
 
 可选：窗口/焦点边缘指示条 `#00CC63`（参考图左缘的绿色条），仅作为终端外层装饰，不进入正文语义。
 
 ### 2.2 使用规则
 
 - 运行中的工具名和圆点用 `accent`；完成后名称降为 `text.muted`，避免整屏发绿。
-- 助手正文永远是 `text`；用户输入降一级用 `text.secondary`，回看时视觉焦点落在答案上。
+- 助手正文用 `answer` 绿色；用户输入用 `user` 青色，回看时视觉焦点落在答案上。
 - `text.faint` 只承载“可读但不重要”的元数据，不用于正文句子。
 - `success` / `warning` / `error` 只出现在语义位置，不参与常规排版。
-- 对比度：`text` / `text.secondary` / `accent` 对黑底均满足 WCAG AA；`text.faint` 仅用于辅助信息。
+- 对比度：`text` / `text.secondary` / `user` / `answer` / `accent` 对黑底均满足 WCAG AA；`text.faint` 仅用于辅助信息。
 
 ## 3. 字体与排版
 
@@ -90,16 +92,16 @@
 │  /help 帮助 · Esc 取消 · Ctrl+C 取消或退出
 │
 ├ 转录区（可滚动）
-│  █ 用户消息条（surface 背景，> 前缀）
+│  █ 用户消息条（surface 背景，青色正文，> 前缀）
 │
-│  ● web-search 蔡徐坤 二阶功法
-│  ● web-search DeepSeek V4 发布
-│  → web-search · 388 ms
-│  → web-search · 411 ms
+│  ⠋ web-search Searching...
+│  ⠋ web-search Searching...
+│  ✓ web-search · 388 ms
+│  ✓ web-search · 411 ms
 │
-│  ● 助手 Markdown 正文，后续行悬挂缩进对齐首字
+│  ● 助手 Markdown 正文（绿色，代码块语法高亮），后续行悬挂缩进对齐首字
 │
-│  本轮完成
+│  ✓ 本轮完成
 │
 ├ 固定底栏
 │  █ 输入条（surface 背景，> 前缀；可多行，最多 6 行）
@@ -143,7 +145,7 @@ DDDD   SSSS  H   H
 ### 5.3 用户消息条
 
 - 背景 `surface`，通栏，上下各 1 行内边距。
-- 前缀 `>` 用 `text.muted`，正文用 `text.secondary`。
+- 前缀 `>` 用 `text.muted`，正文用 `user`（青色）。
 - 内容按宽度换行，续行对齐正文起点（悬挂 2 列）。
 - 输入条复用同一视觉：无边框、无圆角、无占位符长句；空态只显示 `>` 和光标。
 - 多行输入时条带随内容向下生长，最多 6 行，超出后内部滚动。
@@ -155,22 +157,23 @@ DDDD   SSSS  H   H
 **调用行（进行中）**
 
 ```text
-● web-search 蔡徐坤 二阶功法
+⠋ web-search Searching...
 ```
 
-- `●` 和工具名用 `accent`；参数用 `text.secondary`。
+- `⠋`（80 ms 轮换的盲文帧）和工具名用 `accent`；参数用 `text.secondary`。
 - 工具名取注册名原样显示（本仓库的 web 工具为 `web-search` / `web-fetch`），不做大小写或连字符改写。
+- 名称或参数中包含 `search` 时，参数位改为 `Searching...`；其余工具显示紧凑参数。
 - 参数取 `ToolCallView.rawInput`：对象用单行紧凑 JSON，冒号后保留一个空格（如 `{"path": "…"}`）；字符串原样显示；无 `rawInput` 时退回 `title`。
 - 单行显示，不换行；超宽时截断参数并以 `…` 结束。
-- 运行中不加逐行 spinner、不显示耗时；活动反馈交给状态栏，保持画面安静。
+- 运行中的动画帧与状态栏共用同一时钟；不显示耗时。
 
 **结果行（完成）**
 
 ```text
-→ web-search · 388 ms
+✓ web-search · 388 ms
 ```
 
-- `→` 与工具名用 `text.muted`，耗时用 `text.faint`，` · ` 分隔。
+- `✓` 用 `success`，工具名用 `text.muted`，耗时用 `text.faint`，` · ` 分隔；动画停止，留下静态成功标记。
 - 耗时从调用开始计到结果落盘；格式：`<1000ms` 用 `388 ms`，否则 `1.2 s`，超过 60 秒用 `1m 02s`。
 - 并行调用各自成行，按完成顺序追加；不合并、不排序、不缩进成树。
 
@@ -187,42 +190,42 @@ DDDD   SSSS  H   H
 ### 5.5 助手消息
 
 - 前缀 `●` 用 `text.muted`，正文从第 3 列开始，后续行悬挂对齐。
-- 正文 `text`；Markdown 映射：
+- 正文 `answer`（绿色）；Markdown 映射：
 
 | 元素 | 样式 |
 |---|---|
-| 段落 | `text`，段间 1 空行 |
-| 标题 | `text` + 加粗，前后各 1 空行 |
-| 无序列表 | `-` 用 `text.muted`，正文 `text`，缩进 2 列 |
+| 段落 | `answer`，段间 1 空行 |
+| 标题 | `answer` + 加粗，前后各 1 空行 |
+| 无序列表 | `-` 用 `text.muted`，正文 `answer`，缩进 2 列 |
 | 有序列表 | `1.` 用 `text.muted`，数字右对齐 |
 | 行内代码 | `text` + `surface` 背景 |
-| 代码块 | `surface` 背景，`text.secondary`，左右各 2 列内边距，无边框、无语言标签（除非展开） |
+| 代码块 | `surface` 背景，围栏用 `text.faint`；代码按语法着色：关键字 `accent`、字符串 `success`、数字/字面量 `warning`、注释 `text.faint` |
 | 链接 | `accent` + 下划线 |
 | 引用 | 2 列缩进 + `│`（`text.muted`），正文 `text.secondary` |
 | 表格 | 无外框，表头下 1 行 `text.faint` 细分隔线 |
 
 - 助手流式输出时只追加，不重排已完成的行；光标可用 `▍` 或反显块，位于最后一段末尾。
 - 推理内容在流式期间实时展示，并保留在最终回答上方：首行 `🤔 思考中`（`text.muted`）；正文缩进 2 列，以 `│` 引导、正文用 `text.faint`（暗灰），末尾跟随 `▍` 光标。推理结束后首行变为 `🤔 思考 · <耗时>`，正文不变，并在其下追加 1 行 `text.faint` 的 `─` 分割线，与最终回答隔开。
-- 推理区只做纯文本折行，不解析 Markdown；最终回答使用 `text` 与完整 Markdown 渲染，颜色与亮度均高于推理区。
+- 推理区只做纯文本折行，不解析 Markdown；最终回答使用 `answer` 与完整 Markdown 渲染，颜色与亮度均高于推理区。
 
 ### 5.6 回合结束
 
 ```text
-本轮完成
+✓ 本轮完成
 ```
 
-- `text.faint`，左对齐，前后各 1 个空行。
+- `success`，左对齐，前后各 1 个空行；作为加载动画结束后的静态成功提示。
 - 只在一轮正常结束时出现；取消时显示 `已取消`，出错时显示 `本轮失败`，颜色分别 `text.faint` / `error`。
 
 ### 5.7 状态栏
 
 ```text
-zhipu/glm-z1-flash · ● Thinking... · 待处理 0                  会话 dsh-9f2a4c1e…
+zhipu/glm-z1-flash · ⠋ Thinking... · 待处理 0                  会话 dsh-9f2a4c1e…
 ```
 
 - 固定 1 行，位于输入条下方的青绿分隔线之后；左侧模型名用 `text.secondary`，` · ` 与其他元数据用 `text.faint`。
-- 状态词固定为：`就绪`、`Thinking...`、`Responding...`、`执行工具`、`已取消`、`错误`；圆点分别用 `○`、`●`、`●`、`●`、`○`、`✗`。运行中圆点与状态词用 `accent`，错误用 `error`，其余 `text.faint`。
-- 生成推理内容时显示 `Thinking...`；开始输出正式回答时切换为 `Responding...`；有工具执行时保持 `执行工具`。
+- 状态词固定为：`就绪`、`Thinking...`、`Responding...`、`Searching...`、`执行工具`、`已取消`、`错误`；空闲用 `○`，运行中用 80 ms 轮换的盲文帧（`⠋` `⠙` `⠹` …），错误用 `✗`。运行中帧与状态词用 `accent`，错误用 `error`，其余 `text.faint`。
+- 生成推理内容时显示 `Thinking...`；开始输出正式回答时切换为 `Responding...`；`web-search` 等搜索工具运行时切换为 `Searching...`，其他工具保持 `执行工具`。
 - `待处理 N` 始终显示（N 为 0 也显示），对应输入队列长度；N > 0 时用 `warning`。
 - 右侧为 `会话 <id>`；宽度足够时显示完整 ID，否则依次缩短为 16/8 个字符加 `…`。仍放不下时隐藏右侧，左侧再按宽度截断。
 - 右侧与左侧之间至少保留 1 个空格，不显示上下文占用或 token 绝对数。
@@ -255,7 +258,7 @@ zhipu/glm-z1-flash · ● Thinking... · 待处理 0                  会话 dsh
 ## 6. 状态与动效
 
 - 转录区只追加；已完成的行不重绘、不改变高度。推理结束后仅追加分割线，不缩短已有内容。
-- 唯一持续动效是输入光标和状态词；工具行保持静态。
+- 持续动效只有输入光标、状态栏/工具行的 80 ms 盲文 spinner 与推理光标；结果落盘后立即停为静态 `✓`。
 - 若需要活动指示，状态栏的状态词可做 1 Hz 明暗呼吸（`accent` ↔ `text.muted`），不做逐帧 spinner。
 - 耗时文本每 100 ms 更新一次，但只在结果行出现时定稿；不显示实时跳秒。
 - 流式增量先进入显示队列，再以 50 ms 节拍逐字写入视图；队列积压时加大每拍步长（约 40 拍内追平），块结束时立即冲刷，避免打字机效果落后于网络。
@@ -284,7 +287,7 @@ zhipu/glm-z1-flash · ● Thinking... · 待处理 0                  会话 dsh
 2. **降级规则**：
    - `surface` 在 16 色下退化为默认背景 + 保留 `>` 前缀和空行，不做反显。
    - `accent` 退化为 bright cyan；`text.faint` 与 `text.muted` 都退化为 bright black，但两者仍靠内容区分。
-   - 任何状态都不能只靠颜色表达：运行 `●`、完成 `→`、失败 `✗`、推理 `🤔`，颜色是附加信息。
+   - 任何状态都不能只靠颜色表达：运行 `⠋`、完成 `✓`、失败 `✗`、推理 `🤔`，颜色是附加信息。
 3. **宽度**：用显示宽度而非 `String.length` 计算截断和换行；不拆断代理对、组合字符和 ZWJ 序列。
 4. **复制**：不使用会污染选择的装饰字符（如行尾填充点、不可见控制符）；分隔线用真实字符。
 5. **屏幕阅读器**：优先追加式日志，避免全屏光标定位重绘；每条工具结果都有完整的文本表述。
@@ -298,12 +301,12 @@ zhipu/glm-z1-flash · ● Thinking... · 待处理 0                  会话 dsh
 | 备用屏、差分渲染、鼠标选择 | `TuiAltScreen` | 进程 TTY |
 | 转录区滚动 | `ScrollView`（`follow: "end"`） | session / agent 事件 |
 | 输入与多行编辑 | `Editor`（`Composer` 子类补 `>` 提示与 accent 底边） | 本地输入状态 |
-| 助手 Markdown | `Markdown` + `MarkdownTheme` | `agent/assistant-stream` 的 `text-delta` |
+| 助手 Markdown | `Markdown` + `MarkdownTheme`（`highlightCode` 语法着色） | `agent/assistant-stream` 的 `text-delta` |
 | 推理区 | 自定义 `ReasoningView`（暗灰、常驻、结束后加分割线） | `agent/assistant-stream` 的 `reasoning-delta`、`block-*` |
-| 用户消息条 | 自定义 `UserView`（surface 背景） | `user/message`（session log） |
-| 工具轨迹 | 自定义 `ToolView` | `tool/call`、`tool/result` |
+| 用户消息条 | 自定义 `UserView`（surface 背景、青色正文） | `user/message`（session log） |
+| 工具轨迹 | 自定义 `ToolView`（运行中盲文帧，完成后静态 `✓`） | `tool/call`、`tool/result` |
 | 轮次分隔线 | 自定义 `Divider` | `user/message` 块插入点 |
-| 状态栏（模型 / 状态 / 待处理 / 会话） | 自定义 `StatusBar` | agent 状态、inbox 长度、模型选择、`session.id` |
+| 状态栏（模型 / 状态 / 待处理 / 会话） | 自定义 `StatusBar`（盲文 spinner） | agent 状态、inbox 长度、模型选择、`session.id` |
 
 数据字段：
 
@@ -311,7 +314,7 @@ zhipu/glm-z1-flash · ● Thinking... · 待处理 0                  会话 dsh
 |---|---|---|
 | 用户条 | `user/message`（session log） | 渲染时不要把 Markdown 当富文本 |
 | 助手流 | `agent/assistant-stream` 的 `chunk` | `text-delta` / `reasoning-delta` 追加；`block-*` 维护块边界 |
-| 工具调用行 | `tool/call` + `ToolCallView` | 主行取工具名 + `rawInput`，不按工具名特判 |
+| 工具调用行 | `tool/call` + `ToolCallView` | 主行取工具名 + `rawInput`；搜索类工具的参数位显示 `Searching...` |
 | 工具结果行 | `tool/result` + `ToolResultView` | 耗时由调用/结果时间差计算；按 `card` 选卡片 |
 | 状态栏 | `agent/status` + inbox 长度 + 模型选择 | `status` 只有 `idle`/`running`，展示词由 UI 细化 |
 | 会话 ID | `agent.session.id` | 窄终端显示前缀，宽终端显示完整 ID；不拼持久化路径 |
@@ -327,11 +330,14 @@ zhipu/glm-z1-flash · ● Thinking... · 待处理 0                  会话 dsh
 ## 10. 验收清单
 
 - [ ] 空会话只显示 wordmark、产品名、三键提示、输入条。
-- [ ] 全屏只有一个强调色；除分隔线、运行中工具名、链接外无青绿。
+- [ ] 青绿 accent 只出现在分隔线、运行中工具名和链接；用户青色与回答绿色仅用于对应文本。
 - [ ] 每条工具调用和结果各一行；结果行包含名称与耗时。
 - [ ] 并行工具结果按完成顺序出现，不合并、不重排。
 - [ ] 工具调用与助手回答之间恰好 1 个空行。
-- [ ] 助手正文使用主白色，用户输入使用次级灰，层级一眼可辨。
+- [ ] 用户消息正文为青色，助手 Markdown 正文为绿色，层级与普通文本可辨。
+- [ ] 助手代码块按语法着色，列表与段落之间有清晰留白。
+- [ ] 等待模型或搜索时状态栏/工具行显示盲文 spinner，完成后变为静态 `✓`。
+- [ ] 无头 `--once` 输出在 TTY 下使用 Markdown 渲染与完成后 `✔ 完成` 提示；管道输出保持纯文本。
 - [ ] 推理内容以暗灰 `🤔 思考中` 流式展示，结束后保留并以 `─` 分割线与回答隔开。
 - [ ] 流式文本以打字机节奏逐字出现；块结束时立即补齐，不丢失增量。
 - [ ] 推理中状态栏为 `Thinking...`，输出正文时切换为 `Responding...`。
