@@ -33,9 +33,19 @@ test('answer guard recognizes deferred answers without mistaking ordinary advice
 test('a turn that already executed tools may report retrieval failure honestly', () => {
   assert.equal(findDeferredAnswer('由于网站限制，未能获取相关内容。', { toolsUsed: true }), undefined)
   assert.equal(findDeferredAnswer('多次搜索后仍然未能找到可靠来源。', { toolsUsed: true }), undefined)
-  assert.equal(findDeferredAnswer('建议调用 web-fetch 获取正文。', { toolsUsed: true }), '建议调用')
-  assert.equal(findDeferredAnswer('还需要进一步验证。', { toolsUsed: true }), '需要进一步验证')
+  assert.equal(findDeferredAnswer('建议调用 web-fetch 获取正文。', { toolsUsed: true }), undefined)
+  assert.equal(findDeferredAnswer('还需要进一步验证。', { toolsUsed: true }), undefined)
   assert.equal(findDeferredAnswer('我将调用 web-search 重新查询。', { toolsUsed: true }), '我将调用')
+})
+
+test('a substantive answer with a hedge reaches the user once tools ran', () => {
+  const answer = [
+    '根据已抓取的报道，GTA6 在迈阿密投放了线下广告牌。',
+    '![宣传广告牌](https://example.com/billboard.jpg)',
+    '更多现场图片需进一步验证，来源：[网易](https://www.163.com/dy/article/L61UV20F0552H31S.html)。',
+  ].join('\n')
+  assert.equal(findDeferredAnswer(answer, { toolsUsed: true }), undefined)
+  assert.notEqual(findDeferredAnswer(answer), undefined, 'the same hedge is still lazy before any tool ran')
 })
 
 test('answer guard correction carries the exact order and its source', () => {

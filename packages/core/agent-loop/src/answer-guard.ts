@@ -30,18 +30,28 @@ const SANCTIONED_DISCLOSURE = '由于网站限制，无法获取该网页正文'
 const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/gu
 
 /**
- * Phrases that defer an action the agent could take itself. Always wrong in a
- * final answer: “建议调用/请你搜索” and “需要进一步验证” describe work the
- * agent skipped, whether or not it already ran other tools.
+ * First-person or next-step promises: the turn ends announcing a call it never
+ * made (“我将调用 web-fetch”). Always a deferral, whether or not other tools
+ * already ran — a plan is not an answer.
  */
-const DEFERRAL_PATTERNS: readonly RegExp[] = [
+const PROMISE_PATTERNS: readonly RegExp[] = [
+  /(?:我|我们)(?:将|会|要|需要|得|接下来|下一步)(?:先|再|进一步)?(?:调用|使用工具|搜索|查询|检索|核实|验证|确认|获取)/u,
+  /(?:接下来|下一步)(?:我|我们)?(?:将|会|要|需要|得)?(?:调用|使用工具|搜索|查询|检索|核实|验证|确认)/u,
+]
+
+/**
+ * Advice and need hedges (“建议你核实”, “需进一步验证”). Before any tool ran,
+ * they are laziness and get intercepted. After real tool calls they usually
+ * ride along in a substantive answer — “图片链接需进一步验证” next to the
+ * fetched links — and withholding the whole answer there throws away real
+ * value and restarts the loop, so they are left alone once tools acted.
+ */
+const ADVICE_PATTERNS: readonly RegExp[] = [
   /建议(?:你|您)?(?:立即|立刻|先|再|自行|手动|进一步)?(?:调用|使用工具|搜索|查询|检索|核实|验证|确认)/u,
   /(?:建议|推荐)(?:你|您)?(?:补充|重新|再次|进一步|继续)(?:搜索|查询|检索|核实|验证|确认)/u,
   /(?:需要|需)(?:先|再|进一步|立即|立刻)?调用/u,
   /(?:需要|需)(?:进一步|再|另行)(?:验证|查询|搜索|核实|确认|获取)/u,
   /请(?:你|您)?(?:立即|立刻|先|再|自行|手动)?(?:调用|使用工具|搜索|查询|检索|核实|验证|确认)/u,
-  /(?:我|我们)(?:将|会|要|需要|得|接下来|下一步)(?:先|再|进一步)?(?:调用|使用工具|搜索|查询|检索|核实|验证|确认|获取)/u,
-  /(?:接下来|下一步)(?:我|我们)?(?:将|会|要|需要|得)?(?:调用|使用工具|搜索|查询|检索|核实|验证|确认)/u,
 ]
 
 /**
@@ -60,9 +70,10 @@ function proseOnly(text: string): string {
 
 export interface DeferredAnswerOptions {
   /**
-   * Whether the turn already executed at least one tool call. Failure-report
-   * phrases are exempt then, because the model acted and is honestly
-   * describing what its fetches returned.
+   * Whether the turn already executed at least one tool call. Advice hedges
+   * and failure reports are exempt then: the model acted, so hedges ride
+   * along in substantive answers and failure reports are the honest outcome.
+   * Only a turn that still ends on an unexecuted promise stays intercepted.
    */
   readonly toolsUsed?: boolean
 }
@@ -73,16 +84,21 @@ export interface DeferredAnswerOptions {
  * honest failure reports do not loop.
  *
  * @param text - visible assistant answer text.
- * @param options - turn context that relaxes the failure-report patterns.
+ * @param options - turn context that relaxes the advice and failure-report
+ *   patterns once tools have run.
  * @returns the matched phrase, or undefined for a genuine final answer.
  */
 export function findDeferredAnswer(text: string, options: DeferredAnswerOptions = {}): string | undefined {
   const prose = proseOnly(text).split(SANCTIONED_DISCLOSURE).join('')
-  for (const pattern of DEFERRAL_PATTERNS) {
+  for (const pattern of PROMISE_PATTERNS) {
     const match = pattern.exec(prose)
     if (match !== null) return match[0]
   }
   if (options.toolsUsed === true) return undefined
+  for (const pattern of ADVICE_PATTERNS) {
+    const match = pattern.exec(prose)
+    if (match !== null) return match[0]
+  }
   for (const pattern of FAILURE_REPORT_PATTERNS) {
     const match = pattern.exec(prose)
     if (match !== null) return match[0]

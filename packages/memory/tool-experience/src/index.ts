@@ -54,11 +54,12 @@ const ADVICE_BY_CODE: Readonly<Record<string, string>> = {
   FS_NOT_REGULAR_FILE: '目标不是普通文件，请更换路径。',
   FS_PERMISSION_DENIED: '权限不足，请检查文件权限。',
   WEB_PROVIDER_CREDENTIAL_MISSING: '缺少 web provider 凭据，请检查对应 API Key。',
+  WEB_PROVIDER_ERROR: '该来源未能返回内容，请更换其他 URL，或基于已获取的信息作答。',
   WEB_BLOCKED_URL: '目标 URL 被策略阻止，请更换来源。',
   UNKNOWN_TOOL: '工具当前不可用，请从本轮工具列表中选择。',
   INVALID_ARGS: '参数未通过校验，请检查字段名与类型。',
 }
-const DEFAULT_ADVICE = '调用失败，请检查参数、权限与可用性后重试。'
+const DEFAULT_ADVICE = '调用未成功，请检查参数与可用性；同一来源的重复尝试会被拒绝，请改用其他来源或基于已获取的信息作答。'
 
 /** One structured, session-scoped tool experience record. */
 export interface ToolExperienceRecord {
@@ -152,7 +153,7 @@ export function renderExperiencePrompt(
   for (const record of selected) {
     const line = `- ${record.tool}：成功 ${record.successes} / 失败 ${record.failures}`
       + `（近期 ${record.recentFailures}/${record.recentAttempts} 失败）；`
-      + `错误 ${record.errorType}；建议：${record.advice}`
+      + `错误 ${record.errorType}；处理：${record.advice}`
     const candidate = [EXPERIENCE_DISCLAIMER, ...lines, line].join('\n')
     if (estimateTokens(candidate) > maxTokens) continue
     lines.push(line)
@@ -255,7 +256,7 @@ export class ToolExperienceService extends Service {
       additionalContexts: [
         ...decision.additionalContexts ?? [],
         createUserMessage({
-          content: [{ type: 'text', text: `工具 ${tool} 调用失败（${errorType}）。建议：${advice}（仅供参考）` }],
+          content: [{ type: 'text', text: `工具 ${tool} 调用失败（${errorType}）。${advice}` }],
           source: {
             kind: 'tool-experience',
             form: 'notice',
