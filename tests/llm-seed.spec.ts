@@ -27,9 +27,12 @@ const connection: SeedConnectionOptions = {
   retryPolicy: resolveRetryPolicy(undefined, 'llm-seed test'),
 }
 
-async function collect(events: AsyncIterable<Record<string, unknown> | typeof DONE>): Promise<StreamChunk[]> {
+async function collect(
+  events: AsyncIterable<Record<string, unknown> | typeof DONE>,
+  label?: string,
+): Promise<StreamChunk[]> {
   const chunks: StreamChunk[] = []
-  for await (const chunk of translate(events)) chunks.push(chunk)
+  for await (const chunk of translate(events, label)) chunks.push(chunk)
   return chunks
 }
 
@@ -232,17 +235,41 @@ test('translate preserves a split think-tag close before an embedded tool call',
   assert.ok(chunks.some(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call'))
 })
 
-test('translate reports a filtered response as an error finish', async () => {
+const CONTENT_FILTER_NOTICE = '[提示] 当前模型的安全策略拦截了本次回答（可能涉及敏感词），请修改问题或切换模型。'
+
+test('translate keeps partial text when the provider filters the response', async () => {
+  for (const finishReason of ['content_filter', 'sensitive']) {
+    const chunks = await collect(eventStream([
+      { choices: [{ delta: { content: 'partial' } }] },
+      { choices: [{ delta: {}, finish_reason: finishReason }] },
+      DONE,
+    ]))
+    assert.deepEqual(chunks.find(chunk => chunk.type === 'block-end'), {
+      type: 'block-end',
+      index: 0,
+      block: { type: 'text', text: 'partial' },
+    })
+    assert.deepEqual(chunks.at(-1), {
+      type: 'finish',
+      reason: {
+        kind: 'content-filter',
+        failure: { message: CONTENT_FILTER_NOTICE, code: 'CONTENT_FILTER' },
+      },
+    })
+  }
+})
+
+test('translate uses the provider label for unknown finish reasons', async () => {
   const chunks = await collect(eventStream([
     { choices: [{ delta: { content: 'partial' } }] },
-    { choices: [{ delta: {}, finish_reason: 'content_filter' }] },
+    { choices: [{ delta: {}, finish_reason: 'safety_hold' }] },
     DONE,
-  ]))
+  ]), 'Zhipu GLM')
   assert.deepEqual(chunks.at(-1), {
     type: 'finish',
     reason: {
       kind: 'error',
-      failure: { message: 'Doubao Seed filtered the response', code: 'CONTENT_FILTER' },
+      failure: { message: 'Zhipu GLM stopped with safety_hold', code: 'UNKNOWN_FINISH_REASON' },
     },
   })
 })

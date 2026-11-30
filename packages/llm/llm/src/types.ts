@@ -166,6 +166,8 @@ export interface FinishReasonMap {
   'max-tokens': { kind: 'max-tokens' }
   'aborted': { kind: 'aborted'; failure: LlmFailure }
   'error': { kind: 'error'; failure: LlmFailure }
+  /** Provider safety policy stopped generation; any text already streamed remains valid. */
+  'content-filter': { kind: 'content-filter'; failure: LlmFailure }
 }
 
 /** Any known finish reason, derived from {@link FinishReasonMap}; switch on `kind` and fall through unknowns (merge-extensible). */

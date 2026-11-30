@@ -136,10 +136,15 @@ async function main(): Promise<void> {
     const replies: string[] = []
     const spinner = createOnceSpinner()
     let failure: unknown
+    let filtered: string | undefined
     const off = ctx.on('session/event', (session, event) => {
       if (session !== handle.agent.session) return
       if (event.type === 'assistant/message') {
         replies.push(splitThink(textOf(event.data.message)).text)
+        return
+      }
+      if (event.type === 'turn/end') {
+        if (event.data.reason.kind === 'content-filter') filtered = event.data.reason.failure.message
         return
       }
       if (spinner === undefined) return
@@ -159,9 +164,11 @@ async function main(): Promise<void> {
       }))
       await handle.agent.whenIdle()
       if (failure !== undefined) throw failure
-      spinner?.succeed('完成')
+      if (filtered === undefined) spinner?.succeed('完成')
+      else spinner?.warn('已拦截')
       const output = replies.filter(text => text.length > 0)
       if (output.length > 0) process.stdout.write(`${output.map(renderOnceReply).join('\n')}\n`)
+      if (filtered !== undefined) process.stdout.write(`${filtered}\n`)
     } catch (error) {
       spinner?.fail('失败')
       throw error

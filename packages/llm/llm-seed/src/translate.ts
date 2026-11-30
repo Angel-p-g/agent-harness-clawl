@@ -13,8 +13,10 @@ interface BlockState<T extends EmittedBlock> {
   json: string
 }
 
+const CONTENT_FILTER_NOTICE = '[提示] 当前模型的安全策略拦截了本次回答（可能涉及敏感词），请修改问题或切换模型。'
+
 function malformed(detail: string): never {
-  throw new LlmError(`Doubao Seed stream: ${detail}`, 'MALFORMED_RESPONSE')
+  throw new LlmError(`Chat Completions stream: ${detail}`, 'MALFORMED_RESPONSE')
 }
 
 function count(value: unknown, name: string): number {
@@ -60,16 +62,16 @@ function usageOf(raw: unknown): TokenUsage {
   }
 }
 
-function stopReason(raw: unknown): FinishReason {
+function stopReason(raw: unknown, label: string): FinishReason {
   switch (raw) {
     case 'stop': return { kind: 'stop' }
     case 'length': return { kind: 'max-tokens' }
     case 'tool_calls': case 'function_call': return { kind: 'tool-calls' }
-    case 'content_filter':
-      return { kind: 'error', failure: { message: 'Doubao Seed filtered the response', code: 'CONTENT_FILTER' } }
+    case 'content_filter': case 'sensitive':
+      return { kind: 'content-filter', failure: { message: CONTENT_FILTER_NOTICE, code: 'CONTENT_FILTER' } }
     default:
       if (typeof raw === 'string') {
-        return { kind: 'error', failure: { message: `Doubao Seed stopped with ${raw}`, code: 'UNKNOWN_FINISH_REASON' } }
+        return { kind: 'error', failure: { message: `${label} stopped with ${raw}`, code: 'UNKNOWN_FINISH_REASON' } }
       }
       return malformed('invalid finish reason')
   }
@@ -175,9 +177,13 @@ function isObject(value: unknown): value is Record<string, unknown> {
 /**
  * Translate decoded provider events into the Harness stream protocol.
  * @param events - framed, decoded provider events in arrival order.
+ * @param label - provider display name used in diagnostics.
  * @returns blocks, one final usage value when disclosed, and exactly one terminal finish.
  */
-export async function* translate(events: AsyncIterable<SeedEvent>): AsyncGenerator<StreamChunk> {
+export async function* translate(
+  events: AsyncIterable<SeedEvent>,
+  label = 'Chat Completions',
+): AsyncGenerator<StreamChunk> {
   const blocks: BlockState<EmittedBlock>[] = []
   const toolBlocks = new Map<number, BlockState<ToolCallBlock>>()
   let textBlock: BlockState<TextBlock> | undefined
@@ -290,7 +296,7 @@ export async function* translate(events: AsyncIterable<SeedEvent>): AsyncGenerat
     if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
       // Some OpenAI-compatible providers repeat the same finish reason on the usage chunk.
       if (finish === undefined) {
-        finish = stopReason(choice.finish_reason)
+        finish = stopReason(choice.finish_reason, label)
         finishReason = choice.finish_reason
       } else if (choice.finish_reason !== finishReason) {
         return malformed('duplicate finish reason')
@@ -298,13 +304,13 @@ export async function* translate(events: AsyncIterable<SeedEvent>): AsyncGenerat
     }
   }
 
-  if (finish === undefined) throw new LlmError('Doubao Seed stream ended without a finish reason', 'STREAM_CLOSED')
-  if (blocks.length === 0 && finish.kind === 'stop') throw new LlmError('Doubao Seed returned no content', 'EMPTY_RESPONSE')
+  if (finish === undefined) throw new LlmError(`${label} stream ended without a finish reason`, 'STREAM_CLOSED')
+  if (blocks.length === 0 && finish.kind === 'stop') throw new LlmError(`${label} returned no content`, 'EMPTY_RESPONSE')
   for (const block of blocks) {
     if (block.content.type === 'tool-call') {
       block.content.arguments = block.json.length === 0 ? '{}' : block.json
       // Truncated arguments are already marked by the finish reason; other outcomes must be valid JSON.
-      if (finish.kind !== 'max-tokens' && finish.kind !== 'error' && finish.kind !== 'aborted') {
+      if (finish.kind !== 'max-tokens' && finish.kind !== 'content-filter' && finish.kind !== 'error' && finish.kind !== 'aborted') {
         try { object(JSON.parse(block.content.arguments)) } catch (_invalidToolJson) {
           return malformed('tool input is invalid JSON')
         }

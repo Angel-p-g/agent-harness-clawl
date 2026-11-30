@@ -60,7 +60,7 @@ type Phase =
   }
   | { kind: 'running'; abort: AbortController; turn: number; step: number; wakeRequested: boolean }
 
-type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>
+type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' | 'content-filter' }>
 
 type PreparedStep =
   | { kind: 'reject' }
@@ -365,12 +365,11 @@ export class ReactLoopAgent implements Agent {
             if (session === this.session) toolRecovery.observe(event)
           })
           try {
-            // max-tokens is sticky: once any step hits the ceiling, later steps
-            // that complete normally must not downgrade the turn outcome.
+            // max-tokens and content-filter are sticky: once any step reaches
+            // those terminal outcomes, later steps must not downgrade the turn.
             const stepEnd = await this.step(decision)
-            // max-tokens stays sticky: a later completed step must not
-            // downgrade the turn outcome.
-            if (turnEnds === null || turnEnds.kind !== 'max-tokens') turnEnds = stepEnd
+            const sticky = turnEnds?.kind === 'max-tokens' || turnEnds?.kind === 'content-filter'
+            if (!sticky) turnEnds = stepEnd
           } catch (error: unknown) {
             try {
               for (const event of toolRecovery.results()) {
@@ -582,6 +581,9 @@ export class ReactLoopAgent implements Agent {
           }, { surfaceOp: 'append' }).seq,
         )
         if (finish.kind === 'max-tokens') return { kind: 'max-tokens' }
+        // Preserve the partial answer, but do not execute tool calls the
+        // provider cut off at the safety boundary.
+        if (finish.kind === 'content-filter') return { kind: 'content-filter', failure: finish.failure }
 
         const toolCalls = message.content.filter(block => block.type === 'tool-call')
         if (toolCalls.length === 0) return { kind: 'completed' }

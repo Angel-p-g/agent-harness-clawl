@@ -261,6 +261,9 @@ export class Tui {
         } else if (reason.kind === 'max-tokens') {
           this.turnState = 'error'
           this.pushNotice('达到输出上限', 'error')
+        } else if (reason.kind === 'content-filter') {
+          this.turnState = 'ready'
+          this.pushNotice(reason.failure.message, 'warning')
         } else if (reason.kind === 'blocked') {
           this.turnState = 'cancelled'
           this.pushNotice('本轮已停止', 'faint')
@@ -448,11 +451,13 @@ export class Tui {
     return spacer
   }
 
-  private pushNotice(text: string, tone: 'faint' | 'success' | 'error'): void {
+  private pushNotice(text: string, tone: 'faint' | 'success' | 'warning' | 'error'): void {
     if (text.length === 0) return
     const style = tone === 'error'
       ? this.palette.error
-      : tone === 'success' ? this.palette.success : this.palette.faint
+      : tone === 'success'
+        ? this.palette.success
+        : tone === 'warning' ? this.palette.warning : this.palette.faint
     this.addBlock(new LineView(2, () => style(text)), 'notice')
   }
 

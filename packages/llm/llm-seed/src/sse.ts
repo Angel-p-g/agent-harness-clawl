@@ -11,24 +11,30 @@ export type SeedEvent = Record<string, unknown> | typeof DONE
 
 /** Reject malformed JSON objects at provider reads.
  * @param value - untrusted decoded JSON.
+ * @param label - provider display name used in diagnostics.
  * @returns the validated object.
  */
-export function object(value: unknown): Record<string, unknown> {
+export function object(value: unknown, label = 'Chat Completions'): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new LlmError('Doubao Seed expected a JSON object', 'MALFORMED_RESPONSE')
+    throw new LlmError(`${label} expected a JSON object`, 'MALFORMED_RESPONSE')
   }
   return value as Record<string, unknown>
 }
 
 /** Normalize HTTP and in-band errors into provider-neutral failures. */
-export function providerError(raw: unknown, status: number | undefined, headers?: Headers): LlmError {
+export function providerError(
+  raw: unknown,
+  status: number | undefined,
+  headers?: Headers,
+  label = 'Chat Completions',
+): LlmError {
   const envelope = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {}
   const nested = typeof envelope.error === 'object' && envelope.error !== null
     ? envelope.error as Record<string, unknown>
     : envelope
   const message = typeof nested.message === 'string'
     ? nested.message
-    : `Doubao Seed request failed (${status ?? 'stream error'})`
+    : `${label} request failed (${status ?? 'stream error'})`
   const type = typeof nested.type === 'string' ? nested.type : ''
   const codeText = typeof nested.code === 'string' ? nested.code : ''
   const detail = `${type} ${codeText} ${message}`
@@ -50,14 +56,17 @@ export function providerError(raw: unknown, status: number | undefined, headers?
   })
 }
 
-/** Decode complete SSE frames; comments keep the idle watchdog alive.
+/**
+ * Decode complete SSE frames; comments keep the idle watchdog alive.
  * @param body - provider response bytes.
  * @param activity - pulse the idle watchdog for events and heartbeat comments.
+ * @param label - provider display name used in diagnostics.
  * @returns decoded JSON events followed by {@link DONE}.
  */
 export async function* parseSse(
   body: ReadableStream<BufferSource>,
   activity: () => void,
+  label = 'Chat Completions',
 ): AsyncGenerator<SeedEvent> {
   const events = body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ onComment: activity }))
   for await (const frame of events) {
@@ -69,10 +78,12 @@ export async function* parseSse(
     }
     let raw: unknown
     try { raw = JSON.parse(data) } catch (_invalidSseJson) {
-      throw new LlmError('Doubao Seed SSE contains invalid JSON', 'MALFORMED_RESPONSE')
+      throw new LlmError(`${label} SSE contains invalid JSON`, 'MALFORMED_RESPONSE')
     }
-    const event = object(raw)
-    if (frame.event === 'error' || (event.error !== undefined && event.error !== null)) throw providerError(event, undefined)
+    const event = object(raw, label)
+    if (frame.event === 'error' || (event.error !== undefined && event.error !== null)) {
+      throw providerError(event, undefined, undefined, label)
+    }
     yield event
   }
 }

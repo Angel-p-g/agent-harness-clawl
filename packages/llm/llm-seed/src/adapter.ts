@@ -110,10 +110,11 @@ export class SeedAdapter extends LlmAdapter {
       try { raw = JSON.parse(text) } catch (_nonJsonGatewayError) {
         // HTTP status is authoritative when a gateway does not return JSON.
       }
-      const failure = providerError(raw, response.status, response.headers)
+      const failure = providerError(raw, response.status, response.headers, this.label())
       throw new LlmError(failure.message, failure.code, { ...failure.failure, cause: new Error(text) })
     }
     if (response.body === null) throw new LlmError(`${this.label()} returned no response body`, 'EMPTY_RESPONSE')
-    yield* translate(parseSse(response.body, activity))
+    const label = this.label()
+    yield* translate(parseSse(response.body, activity, label), label)
   }
 }

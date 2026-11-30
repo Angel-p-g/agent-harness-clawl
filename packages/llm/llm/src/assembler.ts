@@ -128,13 +128,14 @@ export class BlockAssembler {
   }
 
   /**
-   * The one shared keep/drop decision over all seen blocks: max-token
-   * truncation drops tool calls that cannot be executed safely. Emitted blocks
-   * and replay metadata both derive from this result, so they cannot disagree.
+   * The one shared keep/drop decision over all seen blocks: truncated or
+   * safety-filtered responses drop tool calls that cannot be executed safely.
+   * Emitted blocks and replay metadata both derive from this result, so they
+   * cannot disagree.
    */
   private assembled(): { blocks: ContentBlock[]; replay: ReplayEnvelope | undefined } {
     const all = this.order.map(index => this.assemble(this.mustGet(index), index))
-    const kept = this.finish.kind === 'max-tokens'
+    const kept = this.finish.kind === 'max-tokens' || this.finish.kind === 'content-filter'
       ? all.map(block => block.type !== 'tool-call')
       : undefined
     const blocks = kept === undefined ? all : all.filter((_, position) => kept[position])
@@ -151,9 +152,10 @@ export class BlockAssembler {
 
   /**
    * Assemble all blocks seen so far, in stream order.
-   * @returns one block per seen index, except that max-token truncation drops
-   *   tool calls that cannot be executed safely; an open block assembles from
-   *   its accumulated deltas (an unknown block type never closed by `block-end` throws).
+   * @returns one block per seen index, except that truncation or safety
+   *   filtering drops tool calls that cannot be executed safely; an open block
+   *   assembles from its accumulated deltas (an unknown block type never closed
+   *   by `block-end` throws).
    */
   blocks(): ContentBlock[] {
     return this.assembled().blocks

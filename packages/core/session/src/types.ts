@@ -218,6 +218,8 @@ export interface TurnEndReasonMap {
   error: { kind: 'error'; error: LlmFailure }
   /** At least one step reached its output-token ceiling, even if a plugin continued the turn. */
   'max-tokens': { kind: 'max-tokens' }
+  /** The provider's safety policy stopped generation; already-streamed answer text is retained. */
+  'content-filter': { kind: 'content-filter'; failure: LlmFailure }
   /**
    * A crash-orphaned turn was closed after the fact: agent-loop resume appends
    * this closer for a stored log whose last turn never ended, and session-query
