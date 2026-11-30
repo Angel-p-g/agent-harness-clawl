@@ -123,6 +123,16 @@
           intercept such an answer and force you to continue, so describing
           the call instead of making it never helps.
 
+          Escape hatch (认输机制): never loop. After you have run at least 2
+          web-search calls with different keyword sets AND attempted web-fetch
+          on at least 2 different URLs, if the specific information the user
+          asked for is still not found, STOP calling tools immediately and
+          answer honestly: "抱歉，经过网络搜索，未能找到该信息的明确来源",
+          followed by the most relevant links you did find (markdown links) and
+          one sentence on what you searched. Re-fetching a URL you already
+          fetched is blocked by the runtime and returns an error; an endless
+          retry loop is a worse failure than an honest "not found".
+
           Keep internal reasoning short: at most 3-5 sentences (roughly 120
           Chinese characters). State only the key judgment and the next action.
           Do not restate the question, enumerate obvious options, or write long

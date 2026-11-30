@@ -113,6 +113,7 @@ export class HttpFetchProvider implements WebFetchProvider {
     const headers = {
       'user-agent': this.limits.userAgent,
       'accept': 'text/html,application/xhtml+xml,text/*;q=0.9,application/json;q=0.8',
+      'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
     }
     try {
       // Keep the Node-only transport out of browser-worker startup; a real request loads it here.

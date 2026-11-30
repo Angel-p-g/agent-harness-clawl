@@ -143,6 +143,10 @@ test('bootProfile starts every plugin and resolves agent tools', async () => {
       assert.match(suffix, /Self-reflection before the final answer/u)
       assert.match(suffix, /建议补充查询/u)
       assert.match(suffix, /You must perform the tool call yourself/u)
+      assert.match(suffix, /Escape hatch/u)
+      assert.match(suffix, /认输机制/u)
+      assert.match(suffix, /未能找到该信息的明确来源/u)
+      assert.match(suffix, /Re-fetching a URL you already\s+fetched is blocked/u)
       assert.match(suffix, /Keep internal reasoning short/u)
 
       const handle = await ctx.agents.create({

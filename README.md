@@ -224,17 +224,22 @@ pnpm dsh --list-sessions         # 列出已存会话
 
 `web-fetch` 当前只使用一个 fetch provider，不提供 fallback 链；基础 bundle 选择
 `web-fetch-http`，即官方 dsh 使用的本机匿名抓取实现：不需要 API Key，直接请求目标
-URL，只跟随同源重定向，不执行 JavaScript。需要由厂商代抓时，可显式替换为
+URL，只跟随同源重定向，不执行 JavaScript。请求默认携带桌面 Chrome 的 `User-Agent`
+与 `Accept-Language`，避免被门户站点以反爬空壳拦截。需要由厂商代抓时，可显式替换为
 `@dsh-mini/web-fetch-tavily`（Tavily Extract，需 `TAVILY_API_KEY`）。单次 fetch
 默认只向模型返回前 4,000 字符（`max_chars` 可在 500–5,000 间调整），并可在同一回合
-并行抓取 1–3 个 URL。
+并行抓取 1–3 个 URL。同一会话内对同一个 URL 的重复抓取会被直接拒绝，错误提示模型
+基于现有信息作答或放弃，从物理上斩断重复抓取的死循环。
 
 基础 bundle 的 persona 要求复杂实体查询至少执行 2–3 次不同关键词的 `web-search`；
 agent-loop 还会拦截只含“建议调用 / 需要进一步验证”等推诿措辞的最终回答：该回答只记为
 `assistant/attempt`，不进入会话正文；系统向模型注入同一轮的纠偏消息，要求它立即执行工具。
 “未能获取 / 无法获取”这类失败汇报只在整轮没有执行过任何工具调用时才拦截——已经调用过工具
 后的诚实失败结论（例如所有 `web-fetch` 都不可达）会正常展示给用户。每轮最多纠偏 2 次，
-仍然只说不做时本轮以 `ANSWER_GUARD_EXHAUSTED` 失败，不会把推诿内容展示给用户。
+仍然只说不做时本轮以 `ANSWER_GUARD_EXHAUSTED` 失败，不会把推诿内容展示给用户。persona
+同时带“认输机制”（Escape Hatch）：换过至少 2 组关键词、抓过至少 2 个不同网页仍找不到
+目标信息时，必须立即停止调用工具并如实回答“抱歉，经过网络搜索，未能找到该信息的明确来源”，
+附上参考链接，绝不陷入无限重试。
 
 详细 schema 见 [docs/tool-catalog.md](docs/tool-catalog.md)。
 

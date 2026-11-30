@@ -19,8 +19,10 @@ export {
 } from './provider.ts'
 export type { HttpFetchLimits } from './provider.ts'
 
-/** Default `User-Agent`: an explicit product agent, never a browser disguise. */
-export const DEFAULT_USER_AGENT = 'deepseek-harness/0.0.1 (+https://github.com/deepseek-ai)'
+/** Default `User-Agent`: a desktop-Chrome string. Most large content sites
+ * (portal news, Q&A, forums) serve anti-bot interstitial shells to product
+ * agents, which yields near-empty bodies; a browser agent reads the real page. */
+export const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-fetch-http'

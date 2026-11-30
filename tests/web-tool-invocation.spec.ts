@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { ToolCallId } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
 import { bootProfile } from '../apps/cli/src/boot.ts'
+import { WEB_FETCH_DUPLICATE_MESSAGE } from '../packages/web/tool-web/src/fetch.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
 
 interface CapturedRequest {
@@ -243,7 +244,7 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
             type: 'tool-call',
             id: ToolCallId('call_web_fetch_short'),
             name: 'web-fetch',
-            arguments: JSON.stringify({ url, max_chars: 500 }),
+            arguments: JSON.stringify({ url: `${url}-mirror`, max_chars: 500 }),
           }],
           signal,
           agent: handle.agent,
@@ -279,6 +280,114 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
 
   assert.equal(requests.length, 2)
   assert.equal(requests[0]?.url, '/article')
-  assert.match(requests[0]?.userAgent ?? '', /^deepseek-harness\//u)
-  assert.equal(requests[1]?.url, '/article')
+  assert.match(requests[0]?.userAgent ?? '', /Chrome\/120/u)
+  assert.equal(requests[1]?.url, '/article-mirror')
+})
+
+test('rejects a second fetch of the same URL within one session', async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    response.end(
+      '<!doctype html><html><body><h1>Dedup article</h1>'
+      + `<p>${'dedup padding '.repeat(400)}</p></body></html>`,
+    )
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  assert.ok(address !== null && typeof address === 'object')
+  const url = `http://127.0.0.1:${address.port}/once`
+
+  const restoreSessionDir = isolateSessionDir()
+  const { ctx } = await bootProfile({ profile: 'headless', home: false })
+  try {
+    const handle = await ctx.agents.create({
+      sessionId: SessionId(`dsh-${randomUUID()}`),
+      agentOptions: { provider: 'deepseek', model: 'deepseek-flash' },
+      meta: { cwd: process.cwd() },
+    })
+    try {
+      const signal = new AbortController().signal
+      const toolSet = await ctx.tools.resolve({
+        agent: handle.agent,
+        modelSelection: { provider: 'deepseek', model: 'deepseek-flash' },
+        signal,
+      })
+      try {
+        const call = (id: string) => ({
+          type: 'tool-call' as const,
+          id: ToolCallId(id),
+          name: 'web-fetch',
+          arguments: JSON.stringify({ url }),
+        })
+
+        const first = await ctx.tools.execute({
+          calls: [call('call_web_fetch_first')],
+          signal,
+          agent: handle.agent,
+          toolSet,
+        })
+        assert.equal(first.results[0]?.result.isError, false)
+
+        const second = await ctx.tools.execute({
+          calls: [call('call_web_fetch_second')],
+          signal,
+          agent: handle.agent,
+          toolSet,
+        })
+        const outcome = second.results[0]?.result
+        assert.ok(outcome !== undefined)
+        assert.equal(outcome.isError, true)
+        assert.equal(
+          outcome.content.filter(block => block.type === 'text').map(block => block.text).join('\n'),
+          `Error: ${WEB_FETCH_DUPLICATE_MESSAGE}`,
+        )
+      } finally {
+        toolSet.dispose()
+      }
+
+      const other = await ctx.agents.create({
+        sessionId: SessionId(`dsh-${randomUUID()}`),
+        agentOptions: { provider: 'deepseek', model: 'deepseek-flash' },
+        meta: { cwd: process.cwd() },
+      })
+      try {
+        const signal = new AbortController().signal
+        const toolSet = await ctx.tools.resolve({
+          agent: other.agent,
+          modelSelection: { provider: 'deepseek', model: 'deepseek-flash' },
+          signal,
+        })
+        try {
+          const fresh = await ctx.tools.execute({
+            calls: [{
+              type: 'tool-call',
+              id: ToolCallId('call_web_fetch_fresh'),
+              name: 'web-fetch',
+              arguments: JSON.stringify({ url }),
+            }],
+            signal,
+            agent: other.agent,
+            toolSet,
+          })
+          assert.equal(fresh.results[0]?.result.isError, false, 'a new session may fetch the same URL again')
+        } finally {
+          toolSet.dispose()
+        }
+      } finally {
+        await other.dispose()
+      }
+    } finally {
+      await handle.dispose()
+    }
+  } finally {
+    await ctx.fiber.dispose()
+    restoreSessionDir()
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections()
+      server.close(() => resolve())
+    })
+  }
 })
