@@ -163,6 +163,31 @@ export async function openInBrowser(url: string, platform: NodeJS.Platform = pro
   })
 }
 
+/** Resolution of a `/open` or `/copy` argument against the turn's links. */
+export type LinkTarget =
+  | { kind: 'empty' }
+  | { kind: 'list' }
+  | { kind: 'url'; readonly url: string; readonly index: number }
+  | { kind: 'usage' }
+
+/**
+ * Resolve a slash-command argument against the links referenced this turn.
+ * Both `/open` and `/copy` share the numbering: an empty argument lists the
+ * links, `<n>` selects the nth (1-based), and `last` selects the final one.
+ *
+ * @param argument - the trimmed text after the command name.
+ * @param urls - links extracted from this turn's answers, in listed order.
+ * @returns which action the caller should take.
+ */
+export function resolveLinkTarget(argument: string, urls: readonly string[]): LinkTarget {
+  if (urls.length === 0) return { kind: 'empty' }
+  if (argument.length === 0) return { kind: 'list' }
+  if (argument === 'last') return { kind: 'url', url: urls.at(-1)!, index: urls.length }
+  const url = /^\d+$/u.test(argument) ? urls[Number.parseInt(argument, 10) - 1] : undefined
+  if (url === undefined) return { kind: 'usage' }
+  return { kind: 'url', url, index: Number.parseInt(argument, 10) }
+}
+
 /**
  * Clipboard writers to try in order. Linux has no single default; Wayland and
  * X11 expose different tools, so the first available executable wins.

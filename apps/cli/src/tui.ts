@@ -23,7 +23,7 @@ import {
   type TUI,
 } from '@earendil-works/pi-tui'
 import { displayWidth, formatDuration, wrapText } from './format.ts'
-import { copyToClipboard, extractUrls, openInBrowser, withVisibleLinkUrls } from './links.ts'
+import { copyToClipboard, extractUrls, openInBrowser, resolveLinkTarget, withVisibleLinkUrls } from './links.ts'
 import { ThinkTagFilter, formatElapsed, formatToolCall, splitThink, stripToolPayloads, toolResultChars } from './present.ts'
 import { createEditorTheme, createMarkdownTheme, type Palette } from './theme.ts'
 
@@ -64,7 +64,7 @@ const MASCOT = [
 ].join('\n')
 
 const HINTS = '/help 帮助 · /open 打开链接 · Esc 取消 · Ctrl+C 取消或退出 · Shift+Enter 换行'
-const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /open <序号> 在浏览器打开本轮第 n 个链接 · /exit 退出`
+const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /open <序号> 在浏览器打开本轮第 n 个链接 · /copy <序号|last> 复制链接到剪贴板 · /exit 退出`
 
 /** One interactive TUI instance. */
 export class Tui {
@@ -99,15 +99,15 @@ export class Tui {
   private turnEndedAt: number | undefined
   private turnTools = 0
   private referencedUrls: string[] = []
+  private readonly terminal = new ProcessTerminal()
 
   constructor(private readonly options: TuiOptions) {
     this.palette = options.palette
-    const terminal = new ProcessTerminal()
-    this.tui = new TuiAltScreen(terminal, undefined, undefined, {
+    this.tui = new TuiAltScreen(this.terminal, undefined, undefined, {
       openUrl: url => this.launchBrowser(url),
       copySelection: async text => {
         if (await copyToClipboard(text)) return true
-        terminal.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`)
+        this.copyViaOsc52(text)
         return true
       },
     })
@@ -518,6 +518,11 @@ export class Tui {
       this.openUrl(open[1]?.trim() ?? '')
       return
     }
+    const copy = /^\/copy(?:\s+(.*))?$/u.exec(text.trim())
+    if (copy !== null) {
+      this.copyUrl(copy[1]?.trim() ?? '')
+      return
+    }
     this.editor.addToHistory(text)
     this.turnState = 'ready'
     this.errorNotified = false
@@ -533,30 +538,51 @@ export class Tui {
   }
 
   private openUrl(argument: string): void {
-    if (this.referencedUrls.length === 0) {
+    const target = resolveLinkTarget(argument, this.referencedUrls)
+    if (target.kind === 'empty') {
       this.pushNotice('本轮没有可打开的链接', 'warning')
-      this.requestRender()
-      return
-    }
-    if (argument.length === 0) {
+    } else if (target.kind === 'list') {
       this.pushNotice('本轮引用的链接:', 'faint')
       for (const [index, url] of this.referencedUrls.entries()) {
         this.pushNotice(`${index + 1}. ${url}`, 'faint')
       }
-      this.pushNotice('使用 /open <序号> 在浏览器打开', 'faint')
-      this.requestRender()
-      return
+      this.pushNotice('使用 /open <序号> 在浏览器打开，/open last 打开最后一条', 'faint')
+    } else if (target.kind === 'usage') {
+      this.pushNotice(`用法: /open <1-${this.referencedUrls.length}> 或 /open last`, 'warning')
+    } else {
+      this.launchBrowser(target.url, () => {
+        this.pushNotice(`已在浏览器打开 #${target.index}: ${target.url}`, 'success')
+      })
     }
-    const index = Number.parseInt(argument, 10)
-    const url = /^\d+$/u.test(argument) ? this.referencedUrls[index - 1] : undefined
-    if (url === undefined) {
-      this.pushNotice(`用法: /open <1-${this.referencedUrls.length}>`, 'warning')
-      this.requestRender()
-      return
+    this.requestRender()
+  }
+
+  private copyUrl(argument: string): void {
+    const target = resolveLinkTarget(argument, this.referencedUrls)
+    if (target.kind === 'empty') {
+      this.pushNotice('本轮没有可复制的链接', 'warning')
+    } else if (target.kind === 'list') {
+      this.pushNotice('本轮引用的链接:', 'faint')
+      for (const [index, url] of this.referencedUrls.entries()) {
+        this.pushNotice(`${index + 1}. ${url}`, 'faint')
+      }
+      this.pushNotice('使用 /copy <序号> 复制链接，/copy last 复制最后一条', 'faint')
+    } else if (target.kind === 'usage') {
+      this.pushNotice(`用法: /copy <1-${this.referencedUrls.length}> 或 /copy last`, 'warning')
+    } else {
+      void this.copyLink(target.url, target.index)
     }
-    this.launchBrowser(url, () => {
-      this.pushNotice(`已在浏览器打开 #${index}: ${url}`, 'success')
-    })
+    this.requestRender()
+  }
+
+  private async copyLink(url: string, index: number): Promise<void> {
+    if (!await copyToClipboard(url)) this.copyViaOsc52(url)
+    this.pushNotice(`✅ 已复制到剪贴板 #${index}，可直接去浏览器粘贴。`, 'success')
+    this.requestRender()
+  }
+
+  private copyViaOsc52(text: string): void {
+    this.terminal.write(`\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`)
   }
 
   private launchBrowser(url: string, onSuccess?: () => void): void {

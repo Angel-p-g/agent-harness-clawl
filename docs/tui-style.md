@@ -292,7 +292,9 @@
 | `PgUp` / `PgDn` | 滚动转录区 |
 | `/help` | 打开键位与命令帮助层 |
 | `/open` | 列出本轮回答中引用的所有 URL |
-| `/open <n>` | 用系统默认浏览器打开第 n 个链接（macOS `open`、Windows `start`、Linux `xdg-open`） |
+| `/open <n>` | 用系统默认浏览器打开第 n 个链接（macOS `open`、Windows `start`、Linux `xdg-open`）；`/open last` 打开最后一条 |
+| `/copy <n>` | 把第 n 个链接写入系统剪贴板（macOS `pbcopy`、Windows `clip`、Linux `wl-copy`/`xclip`/`xsel`，全部缺失时回退 OSC 52），成功后提示 `✅ 已复制到剪贴板，可直接去浏览器粘贴。` |
+| `/copy last` | 复制最后一条链接 |
 | `/expand` | 展开最近一条工具结果卡片 |
 
 运行中仍可继续输入，提交后进入待处理队列，状态栏 `待处理 N` 递增；`Esc` 只取消当前回合，不清空队列。
@@ -350,6 +352,7 @@
 - [ ] 空会话显示 `DSH` figlet Logo（紫色渐变）、boxen 小狗卡片、产品名、命令提示与输入框；窄终端按 5.1 降级。
 - [ ] 链接标签后始终能看到完整 URL；点击 OSC 8 链接或 URL 可调用系统默认浏览器打开。
 - [ ] `/open` 列出本轮引用 URL，`/open <n>` 打开第 n 个；本轮无链接时给出提示。
+- [ ] `/copy <n>` / `/copy last` 把对应链接写入系统剪贴板并提示成功；无原生剪贴板工具时经 OSC 52 写入。
 - [ ] 青绿 accent 只出现在运行中工具轨迹和链接；用户青色与回答绿色仅用于对应文本。
 - [ ] 工具调用行显示 `├─ ⚙ [Step N] 调用 name(args)`，参数为函数式摘要，绝无原始 JSON。
 - [ ] 模型塞进正文的 `choices[0]` / `finish_reason: "tool_calls"` / `tool_calls: [...]` payload 被恢复为工具调用或完全剥离，转录区不得出现这些字段。

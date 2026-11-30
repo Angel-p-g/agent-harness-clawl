@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Markdown, resetCapabilitiesCache, setCapabilityOverrides } from '@earendil-works/pi-tui'
-import { browserCommand, clipboardCommands, copyToClipboard, extractUrls, withVisibleLinkUrls } from '../apps/cli/src/links.ts'
+import { browserCommand, clipboardCommands, copyToClipboard, extractUrls, resolveLinkTarget, withVisibleLinkUrls } from '../apps/cli/src/links.ts'
 import { createMarkdownTheme, createPalette } from '../apps/cli/src/theme.ts'
 
 test('extracts cited URLs in first-seen order and trims prose punctuation', () => {
@@ -77,6 +77,19 @@ test('selects the platform browser command without a shell', () => {
 
   assert.throws(() => browserCommand('linux', 'file:///etc/passwd'), /HTTP\(S\)/u)
   assert.throws(() => browserCommand('linux', 'javascript:alert(1)'), /HTTP\(S\)/u)
+})
+
+test('resolves /open and /copy targets against the turn links', () => {
+  const urls = ['https://example.com/one', 'https://example.com/two']
+  assert.deepEqual(resolveLinkTarget('', []), { kind: 'empty' })
+  assert.deepEqual(resolveLinkTarget('anything', []), { kind: 'empty' })
+  assert.deepEqual(resolveLinkTarget('', urls), { kind: 'list' })
+  assert.deepEqual(resolveLinkTarget('1', urls), { kind: 'url', url: 'https://example.com/one', index: 1 })
+  assert.deepEqual(resolveLinkTarget('2', urls), { kind: 'url', url: 'https://example.com/two', index: 2 })
+  assert.deepEqual(resolveLinkTarget('last', urls), { kind: 'url', url: 'https://example.com/two', index: 2 })
+  assert.deepEqual(resolveLinkTarget('0', urls), { kind: 'usage' })
+  assert.deepEqual(resolveLinkTarget('99', urls), { kind: 'usage' })
+  assert.deepEqual(resolveLinkTarget('first', urls), { kind: 'usage' })
 })
 
 test('selects native clipboard writers per platform', () => {
