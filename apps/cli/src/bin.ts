@@ -37,7 +37,7 @@ function selectModel(options: CliOptions): ModelSelection {
       ? 'seed'
       : 'deepseek'
   model ??= provider === 'zhipu'
-    ? 'glm-4-flash'
+    ? 'glm-z1-flash'
     : provider === 'seed' ? 'doubao-seed-1-6-250615' : 'deepseek-flash'
   return { provider, model }
 }

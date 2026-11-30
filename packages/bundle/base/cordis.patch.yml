@@ -41,6 +41,10 @@
         maxTokens: 4096
         defaultContextWindow: 128000
         models:
+          - id: glm-z1-flash
+            name: GLM-Z1-Flash
+            contextWindow: 128000
+            maxTokens: 4096
           - id: glm-4-flash
             name: GLM-4-Flash
             contextWindow: 128000

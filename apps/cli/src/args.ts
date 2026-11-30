@@ -37,7 +37,7 @@ export const USAGE = `dsh-mini [profile] [options]
   --list-sessions       list stored sessions and exit
   --cwd <path>          working directory for fs-local and runtime context
   --provider <route>    model provider route (zhipu | seed | deepseek)
-  --model <id>          model id for the selected provider (zhipu defaults to glm-4-flash)
+  --model <id>          model id for the selected provider (zhipu defaults to glm-z1-flash)
   --help, -h            show this help
   --version, -v         print the version
 

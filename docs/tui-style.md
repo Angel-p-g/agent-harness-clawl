@@ -104,7 +104,7 @@
 ├ 固定底栏
 │  █ 输入条（surface 背景，> 前缀；可多行，最多 6 行）
 │  ────────────────────────────────  (1 行高，accent)
-│  zhipu/glm-4-flash · ○ 就绪 · 待处理 0        会话 dsh-9f2a4c1e…
+│  zhipu/glm-z1-flash · ○ 就绪 · 待处理 0       会话 dsh-9f2a4c1e…
 └
 ```
 
@@ -217,7 +217,7 @@ DDDD   SSSS  H   H
 ### 5.7 状态栏
 
 ```text
-zhipu/glm-4-flash · ● Thinking... · 待处理 0                  会话 dsh-9f2a4c1e…
+zhipu/glm-z1-flash · ● Thinking... · 待处理 0                  会话 dsh-9f2a4c1e…
 ```
 
 - 固定 1 行，位于输入条下方的青绿分隔线之后；左侧模型名用 `text.secondary`，` · ` 与其他元数据用 `text.faint`。

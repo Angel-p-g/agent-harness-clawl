@@ -273,7 +273,7 @@ pnpm test
 
 ```sh
 source ./scripts/env.sh
-export ZHIPU_API_KEY=...         # 模型；默认使用 zhipu/glm-4-flash
+export ZHIPU_API_KEY=...         # 模型；默认使用 zhipu/glm-z1-flash
 export TAVILY_API_KEY=...        # Tavily Search（web-search）与 Extract（web-fetch）
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
@@ -295,13 +295,13 @@ pnpm dsh --once "用一句话介绍这个仓库"
 pnpm dsh --continue --once "接着上一轮继续"
 pnpm dsh --resume <session-id>
 pnpm dsh --list-sessions
-pnpm dsh --provider zhipu --model glm-4-flash --once "你好"
+pnpm dsh --provider zhipu --model glm-z1-flash --once "你好"
 pnpm dsh --provider seed --model doubao-seed-1-6-250615 --once "你好"
 pnpm dsh --dump-config           # 只打印装配后的插件行
 ```
 
-模型选择也可写成 `--model zhipu/glm-4-flash`。未指定时：存在 `ZHIPU_API_KEY`
-就选 `zhipu` + `glm-4-flash`；否则存在 `ARK_API_KEY` 且没有 `DEEPSEEK_API_KEY`
+模型选择也可写成 `--model zhipu/glm-z1-flash`。未指定时：存在 `ZHIPU_API_KEY`
+就选 `zhipu` + `glm-z1-flash`；否则存在 `ARK_API_KEY` 且没有 `DEEPSEEK_API_KEY`
 就选 `seed`；否则选 `deepseek`。
 
 ## Source-first 开发
@@ -310,7 +310,7 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 
 ## 运行时要求
 
-- `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-4-flash`）
+- `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-z1-flash`，推理过程见 `reasoning_content`）
 - `TAVILY_API_KEY`：Tavily Search（`web-search`）与 Extract（`web-fetch`）凭据；缺失时这两个工具在该步隐藏
 - `DEEPSEEK_API_KEY`：DeepSeek 模型
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
