@@ -361,56 +361,6 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 
 四个变量按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
 
-## 网页请求测试
-
-[tests/web-request.spec.ts](tests/web-request.spec.ts) 接收一个 URL，抓取响应体后：
-
-1. 用 js-beautify 自动缩进、换行，保存为 UTF-8 HTML；
-2. 用 MarkItDown 的 HTML 规则把同一份 HTML 转成 Markdown，保存到项目根目录的 `output/`。
-
-```sh
-# 不传 TEST_URL：使用本地 HTTP fixture，适合离线跑 pnpm test
-pnpm test
-
-# 抓取指定 URL：HTML 与 Markdown 路径都会打印在测试日志里
-TEST_URL=https://example.com pnpm test:web
-```
-
-HTML 输出目录是 `tests/.artifacts/web/`，Markdown 输出目录是 `output/`，两者都已加入 `.gitignore`。文件名直接由 URL 推导：`host + path + query`，非法字符替换为 `_`。例如：
-
-```text
-https://www.btsj6.com/subject/njowq0n.html
--> tests/.artifacts/web/www.btsj6.com_subject_njowq0n.html
--> output/www.btsj6.com_subject_njowq0n.md
-```
-
-HTML 格式化使用 2 空格缩进、120 列换行；测试夹具默认超时 30 秒、响应体上限 2 MiB。
-
-### Markdown 转换
-
-转换完全在 TypeScript 中完成，不依赖 Python、外部进程或官方 `markitdown` CLI：
-
-- [`turndown`](https://github.com/mixmark-io/turndown) 负责 HTML → Markdown；
-- [`@joplin/turndown-plugin-gfm`](https://github.com/laurent22/joplin/tree/dev/packages/turndown-plugin-gfm) 提供表格、删除线、任务列表等 GFM 扩展；
-- [tests/support/markdown.ts](tests/support/markdown.ts) 复刻 MarkItDown 的 HTML 规则：ATX 标题、只取 body、丢弃 `script`/`style`/`title`、保留链接与图片 title、截断 `data:` 图片、过滤 `javascript:` 链接。
-
-其他测试可以直接复用两个 helper：
-
-```ts
-import { readFile } from 'node:fs/promises'
-import { saveMarkdown } from './support/markdown.ts'
-import { fetchHtmlToFile } from './support/web-request.ts'
-
-const snapshot = await fetchHtmlToFile('https://example.com')
-console.log(snapshot.filePath) // 绝对路径，例如 tests/.artifacts/web/example.com_index.html
-
-const markdown = await saveMarkdown(
-  await readFile(snapshot.filePath, 'utf8'),
-  'https://example.com',
-)
-console.log(markdown.filePath) // 绝对路径，例如 output/example.com_index.md
-```
-
 ## 与 deepseek-harness 的版本对齐
 
 工具链与编译器选项按 harness 的 `package.json`、`tsconfig.base.json` 和 `docs/development.md` 对齐：
@@ -421,7 +371,6 @@ console.log(markdown.filePath) // 绝对路径，例如 output/example.com_index
 | pnpm | `11.28.5`（`packageManager` + devDependency） | 11.28.5（`.local` + `packageManager` + devDependency） | ✅ 一致 |
 | TypeScript | `^6.0.3` | `^6.0.3` | ✅ 一致 |
 | tsx | `^4.23.13` | `^4.23.13` | ✅ 一致 |
-| vitest | `^4.1.11` | `^4.1.11` | ✅ 一致 |
 | @types/node | `^22.20.1` | `^22.20.1` | ✅ 一致 |
 | tsconfig 语义选项 | `es2024` / `esnext` / `bundler` / `composite` / `incremental` / `allowImportingTsExtensions` / `rewriteRelativeImportExtensions` / `verbatimModuleSyntax: false` / `noUnused*` / `noFallthroughCasesInSwitch` / 所有 workspace 包 `paths` | 同左 | ✅ 一致 |
 | pnpm 构建脚本白名单 | `allowBuilds`（默认拒绝） | `allowBuilds: { esbuild: true }` | ✅ 同形 |

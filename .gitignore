@@ -11,10 +11,6 @@ dist/
 .env
 *.log
 
-# 运行输出和测试缓存
-output/
-tests/.artifacts/
-
 # 系统文件
 .DS_Store
 
