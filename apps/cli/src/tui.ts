@@ -71,7 +71,7 @@ export class Tui {
   private readonly palette: Palette
   private readonly tui: TuiAltScreen
   private readonly transcript = new Container()
-  private readonly editor: Editor
+  private readonly editor: Composer
   private readonly tools = new Map<string, ToolView>()
   private readonly disposers: Array<() => void> = []
 
@@ -107,6 +107,7 @@ export class Tui {
     this.tui = new TuiAltScreen(this.terminal, undefined, undefined, {
       openUrl: url => this.launchBrowser(url),
       copySelection: async text => {
+        this.editor.noteCopied(text)
         if (await copyToClipboard(text)) return true
         this.copyViaOsc52(text)
         return true
@@ -585,6 +586,7 @@ export class Tui {
 
   private async copyLink(url: string, index: number): Promise<void> {
     if (!await copyToClipboard(url)) this.copyViaOsc52(url)
+    this.editor.noteCopied(url)
     this.pushNotice(`✅ 已复制到剪贴板 #${index}，可直接去浏览器粘贴。`, 'success')
     this.requestRender()
   }
@@ -594,6 +596,7 @@ export class Tui {
   }
 
   private launchBrowser(url: string, onSuccess?: () => void): void {
+    this.editor.noteCopied(url)
     void openInBrowser(url).then(() => {
       onSuccess?.()
     }).catch((error: unknown) => {
@@ -738,8 +741,24 @@ export class BannerView implements Component {
 
 /** pi-tui editor rendered as a rounded, bottom-anchored input box. */
 class Composer extends Editor {
+  /** Most recent text copied through the app; a matching paste is a terminal
+   *  copy-paste echo (e.g. VSCode right-click), not something to send. */
+  private lastCopied: string | undefined
+
   constructor(tui: TUI, theme: EditorTheme, private readonly palette: Palette) {
     super(tui, theme, { paddingX: 1 })
+  }
+
+  noteCopied(text: string): void {
+    this.lastCopied = text
+  }
+
+  override handleInput(data: string): void {
+    if (this.lastCopied !== undefined && data.includes('\u001b[200~')) {
+      const unwrapped = data.replaceAll('\u001b[200~', '').replaceAll('\u001b[201~', '')
+      if (unwrapped === this.lastCopied) return
+    }
+    super.handleInput(data)
   }
 
   override render(width: number): string[] {

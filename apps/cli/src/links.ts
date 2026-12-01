@@ -78,12 +78,22 @@ export function extractUrls(text: string): string[] {
   return urls
 }
 
-/** Apply a transform outside fenced and inline code spans. */
+/**
+ * Apply a transform outside fenced and inline code spans. Code spans are
+ * masked with placeholders instead of splitting the text into segments: a
+ * Markdown link whose label contains inline code (`[抖音号 `taoagou`](url)`)
+ * spans a code boundary, and segment-wise splitting would skip it entirely.
+ */
 function transformProse(markdown: string, transform: (text: string) => string): string {
-  return markdown.split(FENCED_CODE).map((part, index) => {
-    if (index % 2 === 1) return part
-    return part.split(INLINE_CODE).map((piece, pieceIndex) => pieceIndex % 2 === 1 ? piece : transform(piece)).join('')
-  }).join('')
+  const spans: string[] = []
+  const masked = markdown.replace(FENCED_CODE, match => {
+    spans.push(match)
+    return `\u0000${spans.length - 1}\u0000`
+  }).replace(INLINE_CODE, match => {
+    spans.push(match)
+    return `\u0000${spans.length - 1}\u0000`
+  })
+  return transform(masked).replace(/\u0000(\d+)\u0000/gu, (_match, index) => spans[Number(index)] ?? '')
 }
 
 /**

@@ -44,6 +44,24 @@ test('forces a visible URL after each Markdown link outside code', () => {
   assert.ok(!rendered.includes('<https://example.com/fenced>'))
 })
 
+test('a link whose label contains inline code still shows its URL', () => {
+  const url = 'https://m.douyin.com/share/user/MS4wLjABAAAAthNk8HdGhwqzVYL-Rkhl-bO-jDtC45qHImGJ341ZnI8'
+  const rendered = withVisibleLinkUrls(`- **主账号**：[抖音号 \`taoagou\`](${url})`)
+  assert.match(rendered, /\(<https:\/\/m\.douyin\.com\/share\/user\/[^>]+>\)/u)
+})
+
+test('fenced code containing link syntax stays untouched when other links exist', () => {
+  const url = 'https://example.com/real'
+  const rendered = withVisibleLinkUrls(`看[真链接](${url})：
+
+\`\`\`
+[假链接](https://example.com/fake)
+\`\`\``)
+  assert.match(rendered, /\(<https:\/\/example\.com\/real>\)/u)
+  assert.ok(rendered.includes('[假链接](https://example.com/fake)'))
+  assert.ok(!rendered.includes('<https://example.com/fake>'))
+})
+
 test('keeps the URL visible when pi-tui emits an OSC 8 hyperlink', () => {
   setCapabilityOverrides({ hyperlinks: true })
   try {
