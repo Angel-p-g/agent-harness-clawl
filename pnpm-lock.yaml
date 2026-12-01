@@ -185,6 +185,9 @@ importers:
       '@dsh-mini/web-fetch-http':
         specifier: workspace:*
         version: link:../../web/web-fetch-http
+      '@dsh-mini/web-fetch-tavily':
+        specifier: workspace:*
+        version: link:../../web/web-fetch-tavily
       '@dsh-mini/web-search-tavily':
         specifier: workspace:*
         version: link:../../web/web-search-tavily
