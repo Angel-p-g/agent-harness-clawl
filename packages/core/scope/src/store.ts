@@ -1,7 +1,7 @@
 /**
  * Shared insertion-ordered storage and effect ownership for scope-aware registries.
  *
- * @module @deepseek-ai/dsh-scope
+ * @module @dsh-mini/scope
  */
 
 import type { Context } from '@dsh-mini/cordis'

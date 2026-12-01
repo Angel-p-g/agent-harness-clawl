@@ -3,7 +3,7 @@
  * {@link SessionEvent}s as the event-sourced log and carry non-replayable
  * {@link SessionHeader} metadata separately; callers address one stored
  * session through a {@link SessionHandle} obtained from `create`/`open`.
- * @module @deepseek-ai/dsh-session-persistence
+ * @module @dsh-mini/session-persistence
  */
 
 import { Context, Service } from '@dsh-mini/cordis'

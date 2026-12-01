@@ -5,7 +5,7 @@
  * observed-state policy stay in consumer and policy plugins; `editText`
  * remains here so version check, literal match, and rewrite share one critical
  * section.
- * @module @deepseek-ai/dsh-fs
+ * @module @dsh-mini/fs
  */
 
 import { Context, Service } from '@dsh-mini/cordis'

@@ -18,7 +18,7 @@
  * reads session state once at each operation boundary; executors and providers
  * remain session-free.
  *
- * @module @deepseek-ai/dsh-sandbox-policy
+ * @module @dsh-mini/sandbox-policy
  */
 
 import { isAbsolute } from 'node:path'

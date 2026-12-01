@@ -598,7 +598,7 @@ export function presentFetchResult(args: { url: string }, result: ToolResult): W
  * @param ctx - context whose `tools` and `systemPrompt` registries receive the
  *   registrations; both are effect-scoped and unregister on plugin dispose.
  * @param timeoutMs - the cooperative tool-call budget (ms) attached as the tool's
- *   `ToolDefinition.timeoutMs` for `@deepseek-ai/dsh-tool-call-timeout-policy` to enforce.
+ *   `ToolDefinition.timeoutMs` metadata; a deployment's timeout policy may enforce it.
  * @param maxOutputChars - cap on the complete rendered tool output (see
  *   {@link formatFetchOutput}); the conversion source is bounded separately by
  *   {@link WEB_FETCH_MAX_SOURCE_CHARS}.

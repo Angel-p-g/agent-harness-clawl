@@ -5,7 +5,7 @@
  * and fails with a structured error at execution time. A model step does not admit
  * `web-search` or `web-fetch` while `ctx.web.searchReady()` or `ctx.web.fetchReady()`
  * reports that the selected provider cannot authenticate for that step's chat route.
- * @module @deepseek-ai/dsh-tool-web
+ * @module @dsh-mini/tool-web
  */
 
 import type { Context } from '@dsh-mini/cordis'
@@ -94,8 +94,9 @@ function assertPositiveInteger(name: string, value: number): void {
  * Register the enabled web tools. `search`/`fetch` default to true; a product
  * that wants only one disables the other in config. Each tool's cooperative
  * timeout budget (`fetchTimeoutMs`/`searchTimeoutMs`, default 30000) is resolved
- * here and attached to the tool as `ToolDefinition.timeoutMs` for
- * `@deepseek-ai/dsh-tool-call-timeout-policy` to enforce. The tools' disposers are
+ * here and attached to the tool as `ToolDefinition.timeoutMs`; a deployment's
+ * timeout policy may enforce it, and provider-level deadlines are the built-in
+ * backstop. The tools' disposers are
  * fiber-scoped (the effect-based registries clean up on dispose), so no manual
  * teardown is needed.
  */

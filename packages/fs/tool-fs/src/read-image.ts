@@ -8,7 +8,7 @@
  * image-reading tool is useful only when the exact calling route can inspect
  * its result, so unknown capability refuses instead of relying on an adapter
  * failure after filesystem and attachment work.
- * @module @deepseek-ai/dsh-tool-fs/src/read-image
+ * @module @dsh-mini/tool-fs/src/read-image
  */
 
 import { basename, extname } from 'node:path'

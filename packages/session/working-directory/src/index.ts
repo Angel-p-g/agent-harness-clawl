@@ -1,6 +1,6 @@
 /**
  * Session working directories, durable changes, and model context.
- * @module @deepseek-ai/dsh-working-directory
+ * @module @dsh-mini/working-directory
  */
 
 import { isAbsolute } from 'node:path'

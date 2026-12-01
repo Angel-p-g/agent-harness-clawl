@@ -2,7 +2,7 @@
  * Pure read presentation: turn provider-decoded text into a bounded, line-numbered window and
  * model-facing envelope. Chunk scanning caps the current line, so even one newline-free giant
  * line cannot grow memory without bound.
- * @module @deepseek-ai/dsh-tool-fs/read-render
+ * @module @dsh-mini/tool-fs/read-render
  */
 
 import { FsError } from '@dsh-mini/fs'
@@ -171,7 +171,7 @@ ${body}
 
 /**
  * Derive the persisted `lang` hint from a read path's file extension. The shared
- * table in `@deepseek-ai/dsh-util-code-language` owns the recognized suffixes and
+ * table in `@dsh-mini/tool-fs (code-language table)` owns the recognized suffixes and
  * the path rules (both separators, a leading dot as the extension separator, and
  * prototype-key safety); `readLangHintForPath` projects the read card's short ids
  * over it, so a suffix whose value a recorded session already holds keeps it

@@ -13,7 +13,7 @@
 
 验收：目录与清单完整；`pnpm typecheck` 能在安装依赖后通过（当前源码全为空模块）。
 
-## Phase 1 — Cordis kernel
+## Phase 1 — Cordis kernel（已完成）
 
 实现：
 
@@ -30,7 +30,7 @@
 - 工具调用、结果回填、`tool/result` 顺序正确。
 - 卸载插件后所有注册项消失。
 
-## Phase 2 — CLI 与 composition
+## Phase 2 — CLI 与 composition（已完成）
 
 实现：
 
@@ -44,7 +44,7 @@
 - `--patch` 可以覆盖某行的 config。
 - 缺少 profile / bundle 时给出明确错误。
 
-## Phase 3 — `read`
+## Phase 3 — `read`（已完成）
 
 实现：
 
@@ -59,7 +59,7 @@
 - 不存在/目录/无权限返回结构化错误。
 - 取消信号中断读取。
 
-## Phase 4 — DeepSeek adapter
+## Phase 4 — LLM adapters（已完成）
 
 实现：
 
@@ -75,7 +75,7 @@
 - 模型发起 `read` 调用并且 loop 能把结果送回模型。
 - API 错误、超时、取消路径明确。
 
-## Phase 5 — Web tools
+## Phase 5 — Web tools（已完成）
 
 实现：
 
@@ -92,10 +92,6 @@
 - `web-fetch` 处理非 HTML 内容。
 - 搜索结果与抓取结果都能回填到下一轮模型请求。
 
-## Phase 6 — 打磨
+## Phase 6 — 打磨（进行中）
 
-- 统一错误格式与日志
-- 超时 / 取消测试
-- 简单 REPL 与 `--once` 输出
-- 端到端 smoke test（mock LLM server）
-- 文档补齐：插件作者指南、加一个 tool 的 cookbook
+状态：统一错误格式与超时/取消测试已落地（各 provider 自带 deadline 预算，`tests/` 覆盖超时、取消、重试路径）；TUI REPL 与 `--once` 输出已实现。剩余：端到端 smoke test（mock LLM server）；文档补齐：插件作者指南、加一个 tool 的 cookbook（`docs/cordis-tutorial.md` 覆盖了 Cordis 机制，但还不是面向本仓库的插件作者指南）。

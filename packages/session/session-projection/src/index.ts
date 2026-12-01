@@ -14,7 +14,7 @@
  * carry the complete post-change state, never a bare delta — it keeps every
  * unit's transition trivially cheap and every served value self-describing.
  *
- * @module @deepseek-ai/dsh-session-projection
+ * @module @dsh-mini/session-projection
  */
 
 import { Context, FiberState, Service } from '@dsh-mini/cordis'

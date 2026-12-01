@@ -4,7 +4,7 @@
  * `fetch()` composes these with transport (redirect following, byte caps,
  * decoding).
  *
- * @module @deepseek-ai/dsh-web-fetch-http/policy
+ * @module @dsh-mini/web-fetch-http/policy
  */
 
 import { WebError } from '@dsh-mini/web'
