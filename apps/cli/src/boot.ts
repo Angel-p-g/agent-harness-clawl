@@ -25,6 +25,8 @@ export interface ComposeOptions {
   patches?: readonly string[]
   /** Skip the `~/.dsh/cordis.patch.yml` layer. */
   home?: string | false
+  /** Path to the workspace composition file; `false` skips the layer. Defaults to `<cwd>/agent.cordis.yml`. */
+  project?: string | false
 }
 
 /** A booted composition. */
@@ -154,7 +156,7 @@ function toEntry(row: PatchRow, file: string, ownerDir: string): ComposedEntry {
 
 /**
  * Compose the final plugin rows for a profile:
- * bundle patches → profile patch → home patch → explicit `--patch` layers.
+ * bundle patches → profile patch → home patch → workspace `agent.cordis.yml` → explicit `--patch` layers.
  */
 export async function composeEntries(options: ComposeOptions): Promise<ComposedEntry[]> {
   const profileName = options.profile.startsWith('@') ? options.profile : `@dsh-mini/profile-${options.profile}`
@@ -181,6 +183,15 @@ export async function composeEntries(options: ComposeOptions): Promise<ComposedE
     const homePatch = options.home ?? path.join(homedir(), '.dsh', 'cordis.patch.yml')
     try {
       await applyPatch(rows, await readFile(homePatch, 'utf8'), homePatch, path.dirname(homePatch))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+
+  if (options.project !== false) {
+    const projectFile = options.project ?? path.join(process.cwd(), 'agent.cordis.yml')
+    try {
+      await applyPatch(rows, await readFile(projectFile, 'utf8'), projectFile, path.dirname(projectFile))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }

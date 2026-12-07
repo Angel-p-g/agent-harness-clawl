@@ -130,10 +130,12 @@ agent-loop
 profile 与 bundle 的叠加顺序：
 
 ```text
-bundle patches → profile cordis.patch.yml → 用户 patch → --patch 覆盖
+bundle patches → profile cordis.patch.yml → 用户 home patch → 工作区 agent.cordis.yml → --patch 覆盖
 ```
 
 后写入的行按 `id` 覆盖前一层；`insert` 只能追加。行顺序本身不表达加载顺序，激活由服务可用性和 `inject` 驱动。
+
+工作区根目录的 `agent.cordis.yml`（与 `.env` 并列，不存在则跳过）用于管理本工作区的插件装配：新增插件只需在这里 `insert` 一行（`id` + `name` + 可选 `config`），或按 `id` 覆盖已有行的整份 config——不改动 bundle 与 CLI 代码。语法与 patch 层完全一致，模块名从该文件所在目录解析。
 
 ## 文件系统沙箱
 

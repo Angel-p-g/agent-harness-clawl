@@ -271,9 +271,12 @@ provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`
   → bundle[0].patch
   → bundle[1].patch
   → profile/cordis.patch.yml
-  → 用户 home patch
+  → 用户 home patch（~/.dsh/cordis.patch.yml）
+  → 工作区 agent.cordis.yml
   → --patch 覆盖
 ```
+
+工作区层读取启动目录下的 `agent.cordis.yml`（与 `.env` 并列；不存在则跳过）。它面向部署者管理插件装配：扩展插件数量时在这里 `insert` 新行（`id`/`name`/`config`），或按 `id` 覆盖上游各层的行，bundle 与 CLI 代码不变。模块名从该文件所在目录解析，相对路径相对该文件；其余规则与所有 patch 层一致。
 
 规则：
 
