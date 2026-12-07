@@ -36,7 +36,7 @@ export const USAGE = `dsh-mini [profile] [options]
   --resume <id>         resume one stored session by id
   --list-sessions       list stored sessions and exit
   --cwd <path>          working directory for fs-local and runtime context
-  --provider <route>    model provider route (zhipu | seed | deepseek)
+  --provider <route>    model provider route (zhipu | seed | deepseek | openai | openai-responses)
   --model <id>          model id for the selected provider (zhipu defaults to glm-z1-flash)
   --help, -h            show this help
   --version, -v         print the version
@@ -46,6 +46,7 @@ Environment:
   TAVILY_API_KEY        Tavily Search (web-search) and Extract (web-fetch) credentials
   DEEPSEEK_API_KEY      DeepSeek model credentials
   ARK_API_KEY           Doubao Seed (Volcengine Ark) credentials
+  OPENAI_API_KEY        OpenAI credentials (Responses API route when present)
   NO_COLOR              disable color output
 `
 

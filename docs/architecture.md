@@ -159,7 +159,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-http`（默认抓取，本机匿名 HTTP）、`web-fetch-tavily`（可选，Tavily Extract）、`web-search-tavily`（默认搜索）、`llm-deepseek`、`llm-seed`（`seed` 与 `zhipu` 两个路由）。
+2. **Service Provider**：`fs-local`、`web-fetch-http`（兜底抓取，本机匿名 HTTP）、`web-fetch-firecrawl`（首选抓取，Firecrawl Scrape）、`web-fetch-tavily`（第二级抓取，Tavily Extract）、`web-search-tavily`（默认搜索）、`llm-deepseek`、`llm-seed`（`seed`、`zhipu`、`openai` 三个路由）、`llm-openai-responses`（`openai-responses` 路由）。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -172,7 +172,7 @@ adapter.prepare(modelSelection) → PreparedCall
 PreparedCall.stream(messages, tools, signal) → AsyncIterable<StreamChunk>
 ```
 
-`StreamChunk` 统一表达文本增量、推理增量、工具调用增量、usage 与结束原因。`llm-deepseek` 映射 Anthropic Messages；`llm-seed` 映射 OpenAI Chat Completions，基础 bundle 用同一插件加载 `seed`（豆包）与 `zhipu`（智谱 GLM）两个 provider 路由。GLM-Z1 有时会把完整的 choice 对象（含 `finish_reason: "tool_calls"` 与 `tool_calls`）序列化进 `delta.content`；`llm-seed` 会识别并恢复为正常的 tool call，避免 wire JSON 进入会话和 TUI。
+`StreamChunk` 统一表达文本增量、推理增量、工具调用增量、usage 与结束原因。三种消息协议各由一个 adapter 映射：`llm-deepseek` 映射 Anthropic Messages；`llm-seed` 映射 OpenAI Chat Completions，基础 bundle 用同一插件加载 `seed`（豆包）、`zhipu`（智谱 GLM）与 `openai` 三个 provider 路由；`llm-openai-responses` 映射 OpenAI Responses（`openai-responses` 路由）。业务代码与 agent-loop 只依赖 `ctx.llm` 的统一 seam，切换模型服务是 bundle 配置里换一行 `provider` / `baseURL` 的事。GLM-Z1 有时会把完整的 choice 对象（含 `finish_reason: "tool_calls"` 与 `tool_calls`）序列化进 `delta.content`；`llm-seed` 会识别并恢复为正常的 tool call，避免 wire JSON 进入会话和 TUI。
 
 ### FS seam
 
@@ -271,7 +271,7 @@ provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`
 
 ```text
 timer
-llm ── llm-deepseek, llm-seed (seed), llm-seed (zhipu)
+llm ── llm-deepseek, llm-seed (seed, zhipu, openai), llm-openai-responses
 session
 session-projection
 session-persistence
@@ -313,7 +313,7 @@ core/scope ← core/session ← core/system-prompt ← core/tools ← core/agent
 core/session ← session/session-persistence ← session/session-persistence-jsonl
 core/tools ← memory/tool-experience
                                                         ↑
-llm/llm ← llm/llm-deepseek                               │
+llm/llm ← llm/llm-deepseek, llm/llm-seed, llm/llm-openai-responses │
 fs/fs ← fs/fs-local ← fs/tool-fs ────────────────────────┤
 sandbox/sandbox ← sandbox/sandbox-policy ← fs/fs-local, fs/tool-fs
 web/web ← web providers ← web/tool-web ──────────────────┘

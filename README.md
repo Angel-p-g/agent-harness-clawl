@@ -54,7 +54,7 @@ apps/cli
             │                     session/session-projection, session/working-directory
             │                     session/session-persistence-jsonl
             │                     memory/tool-experience
-            ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu)
+            ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu, openai) + llm/llm-openai-responses
             ├─ capability seams   fs/fs-local
             │                     web/web + web/web-fetch-http + web/web-search-tavily
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
@@ -84,7 +84,8 @@ dsh-mini/
 │   ├── memory/tool-experience/  # 会话内工具经验、限量 prompt 提示与同轮纠偏
 │   ├── llm/llm/                 # 消息/流词汇与 Adapter seam
 │   ├── llm/llm-deepseek/        # DeepSeek（Anthropic Messages 兼容路由）
-│   ├── llm/llm-seed/            # 豆包 Seed / 智谱 GLM（OpenAI Chat Completions 兼容路由）
+│   ├── llm/llm-seed/            # 豆包 Seed / 智谱 GLM / OpenAI（OpenAI Chat Completions 兼容路由）
+│   ├── llm/llm-openai-responses/ # OpenAI Responses API 路由
 │   ├── fs/fs/                   # 文件系统服务定义与 fs/* 事件（库，不是插件）
 │   ├── fs/fs-local/             # 本地文件系统 provider（可选读/写沙箱）
 │   ├── fs/tool-fs/              # read / write / edit 工具
@@ -107,7 +108,7 @@ dsh-mini/
 
 ```text
 timer
-llm                  llm-deepseek, llm-seed (seed), llm-seed (zhipu)
+llm                  llm-deepseek, llm-seed (seed, zhipu, openai), llm-openai-responses
 session
 session-projection
 session-persistence
@@ -305,7 +306,9 @@ pnpm test
 ```sh
 source ./scripts/env.sh
 export ZHIPU_API_KEY=...         # 模型；默认使用 zhipu/glm-z1-flash
-export TAVILY_API_KEY=...        # Tavily Search（web-search）与 Tavily Extract（web-fetch 首选）
+export TAVILY_API_KEY=...        # Tavily Search（web-search）与 Tavily Extract（web-fetch 第二级）
+export FIRECRAWL_API_KEY=...     # Firecrawl Scrape（web-fetch 首选）
+export OPENAI_API_KEY=...        # OpenAI（openai / openai-responses 路由）
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
 
@@ -344,12 +347,15 @@ pnpm dsh --resume <session-id>
 pnpm dsh --list-sessions
 pnpm dsh --provider zhipu --model glm-z1-flash --once "你好"
 pnpm dsh --provider seed --model doubao-seed-1-6-250615 --once "你好"
+pnpm dsh --provider openai-responses --model gpt-5.1 --once "你好"
+pnpm dsh --provider openai --model gpt-4.1 --once "你好"   # Chat Completions 协议
 pnpm dsh --dump-config           # 只打印装配后的插件行
 ```
 
 模型选择也可写成 `--model zhipu/glm-z1-flash`。未指定时：存在 `ZHIPU_API_KEY`
 就选 `zhipu` + `glm-z1-flash`；否则存在 `ARK_API_KEY` 且没有 `DEEPSEEK_API_KEY`
-就选 `seed`；否则选 `deepseek`。
+就选 `seed`；否则存在 `OPENAI_API_KEY` 就选 `openai-responses` + `gpt-5.1`；
+否则选 `deepseek`。
 
 ## Source-first 开发
 
@@ -358,11 +364,13 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 ## 运行时要求
 
 - `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-z1-flash`，推理过程见 `reasoning_content`；该模型偶发把 tool-call 对象写进正文，适配器会自动恢复为工具调用）
-- `TAVILY_API_KEY`：Tavily Search（`web-search`）与 Tavily Extract（`web-fetch` 首选 provider）凭据；缺失时 `web-search` 在该步隐藏，`web-fetch` 自动降级到本机 HTTP provider
+- `FIRECRAWL_API_KEY`：Firecrawl Scrape（`web-fetch` 首选 provider）凭据
+- `TAVILY_API_KEY`：Tavily Search（`web-search`）与 Tavily Extract（`web-fetch` 第二级 provider）凭据；缺失时 `web-search` 在该步隐藏，`web-fetch` 自动降级
 - `DEEPSEEK_API_KEY`：DeepSeek 模型
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
+- `OPENAI_API_KEY`：OpenAI 模型（`openai-responses` 走 Responses API，`openai` 走 Chat Completions，可用 `OPENAI_BASE_URL` 指向兼容网关）
 
-四个变量按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
+这些变量按需提供；也可以只设置其中一个。参考 [.env.example](.env.example)。
 
 ## 与 deepseek-harness 的版本对齐
 

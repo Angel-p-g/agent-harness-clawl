@@ -36,6 +36,7 @@
     "@dsh-mini/fs-local": "workspace:*",
     "@dsh-mini/llm": "workspace:*",
     "@dsh-mini/llm-deepseek": "workspace:*",
+    "@dsh-mini/llm-openai-responses": "workspace:*",
     "@dsh-mini/llm-seed": "workspace:*",
     "@dsh-mini/sandbox-policy": "workspace:*",
     "@dsh-mini/scope": "workspace:*",

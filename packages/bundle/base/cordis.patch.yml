@@ -50,6 +50,36 @@
             contextWindow: 128000
             maxTokens: 4096
 
+    # OpenAI through the Chat Completions endpoint. Reuses llm-seed's
+    # transport; provider route "openai" selects it.
+    - id: llm-openai
+      name: '@dsh-mini/llm-seed'
+      config:
+        provider: openai
+        providerName: OpenAI
+        apiKeyEnv: OPENAI_API_KEY
+        baseURL: https://api.openai.com/v1
+        models:
+          - id: gpt-5.1
+            name: GPT-5.1
+            contextWindow: 400000
+            maxTokens: 128000
+          - id: gpt-5.1-mini
+            name: GPT-5.1 Mini
+            contextWindow: 400000
+            maxTokens: 128000
+          - id: gpt-4.1
+            name: GPT-4.1
+            contextWindow: 1047576
+            maxTokens: 32768
+
+    # OpenAI through the Responses API; provider route "openai-responses"
+    # selects it. Same credential and endpoint family as the "openai" route.
+    - id: llm-openai-responses
+      name: '@dsh-mini/llm-openai-responses'
+      config:
+        apiKeyEnv: OPENAI_API_KEY
+
     # --- history, prompt, tools --------------------------------------------
     - id: session
       name: '@dsh-mini/session'

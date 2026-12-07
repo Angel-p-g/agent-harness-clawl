@@ -71,10 +71,16 @@ function selectModel(options: CliOptions): ModelSelection {
     ? 'zhipu'
     : process.env.ARK_API_KEY !== undefined && process.env.DEEPSEEK_API_KEY === undefined
       ? 'seed'
-      : 'deepseek'
+      : process.env.OPENAI_API_KEY !== undefined
+        ? 'openai-responses'
+        : 'deepseek'
   model ??= provider === 'zhipu'
     ? 'glm-z1-flash'
-    : provider === 'seed' ? 'doubao-seed-1-6-250615' : 'deepseek-flash'
+    : provider === 'seed'
+      ? 'doubao-seed-1-6-250615'
+      : provider === 'openai-responses' || provider === 'openai'
+        ? 'gpt-5.1'
+        : 'deepseek-flash'
   return { provider, model }
 }
 
