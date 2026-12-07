@@ -55,14 +55,17 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 
 ## `web-search`
 
-由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 search provider（基础 bundle 默认
-`tavily`，即 Tavily Search API）。一次调用可以提交多个 query；每个 query 独立调用
+由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 search provider（基础 bundle 冷启动
+`tavily`，即 Tavily Search API；`serper`，即 Serper Google 搜索，作为第二候选）。
+一次调用可以提交多个 query；每个 query 独立调用
 一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。
 
 如果部署配置了 `ctx.web.searchFallbacks`，单个 query 在主 provider 的超时、网络、
 5xx、重试耗尽或凭据缺失等可降级失败后，会按声明顺序尝试下一个 provider；全部失败
 时错误消息会列出每个候选的失败原因。查询参数错误（400/413/422）和调用取消不会触发
-降级。未配置 fallback 时行为不变。
+降级。未配置 fallback 时行为不变。`searchOrder: quality` 时候选顺序由质量自适应
+排序动态调整（快速命中、结果被 `web-fetch` 采信的后端优先，详见
+`docs/web-search-backends.md`）。
 
 参数：
 

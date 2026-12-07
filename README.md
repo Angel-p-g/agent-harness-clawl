@@ -56,7 +56,7 @@ apps/cli
             │                     memory/tool-experience
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu, openai) + llm/llm-openai-responses
             ├─ capability seams   fs/fs-local
-            │                     web/web + web/web-fetch-http + web/web-search-tavily
+            │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
 ```
 
@@ -96,7 +96,9 @@ dsh-mini/
 │   ├── web/web-fetch-http/      # 本机匿名 HTTP fetch provider（兜底抓取）
 │   ├── web/web-fetch-firecrawl/ # Firecrawl v2 Scrape provider（首选抓取，需 API Key）
 │   ├── web/web-fetch-tavily/    # Tavily Extract provider（第二级抓取，需 API Key）
-│   ├── web/web-search-tavily/   # Tavily Search API provider（默认）
+│   ├── web/web-search-tavily/   # Tavily Search API provider（冷启动默认）
+│   ├── web/web-search-serper/   # Serper（Google）Search API provider（第二级）
+│   ├── web/web-search-quality/  # 质量自适应搜索排序（EWMA + 检索命中归因）
 │   └── web/tool-web/            # web-search + web-fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
 ├── docs/tool-catalog.md         # 模型可见工具契约
@@ -118,7 +120,7 @@ tools                tool-executor-native
 tool-experience
 task-memory
 fs-local             sandbox-policy, working-directory
-web                  web-fetch-http, web-fetch-tavily, web-search-tavily
+web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality
 tool-fs              → read, write, edit
 tool-web             → web-search, web-fetch
 agent
@@ -212,7 +214,7 @@ pnpm dsh --list-sessions         # 列出已存会话
 | `read` | `@dsh-mini/tool-fs` | `ctx.fs` | 读取本地文本文件，支持 offset/limit |
 | `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
-| `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要 |
+| `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要；Tavily（Google 侧为 Serper）双后端 + 质量自适应排序 |
 | `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Firecrawl Scrape 优先、Tavily Extract 其次、本机 HTTP 兜底，返回 Markdown/纯文本 |
 
 模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用
@@ -250,6 +252,17 @@ provider 的失败原因。单次 fetch 默认只向模型返回前 4,000 字符
 （原始去标记文本与渲染后文本都须 ≥300 字符），空壳页直接报“正文抓取失败”而不是伪装
 成功。抓取可在同一回合并行抓取 1–3 个 URL；同一会话内对同一个 URL 的重复抓取会被直接
 拒绝，错误提示模型基于现有信息作答或放弃，从物理上斩断重复抓取的死循环。
+
+`web-search` 同样支持显式的有序 provider 降级。基础 bundle 配置为
+`searchProvider: tavily` + `searchFallbacks: [serper]` + `searchOrder: quality`：
+冷启动由 `@dsh-mini/web-search-tavily`（Tavily Search，需 `TAVILY_API_KEY`）承担，
+失败时切换到 `@dsh-mini/web-search-serper`（Serper，Google 结果，需 `SERPER_API_KEY`）。
+`@dsh-mini/web-search-quality` 观测每次搜索的结果数与耗时、以及后续 `web-fetch`
+是否命中某后端给出的 URL（短时间检索命中），为每个后端维护 EWMA 质量分（30 分钟
+半衰期时间衰减、0.05 换序防抖、样本不足时尊重配置顺序），并通过 seam 的 ranker
+钩子动态调整候选顺序——快速命中、结果被模型采信的后端会被提前，反复失败或产出
+垃圾来源的后端会被排后。排序只改变候选顺序，provider 的增删与调用始终由 seam 决定；
+设计细节见 [docs/web-search-backends.md](docs/web-search-backends.md)。
 
 模型请求的瞬态失败（传输错误、限流、5xx、空闲超时）由各 provider 声明的重试策略在
 adapter 内执行：默认最多重试 5 次、指数退避（500ms 起步、10s 封顶、对称抖动），且只在
@@ -316,7 +329,8 @@ pnpm test
 ```sh
 source ./scripts/env.sh
 export ZHIPU_API_KEY=...         # 模型；默认使用 zhipu/glm-z1-flash
-export TAVILY_API_KEY=...        # Tavily Search（web-search）与 Tavily Extract（web-fetch 第二级）
+export TAVILY_API_KEY=...        # Tavily Search（web-search 冷启动后端）与 Tavily Extract（web-fetch 第二级）
+export SERPER_API_KEY=...        # Serper（Google）Search（web-search 第二级）
 export FIRECRAWL_API_KEY=...     # Firecrawl Scrape（web-fetch 首选）
 export OPENAI_API_KEY=...        # OpenAI（openai / openai-responses 路由）
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
@@ -377,7 +391,8 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 
 - `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-z1-flash`，推理过程见 `reasoning_content`；该模型偶发把 tool-call 对象写进正文，适配器会自动恢复为工具调用）
 - `FIRECRAWL_API_KEY`：Firecrawl Scrape（`web-fetch` 首选 provider）凭据
-- `TAVILY_API_KEY`：Tavily Search（`web-search`）与 Tavily Extract（`web-fetch` 第二级 provider）凭据；缺失时 `web-search` 在该步隐藏，`web-fetch` 自动降级
+- `TAVILY_API_KEY`：Tavily Search（`web-search` 冷启动后端）与 Tavily Extract（`web-fetch` 第二级 provider）凭据；缺失时 `web-search` 自动落到下一候选，`web-fetch` 自动降级
+- `SERPER_API_KEY`：Serper（Google 结果，`web-search` 第二级 provider）凭据
 - `DEEPSEEK_API_KEY`：DeepSeek 模型
 - `ARK_API_KEY`：豆包 Seed（火山方舟）模型
 - `OPENAI_API_KEY`：OpenAI 模型（`openai-responses` 走 Responses API，`openai` 走 Chat Completions，可用 `OPENAI_BASE_URL` 指向兼容网关）
@@ -443,5 +458,6 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 - [产品需求：深度信息爬取与事件归因](docs/product-requirements.md)
 - [工具契约](docs/tool-catalog.md)
 - [网页搜索设计：多提供方接入与 Tavily 默认 provider](docs/web-search-design.md)
+- [web-search 后端扩展：Serper 与质量自适应排序](docs/web-search-backends.md)
 - [TUI 视觉规范](docs/tui-style.md)
 - [实现路线图](docs/roadmap.md)

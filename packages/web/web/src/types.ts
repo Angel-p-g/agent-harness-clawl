@@ -28,10 +28,56 @@ declare module '@dsh-mini/cordis' {
      * @mode emit
      */
     'web/provider-fallback'(fallback: WebProviderFallback): void
+
+    /**
+     * One search attempt succeeded. Fires after the provider returned and the
+     * seam capped its sources. Consumers re-read nothing; the payload carries
+     * the outcome and the result URLs so quality trackers can attribute
+     * follow-up fetch hits. Observer failures are contained.
+     * @mode emit
+     */
+    'web/search-result'(outcome: WebSearchOutcome): void
   }
 }
 
 /** One provider failover transition, for observability and budgeting. */
+/**
+ * One successful search attempt, emitted as `web/search-result`. Result URLs
+ * are carried so quality trackers can attribute follow-up fetch hits; source
+ * text is not, so trackers never hold result payloads.
+ */
+export interface WebSearchOutcome {
+  /** The capability; always `'search'` for now. */
+  readonly capability: 'search'
+  /** The provider id that produced the result. */
+  readonly providerId: string
+  /** Wall-clock duration of the provider call, in milliseconds. */
+  readonly durationMs: number
+  /** Number of sources after the seam enforced `maxResults`. */
+  readonly sourceCount: number
+  /** The result URLs, in provider order. */
+  readonly urls: readonly string[]
+}
+
+/**
+ * An adaptive search-ordering strategy. Registered with
+ * `ctx.web.registerSearchRanker`; consulted only when the web seam's
+ * `searchOrder` config is `'quality'`. The ranker reorders the candidate list
+ * (configured primary plus fallbacks); it never adds, removes, or calls
+ * providers, so selection ownership stays with the seam.
+ */
+export interface WebSearchRanker {
+  /** Stable id for diagnostics. */
+  readonly id: string
+  /**
+   * Order the given candidate ids. Must return exactly the input ids, each
+   * once; a ranker that drops or duplicates an id is ignored for that call.
+   * @param ids - candidate provider ids in configured order.
+   * @returns the ids in the preferred execution order.
+   */
+  order(ids: readonly string[]): readonly string[]
+}
+
 export interface WebProviderFallback {
   /** The capability that fell back. */
   readonly capability: 'search' | 'fetch'

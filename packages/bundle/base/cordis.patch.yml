@@ -226,6 +226,12 @@
         fetchFallbacks:
           - tavily
           - http
+        # Cold-start order; `searchOrder: quality` lets the registered ranker
+        # reorder these candidates from runtime quality evidence afterwards.
+        searchProvider: tavily
+        searchFallbacks:
+          - serper
+        searchOrder: quality
 
     # Fetch chain: Firecrawl Scrape first (returns clean markdown, best at
     # surviving anti-bot pages), then Tavily Extract, then the anonymous direct
@@ -256,6 +262,20 @@
       name: '@dsh-mini/web-search-tavily'
       config:
         apiKeyEnv: TAVILY_API_KEY
+
+    # Google-ranked results via Serper; the quality ranker may promote it
+    # above tavily once its searches hit faster or produce fetch-confirmed
+    # sources.
+    - id: web-search-serper
+      name: '@dsh-mini/web-search-serper'
+      config:
+        apiKeyEnv: SERPER_API_KEY
+
+    # Observes search outcomes and follow-up web-fetch hits, scores each
+    # search backend, and reorders the seam's candidates under
+    # `web.searchOrder: quality`. No-op when only one backend is registered.
+    - id: web-search-quality
+      name: '@dsh-mini/web-search-quality'
 
     # --- model-facing tools -------------------------------------------------
     - id: tool-fs

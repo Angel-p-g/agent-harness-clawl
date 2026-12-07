@@ -14,7 +14,9 @@ import type {
   WebFetchResult,
   WebProviderInfo,
   WebProviderList,
+  WebSearchOutcome,
   WebSearchProvider,
+  WebSearchRanker,
   WebSearchRequest,
   WebSearchResult,
 } from './types.ts'
@@ -32,7 +34,9 @@ export type {
   WebProviderFallback,
   WebProviderInfo,
   WebProviderList,
+  WebSearchOutcome,
   WebSearchProvider,
+  WebSearchRanker,
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
@@ -78,6 +82,13 @@ export interface WebRuntimeConfig {
    * entries equal to the primary are ignored. Empty = no failover.
    */
   readonly fetchFallbacks: Volatile<readonly string[]>
+  /**
+   * Search candidate ordering. `'configured'` (default) keeps the configured
+   * primary and fallback order; `'quality'` lets the registered
+   * {@link WebSearchRanker} reorder the candidates. The ranker only reorders;
+   * it never adds, removes, or calls providers.
+   */
+  readonly searchOrder: Volatile<'configured' | 'quality'>
 }
 
 /**
@@ -111,10 +122,12 @@ export class WebRuntime extends Service {
     searchFallbacks: z.array(z.string()).default([]).volatile(),
     fetchProvider: z.string().volatile(),
     fetchFallbacks: z.array(z.string()).default([]).volatile(),
+    searchOrder: z.union(['configured', 'quality'] as const).default('configured').volatile(),
   })
 
   private searchProviders = new Map<string, WebSearchProvider>()
   private fetchProviders = new Map<string, WebFetchProvider>()
+  private searchRanker: WebSearchRanker | undefined
   private readonly searchProviderEnv: string | undefined
   private readonly fetchProviderEnv: string | undefined
 
@@ -148,8 +161,26 @@ export class WebRuntime extends Service {
     return this.registerProvider(this.fetchProviders, provider)
   }
 
-  private registerProvider<P extends { readonly id: string }>(store: Map<string, P>, provider: P): () => void {
-    if (store.has(provider.id)) {
+  /**
+   * Register the adaptive search-ordering strategy consulted when
+   * `searchOrder` is `'quality'`. Registration lasts until the calling fiber
+   * disposes or the returned disposer runs; a later registration replaces the
+   * earlier one.
+   * @param ranker - the ordering strategy.
+   * @returns the disposer that unregisters the ranker.
+   */
+  registerSearchRanker(ranker: WebSearchRanker): () => void {
+    const self = this
+    const dispose = this.ctx.effect(function* () {
+      self.searchRanker = ranker
+      yield () => {
+        if (self.searchRanker === ranker) self.searchRanker = undefined
+      }
+    }, 'web.registerSearchRanker()')
+    return () => void dispose()
+  }
+
+  private registerProvider<P extends { readonly id: string }>(store: Map<string, P>, provider: P): () => void {    if (store.has(provider.id)) {
       throw new WebError(`a web provider with id "${provider.id}" is already registered`, 'WEB_DUPLICATE_PROVIDER')
     }
     const emitChanged = (): void => { this.emitProvidersChanged() }
@@ -225,8 +256,11 @@ export class WebRuntime extends Service {
       }
       const provider = plan.providers[index]!
       try {
+        const startedAt = Date.now()
         const result = await provider.search(request, signal)
-        return capSources(result, request.maxResults)
+        const capped = capSources(result, request.maxResults)
+        this.emitSearchResult(provider.id, Date.now() - startedAt, capped)
+        return capped
       } catch (error: unknown) {
         if (signal?.aborted) {
           throw new WebError('web search aborted', 'WEB_ABORTED', { cause: signal.reason })
@@ -317,6 +351,7 @@ export class WebRuntime extends Service {
     }
 
     if (providers.length === 0) throw aggregateSelectionFailure(failures, kind)
+    if (kind === 'search') this.applySearchRanker(providers)
     return {
       providers,
       failures,
@@ -325,9 +360,54 @@ export class WebRuntime extends Service {
     }
   }
 
+  /**
+   * Reorder the search candidates when `searchOrder` is `'quality'` and a
+   * ranker is registered. A ranker that drops or duplicates an id is ignored
+   * for that call, so the candidate set is never changed — only its order.
+   */
+  private applySearchRanker(providers: unknown[]): void {
+    if (this.config.searchOrder.get() !== 'quality' || this.searchRanker === undefined) return
+    const ids = providers.map(provider => (provider as ResolvableProvider).id)
+    let ordered: readonly string[]
+    try {
+      ordered = this.searchRanker.order(ids)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`web: search ranker "${this.searchRanker.id}" failed, keeping configured order`)
+      this.ctx.logger.warn(error)
+      return
+    }
+    const valid = ids.length === ordered.length && new Set(ordered).size === ids.length
+      && ordered.every(id => ids.includes(id))
+    if (!valid) {
+      this.ctx.logger.warn(`web: search ranker "${this.searchRanker.id}" returned a reordered list that is not a permutation of [${ids.join(', ')}]; keeping configured order`)
+      return
+    }
+    const first = ordered[0]
+    if (first !== undefined && first !== ids[0]) {
+      this.ctx.logger.debug(`web: search ranker "${this.searchRanker.id}" reordered candidates: ${ordered.join(' → ')}`)
+    }
+    providers.sort((a, b) => ordered.indexOf((a as ResolvableProvider).id) - ordered.indexOf((b as ResolvableProvider).id))
+  }
+
+  /** Emit `web/search-result` for one successful attempt; observer failures are contained. */
+  private emitSearchResult(providerId: string, durationMs: number, result: WebSearchResult): void {
+    const outcome: WebSearchOutcome = {
+      capability: 'search',
+      providerId,
+      durationMs,
+      sourceCount: result.sources.length,
+      urls: result.sources.map(source => source.url),
+    }
+    try {
+      this.ctx.emit('web/search-result', outcome)
+    } catch (error: unknown) {
+      this.ctx.logger.warn('web: a web/search-result listener failed')
+      this.ctx.logger.warn(error)
+    }
+  }
+
   /** Emit one failover transition without letting an observer veto the operation. */
-  private emitProviderFallback(
-    from: string | undefined,
+  private emitProviderFallback(    from: string | undefined,
     to: string,
     error: WebError,
     capability: 'search' | 'fetch',

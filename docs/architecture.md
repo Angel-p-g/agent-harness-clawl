@@ -169,7 +169,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-http`（兜底抓取，本机匿名 HTTP）、`web-fetch-firecrawl`（首选抓取，Firecrawl Scrape）、`web-fetch-tavily`（第二级抓取，Tavily Extract）、`web-search-tavily`（默认搜索）、`llm-deepseek`、`llm-seed`（`seed`、`zhipu`、`openai` 三个路由）、`llm-openai-responses`（`openai-responses` 路由）。
+2. **Service Provider**：`fs-local`、`web-fetch-http`（兜底抓取，本机匿名 HTTP）、`web-fetch-firecrawl`（首选抓取，Firecrawl Scrape）、`web-fetch-tavily`（第二级抓取，Tavily Extract）、`web-search-tavily`（冷启动搜索）、`web-search-serper`（第二级搜索，Google 结果）、`web-search-quality`（质量自适应搜索排序 ranker）、`llm-deepseek`、`llm-seed`（`seed`、`zhipu`、`openai` 三个路由）、`llm-openai-responses`（`openai-responses` 路由）。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -219,6 +219,13 @@ ctx.web.searchReady() / fetchReady()
 聚合错误。HTTP 400/413/422 这类请求本身无效的错误、以及调用方取消，不会切换后端。
 未配置 `searchFallbacks` 时行为不变，不存在隐式降级。每次实际切换发出
 `web/provider-fallback` 事件，供日志、指标或 UI 观察。
+
+搜索候选的顺序可以交给质量自适应排序：`searchOrder: quality` 时，seam 让注册的
+`WebSearchRanker`（`@dsh-mini/web-search-quality`）对"主 provider + 回退列表"整体
+重排。ranker 依据每次搜索的 `web/search-result` 事件（结果数、耗时）、后续
+`web-fetch` 是否命中某后端近期给出的 URL（短时间检索命中）、以及 `web/provider-fallback`
+失败事件，为每个后端维护 EWMA 质量分（30 分钟半衰期、0.05 换序防抖、样本不足保持
+配置顺序）。ranker 只重排候选，不增删、不调用 provider，选择权仍在 seam。
 
 工具是否进入某一步的 schema 由 `searchReady()` / `fetchReady()` 决定。没有任何候选
 provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`；候选已注册但全部
@@ -290,7 +297,7 @@ tools ── tool-executor-native
 tool-experience
 task-memory
 fs-local ── sandbox-policy, working-directory
-web ── web-fetch-http, web-search-tavily
+web ── web-fetch-http, web-search-tavily, web-search-serper, web-search-quality
 tool-fs  → read, write, edit
 tool-web → web-search, web-fetch
 agent
