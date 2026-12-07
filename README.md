@@ -92,7 +92,8 @@ dsh-mini/
 │   ├── sandbox/sandbox-policy/  # 会话沙箱策略服务（ctx.sandboxPolicy）
 │   ├── web/web/                 # search/fetch provider seam
 │   ├── web/web-fetch-http/      # 本机匿名 HTTP fetch provider（兜底抓取）
-│   ├── web/web-fetch-tavily/    # Tavily Extract provider（首选抓取，需 API Key）
+│   ├── web/web-fetch-firecrawl/ # Firecrawl v2 Scrape provider（首选抓取，需 API Key）
+│   ├── web/web-fetch-tavily/    # Tavily Extract provider（第二级抓取，需 API Key）
 │   ├── web/web-search-tavily/   # Tavily Search API provider（默认）
 │   └── web/tool-web/            # web-search + web-fetch 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
@@ -201,7 +202,7 @@ pnpm dsh --list-sessions         # 列出已存会话
 | `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
 | `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要 |
-| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Tavily Extract 优先、本机 HTTP 兜底，返回 Markdown/纯文本 |
+| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Firecrawl Scrape 优先、Tavily Extract 其次、本机 HTTP 兜底，返回 Markdown/纯文本 |
 
 模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用
 `web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-fetch` 与后续的 `web-browser`
@@ -223,9 +224,11 @@ pnpm dsh --list-sessions         # 列出已存会话
 `web/provider-fallback` 事件。fallback 包必须在该 composition 中实际加载。
 
 `web-fetch` 与搜索一样支持显式的有序 provider 降级。基础 bundle 配置为
-`fetchProvider: tavily` + `fetchFallbacks: [http]`：优先由 `@dsh-mini/web-fetch-tavily`
-（Tavily Extract，需 `TAVILY_API_KEY`）代抓，返回干净的正文章 Markdown，能穿过多数
-反爬与动态渲染页；Tavily 失败（配额耗尽、凭据缺失、提取失败）或不可用时，自动切换到
+`fetchProvider: firecrawl` + `fetchFallbacks: [tavily, http]`：优先由
+`@dsh-mini/web-fetch-firecrawl`（Firecrawl v2 Scrape，需 `FIRECRAWL_API_KEY`）代抓，
+返回干净的正文章 Markdown，能穿过多数反爬与动态渲染页；Firecrawl 失败（配额耗尽、
+凭据缺失、爬虫被目标站拦截）或不可用时，切换到 `@dsh-mini/web-fetch-tavily`
+（Tavily Extract，需 `TAVILY_API_KEY`）再试；两者都失败时最后落到
 `@dsh-mini/web-fetch-http` 本机匿名抓取——不需要 API Key，直接请求目标 URL，只跟随
 同源重定向，不执行 JavaScript，请求默认携带桌面 Chrome 的 `User-Agent` 与
 `Accept-Language`。两条链都失败时，工具向模型明确报错“该网页彻底不可达”并附上每个

@@ -127,9 +127,9 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider。fetch 与搜索一样支持
 显式的有序降级链（`fetchProvider` + `fetchFallbacks`）；基础 bundle 配置为
-Tavily Extract（`tavily`）优先、本机匿名 HTTP（`http`）兜底。超时和输出上限是部署
-配置，不是模型参数。工具描述明确要求模型在需要深度阅读文章或核对事实时使用它，而不是
-只依赖搜索摘要。
+Firecrawl Scrape（`firecrawl`）优先、Tavily Extract（`tavily`）其次、本机匿名 HTTP
+（`http`）兜底。超时和输出上限是部署配置，不是模型参数。工具描述明确要求模型在需要
+深度阅读文章或核对事实时使用它，而不是只依赖搜索摘要。
 
 参数：
 
@@ -193,7 +193,7 @@ Tavily Extract（`tavily`）优先、本机匿名 HTTP（`http`）兜底。超�
 记账（无论成败），新会话（新 agent 实例）不受影响。这条运行时拦截从物理上斩断“反复
 抓同一页”的死循环。
 
-兜底的 `web-fetch-http`（首选 provider 不可用或失败时自动接手）：
+兜底的 `web-fetch-http`（前面的 provider 都不可用或失败时自动接手）：
 
 - 直接向目标 URL 发 GET，不带 Cookie 或登录态；不执行 JavaScript。请求头默认携带
   桌面 Chrome 的 `User-Agent`（`Chrome/120`，可用 `userAgent` 配置覆盖）和
@@ -205,7 +205,18 @@ Tavily Extract（`tavily`）优先、本机匿名 HTTP（`http`）兜底。超�
 - 原始响应体上限 5,000,000 字节，解码后正文上限 100,000 字符，超时 30 秒。
 - 非 2xx 响应是结果而不是工具错误，`statusCode` 反映真实状态。
 
-首选的 `@dsh-mini/web-fetch-tavily`（Tavily Extract）：
+首选的 `@dsh-mini/web-fetch-firecrawl`（Firecrawl v2 Scrape）：
+
+- 请求固定为单 URL、`formats: ["markdown"]`；由 `web-fetch-firecrawl` 配置，模型不可见。
+- Firecrawl 的代抓爬虫可穿过多数反爬与动态渲染页，返回的正文本就是 Markdown。
+- `data.markdown` 映射为 `body.kind: "text"`，内容上限默认 100,000 字符。
+- 成功时 `metadata.statusCode` 反映目标源站的 HTTP 状态；origin 返回 4xx 时按
+  `WEB_PROVIDER_ERROR` 处理并交给降级链。
+- 爬虫抓取失败时 Firecrawl 仍返回 HTTP 200，`success: false` 与失败原因在响应体内；
+  provider 将其转成可降级的 `WEB_PROVIDER_ERROR`，不会当成空正文。
+- URL 必须是 HTTP(S)、不含内嵌凭据、长度不超过 2,048 字符。
+
+第二级的 `@dsh-mini/web-fetch-tavily`（Tavily Extract）：
 
 - 请求固定为单 URL、`extract_depth: "basic"`、`format: "markdown"`，
   `include_images: false`；这些由 `web-fetch-tavily` 配置，模型不可见。

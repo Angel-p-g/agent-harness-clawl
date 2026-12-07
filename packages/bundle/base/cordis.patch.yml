@@ -186,14 +186,22 @@
     - id: web
       name: '@dsh-mini/web'
       config:
-        fetchProvider: tavily
+        fetchProvider: firecrawl
         fetchFallbacks:
+          - tavily
           - http
 
-    # Fetch chain: Tavily Extract first (returns clean markdown, survives
-    # anti-bot pages), then the anonymous direct HTTP provider. Both are
-    # registered; when every candidate fails, the model is told the page is
-    # outright unreachable. The search primary stays the Tavily search API.
+    # Fetch chain: Firecrawl Scrape first (returns clean markdown, best at
+    # surviving anti-bot pages), then Tavily Extract, then the anonymous direct
+    # HTTP provider. All are registered; when every candidate fails, the model
+    # is told the page is outright unreachable. The search primary stays the
+    # Tavily search API. Firecrawl's crawler is slower than a direct fetch, so
+    # tool-web's fetch budget is raised to give the fallbacks room.
+    - id: web-fetch-firecrawl
+      name: '@dsh-mini/web-fetch-firecrawl'
+      config:
+        apiKeyEnv: FIRECRAWL_API_KEY
+        maxContentChars: 100000
     - id: web-fetch-tavily
       name: '@dsh-mini/web-fetch-tavily'
       config:
@@ -227,7 +235,7 @@
         fetch: true
         searchMaxResults: 5
         fetchMaxOutputChars: 50000
-        fetchTimeoutMs: 30000
+        fetchTimeoutMs: 60000
         searchTimeoutMs: 30000
 
     # --- agent driver -------------------------------------------------------
