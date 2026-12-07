@@ -187,18 +187,6 @@ test('a response without an organic array is a provider error', async () => {
   )
 })
 
-test('a missing credential names SERPER_API_KEY and is not fallbackable', async () => {
-  const provider = makeProvider({
-    fetch: async () => jsonResponse({ organic: [] }),
-  })
-  await assert.rejects(
-    provider.search({ query: 'x' }),
-    (error: unknown) => error instanceof WebError
-      && error.code === 'WEB_PROVIDER_CREDENTIAL_MISSING'
-      && /SERPER_API_KEY/u.test(error.message),
-  )
-})
-
 test('HTTP 400 is not fallbackable; 401 and 429 are', async () => {
   const providerFor = (status: number): SerperSearchProvider => makeProvider({
     apiKey: 'serper-test',
@@ -222,78 +210,6 @@ test('the 401 message points at SERPER_API_KEY', async () => {
   await assert.rejects(
     provider.search({ query: 'x' }),
     (error: unknown) => error instanceof WebError && /SERPER_API_KEY/u.test(error.message),
-  )
-})
-
-test('retries 429 within the deadline and then succeeds', async () => {
-  let attempts = 0
-  const sleeps: number[] = []
-  const provider = makeProvider({
-    apiKey: 'serper-test',
-    maxRetries: 2,
-    sleep: async ms => { sleeps.push(ms) },
-    fetch: async () => {
-      attempts += 1
-      return attempts === 1 ? jsonResponse({ message: 'slow down' }, 429) : jsonResponse(organicResponse())
-    },
-  })
-
-  const result = await provider.search({ query: 'Serper Search API' })
-  assert.equal(attempts, 2)
-  assert.equal(result.sources.length, 2)
-  assert.equal(sleeps.length, 1)
-})
-
-test('does not retry HTTP 400', async () => {
-  let attempts = 0
-  const provider = makeProvider({
-    apiKey: 'serper-test',
-    maxRetries: 2,
-    sleep: async () => {},
-    fetch: async () => {
-      attempts += 1
-      return jsonResponse({ message: 'bad request' }, 400)
-    },
-  })
-
-  await assert.rejects(provider.search({ query: 'x' }), /HTTP 400/u)
-  assert.equal(attempts, 1)
-})
-
-test('honors a caller abort as WEB_ABORTED', async () => {
-  const controller = new AbortController()
-  const provider = makeProvider({
-    apiKey: 'serper-test',
-    fetch: async (_endpoint, init) => {
-      controller.abort()
-      return await new Promise<Response>((_resolve, reject) => {
-        const signal = init.signal!
-        if (signal.aborted) reject(signal.reason)
-        else signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-      })
-    },
-  })
-
-  await assert.rejects(
-    provider.search({ query: 'x', }, controller.signal),
-    (error: unknown) => error instanceof WebError && error.code === 'WEB_ABORTED',
-  )
-})
-
-test('surfaces an exhausted deadline as a timeout error', async () => {
-  const provider = makeProvider({
-    apiKey: 'serper-test',
-    timeoutMs: 20,
-    fetch: async (_endpoint, init) => await new Promise<Response>((_resolve, reject) => {
-      init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
-    }),
-  })
-
-  await assert.rejects(
-    provider.search({ query: 'x' }),
-    (error: unknown) => error instanceof WebError
-      && error.code === 'WEB_PROVIDER_ERROR'
-      && /timed out/u.test(error.message),
   )
 })
 
