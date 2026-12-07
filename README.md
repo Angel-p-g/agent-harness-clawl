@@ -461,5 +461,6 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 - [工具契约](docs/tool-catalog.md)
 - [网页搜索设计：多提供方接入与 Tavily 默认 provider](docs/web-search-design.md)
 - [web-search 后端扩展：Serper 与质量自适应排序](docs/web-search-backends.md)
+- [web-browser 设计：面向 Agent 的浏览器自动化](docs/web-browser.md)
 - [TUI 视觉规范](docs/tui-style.md)
 - [实现路线图](docs/roadmap.md)
