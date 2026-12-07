@@ -134,6 +134,9 @@ importers:
       '@dsh-mini/llm-deepseek':
         specifier: workspace:*
         version: link:../../llm/llm-deepseek
+      '@dsh-mini/llm-openai-responses':
+        specifier: workspace:*
+        version: link:../../llm/llm-openai-responses
       '@dsh-mini/llm-seed':
         specifier: workspace:*
         version: link:../../llm/llm-seed
@@ -155,6 +158,9 @@ importers:
       '@dsh-mini/system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
+      '@dsh-mini/task-memory':
+        specifier: workspace:*
+        version: link:../../memory/task-memory
       '@dsh-mini/tool-executor-native':
         specifier: workspace:*
         version: link:../../core/tool-executor-native
@@ -512,6 +518,24 @@ importers:
       '@dsh-mini/util-values':
         specifier: workspace:*
         version: link:../../utils/values
+
+  packages/memory/task-memory:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@dsh-mini/system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@dsh-mini/tools':
+        specifier: workspace:*
+        version: link:../../core/tools
 
   packages/memory/tool-experience:
     devDependencies:

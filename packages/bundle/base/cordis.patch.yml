@@ -191,6 +191,12 @@
     - id: tool-experience
       name: '@dsh-mini/tool-experience'
 
+    # Durable project task memory: /feedback yes|no on a turn writes signed
+    # experience records (30-day TTL, anti-reinforcement thresholds) back to
+    # ~/.dsh/memory/<workspace-hash>.json and re-injects them in later sessions.
+    - id: task-memory
+      name: '@dsh-mini/task-memory'
+
     # --- filesystem seam ----------------------------------------------------
     # Basic file sandbox: reads are bounded to the launch cwd and writes to the
     # session workspace. `sandbox-policy` supplies the per-session mode; keep

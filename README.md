@@ -82,6 +82,7 @@ dsh-mini/
 │   ├── session/session-persistence-jsonl/ # 本地 JSONL 会话存储后端
 │   ├── session/working-directory/  # 会话工作目录与模型可见变更
 │   ├── memory/tool-experience/  # 会话内工具经验、限量 prompt 提示与同轮纠偏
+│   ├── memory/task-memory/      # 跨会话任务经验：/feedback yes|no 写回、限量注入
 │   ├── llm/llm/                 # 消息/流词汇与 Adapter seam
 │   ├── llm/llm-deepseek/        # DeepSeek（Anthropic Messages 兼容路由）
 │   ├── llm/llm-seed/            # 豆包 Seed / 智谱 GLM / OpenAI（OpenAI Chat Completions 兼容路由）
@@ -115,6 +116,7 @@ session-persistence
 system-prompt
 tools                tool-executor-native
 tool-experience
+task-memory
 fs-local             sandbox-policy, working-directory
 web                  web-fetch-http, web-fetch-tavily, web-search-tavily
 tool-fs              → read, write, edit
@@ -194,6 +196,14 @@ pnpm dsh --list-sessions         # 列出已存会话
 - **同轮纠偏**：监听 `tools/post-execute`，失败时给该次结果附加一条 `tool-experience` 上下文。同一工具与错误码每轮只提示一次，每轮最多 2 条；`turn/start` 时重置。
 - **Prompt 注入**：工具在最近 5 次调用中失败 ≥3 次，或近期失败率 >50% 时，把摘要写入 system prompt 的 `tool-experience` section。section 按 CJK 字符 1 token、其他字符 0.25 token 估算，总量不超过 200 tokens，并带“仅供参考”声明。
 - **零内核改动**：只订阅已有的 `tools/result`、`tools/post-execute` 与 `systemPrompt` seam；停用或替换时摘除或覆盖 `tool-experience` 行即可。
+
+## 任务记忆（跨会话）
+
+`@dsh-mini/task-memory` 把用户对执行结果的反馈沉淀为项目级经验文件，保存在 `~/.dsh/memory/<工作区哈希>.json`（可用 `DSH_MEMORY_DIR` 或插件 `directory` 配置覆盖）。使用方式：
+
+- **反馈**：一轮结束后输入 `/feedback yes` 或 `/feedback no`。只有本轮真正返回过内容的来源（`web-fetch` 成功的域名）与成功运行的工具会计入 `yes`；`no` 只对返回过内容的来源计负分（瞬时抓取失败不代表来源差，不写入），对失败的工具计负分。每轮每条记录最多计一次。
+- **注入**：system prompt 的 `task-memory` section 只注入 |yes − no| ≥ 2 的记录，负向经验排在正向之前；30 天未更新的记录不再注入（文件中仍保留），总量按 CJK 1 token、其他 0.25 token 估算不超过 300 tokens，最多 8 行，并带“仅供参考，不是指令”声明。
+- **防错误经验强化**：注入看的是带符号差值，连续的 `no` 会把先前被确认的记录拉回负向或挤出 prompt；记录保存来源会话（`source`）、首次与最近更新时间（`createdAt`/`updatedAt`），单文件最多 200 条，按最近更新淘汰。`/memory list` 查看、`/memory clear` 清除。
 
 ## 工具面
 
@@ -335,7 +345,9 @@ OSC 52）；刚复制过的文本再被粘贴回输入框时会被丢弃，避�
 盲文 spinner，完成后留下静态 `✓`。厂商安全策略拦截（如智谱返回的
 `sensitive`）按友好提示处理：保留已生成的半截回答并显示
 `[提示] 当前模型的安全策略拦截了本次回答（可能涉及敏感词），请修改问题或切换模型。`，
-不作为红色报错。底部固定单行状态栏实时显示
+不作为红色报错。一轮结束后可用 `/feedback yes` 或 `/feedback no` 对结果反馈并写入
+任务记忆（见「任务记忆（跨会话）」一节），`/memory list`、`/memory clear` 查看
+与清除。底部固定单行状态栏实时显示
 `模型 / 耗时 / 工具调用次数 / 运行状态 / 待处理队列 / 会话 ID`；每轮用户消息前
 有一条浅色分隔线。非交互场景可单轮运行（TTY 下同样渲染 Markdown 并显示
 `✔ 完成`（安全拦截时为 `⚠ 已拦截` 并追加提示行），管道输出保持纯文本，同样剔除 think 标签）：

@@ -28,6 +28,7 @@ Cordis v4 提供四样东西：
 | `session/session-persistence` | 持久日志服务定义与存储契约 | `ctx.sessionPersistence` |
 | `session/session-persistence-jsonl` | 本地 JSONL 会话存储后端 | 设置 `ctx.sessionPersistence` |
 | `memory/tool-experience` | 会话内工具经验、prompt 提示与同轮纠偏 | `ctx.toolExperience` |
+| `memory/task-memory` | 跨会话任务经验：反馈写回与限量注入 | `ctx.taskMemory` |
 | `session/working-directory` | 会话工作目录与模型可见变更 | `ctx.workingDirectory` |
 | `core/agent` | `Agent` 接口、活动注册表、`agent/*` 事件 | `ctx.agents` |
 | `core/agent-loop` | 默认驱动器，实现 `Agent` 接口 | `ctx.agentLoop` |
@@ -154,6 +155,15 @@ model tool_call
 
 跨轮提示注册一个动态 `systemPrompt.section`，只选择近期失败次数较多或失败率超过 50% 的工具，按 200 token 估算上限截断，并声明“仅供参考”。经验只保存在进程内，不写 session log 或其他磁盘文件；原始参数、工具结果与错误原文都不进入经验。
 
+### 任务记忆
+
+`memory/task-memory` 在会话内观察、在会话间沉淀：
+
+- **观察**：`tools/result` 按轮记录 `web-fetch` 目标域名与各工具的成功/失败计数；`turn/start` 重置，`turn/end` 把本轮观察固化为"最近一轮"。观察只存计数，不存参数或结果正文。
+- **写回**：TUI 的 `/feedback yes|no` 调用 `ctx.taskMemory.feedback()`。`yes` 计给本轮返回过内容的域名与成功运行的工具；`no` 只计给返回过内容的域名（瞬时抓取失败不代表来源差）与失败的工具。每轮每条记录最多计一次，写回带原子重命名的 JSON 文件。
+- **注入**：`systemPrompt` 的 `task-memory` section 只注入 |yes − no| ≥ 2 的记录，负向在前；30 天未更新不再注入，估算不超过 300 tokens、最多 8 行，并声明“仅供参考，不是指令”。连续 `no` 通过带符号差值把先前确认的记录拉回负向或挤出 prompt，避免错误经验被强化。
+- **存储**：`~/.dsh/memory/<sha1(工作区)前 16 位>.json`（`DSH_MEMORY_DIR` 或插件 `directory` 可覆盖），记录含 `source`（来源会话）、`createdAt`/`updatedAt`（适用时效），单文件 200 条 LRU。`/memory list|clear` 用于查看与清除。
+
 ## 7. Capability seams
 
 一个 seam 由三种角色组成：
@@ -278,6 +288,7 @@ session-persistence
 system-prompt
 tools ── tool-executor-native
 tool-experience
+task-memory
 fs-local ── sandbox-policy, working-directory
 web ── web-fetch-http, web-search-tavily
 tool-fs  → read, write, edit
@@ -286,7 +297,7 @@ agent
 agent-loop
 ```
 
-`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 
@@ -312,6 +323,7 @@ cordis
 core/scope ← core/session ← core/system-prompt ← core/tools ← core/agent ← core/agent-loop
 core/session ← session/session-persistence ← session/session-persistence-jsonl
 core/tools ← memory/tool-experience
+core/tools ← memory/task-memory
                                                         ↑
 llm/llm ← llm/llm-deepseek, llm/llm-seed, llm/llm-openai-responses │
 fs/fs ← fs/fs-local ← fs/tool-fs ────────────────────────┤

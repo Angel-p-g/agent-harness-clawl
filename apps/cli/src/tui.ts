@@ -64,7 +64,7 @@ const MASCOT = [
 ].join('\n')
 
 const HINTS = '/help 帮助 · /open 打开链接 · Esc 取消 · Ctrl+C 取消或退出 · Shift+Enter 换行'
-const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /open <序号> 在浏览器打开本轮第 n 个链接 · /copy <序号|last> 复制链接到剪贴板 · /exit 退出`
+const HELP = `${HINTS} · Ctrl+D 退出 · PgUp/PgDn 滚动 · /open <序号> 在浏览器打开本轮第 n 个链接 · /copy <序号|last> 复制链接到剪贴板 · /feedback yes|no 反馈本轮结果并写入任务记忆 · /memory list|clear 查看或清除任务经验 · /exit 退出`
 
 /** One interactive TUI instance. */
 export class Tui {
@@ -532,6 +532,16 @@ export class Tui {
       this.copyUrl(copy[1]?.trim() ?? '')
       return
     }
+    const feedback = /^\/feedback\s+(yes|no)$/u.exec(text.trim())
+    if (feedback !== null) {
+      this.runFeedback(feedback[1] === 'yes' ? 'yes' : 'no')
+      return
+    }
+    const memory = /^\/memory\s+(list|clear)$/u.exec(text.trim())
+    if (memory !== null) {
+      this.runMemory(memory[1] === 'clear' ? 'clear' : 'list')
+      return
+    }
     this.editor.addToHistory(text)
     this.turnState = 'ready'
     this.errorNotified = false
@@ -543,6 +553,41 @@ export class Tui {
       content: [{ type: 'text', text }],
       source: { kind: 'user' },
     }))
+    this.requestRender()
+  }
+
+  private runFeedback(verdict: 'yes' | 'no'): void {
+    const outcome = this.options.ctx.taskMemory.feedback(this.options.agent.session, verdict)
+    if (outcome.updated.length === 0) {
+      this.pushNotice(outcome.skipped ?? '未写入记忆。', 'warning')
+    } else {
+      const items = outcome.updated
+        .map(entry => `${entry.kind === 'source' ? '来源' : '工具'} ${entry.key}`)
+        .join('、')
+      this.pushNotice(`✅ 已记录本轮反馈为「${verdict === 'yes' ? '有帮助' : '没帮助'}」：${items}`, 'success')
+    }
+    this.requestRender()
+  }
+
+  private runMemory(action: 'list' | 'clear'): void {
+    const memory = this.options.ctx.taskMemory
+    if (action === 'clear') {
+      const removed = memory.clear()
+      this.pushNotice(`已清除 ${removed} 条任务经验记录。`, 'success')
+    } else {
+      const records = memory.records()
+      if (records.length === 0) {
+        this.pushNotice('暂无任务经验记录；对某轮结果使用 /feedback yes|no 即可积累。', 'faint')
+      } else {
+        this.pushNotice('任务经验记录（按最近更新排序）:', 'faint')
+        for (const record of records.slice(0, 20)) {
+          const label = record.kind === 'source' ? '来源' : '工具'
+          const date = record.updatedAt.slice(0, 10)
+          this.pushNotice(`${label} ${record.key}：是 ${record.yes} / 否 ${record.no}（更新 ${date}）`, 'faint')
+        }
+        if (records.length > 20) this.pushNotice(`… 其余 ${records.length - 20} 条略`, 'faint')
+      }
+    }
     this.requestRender()
   }
 
