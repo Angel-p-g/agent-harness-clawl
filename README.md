@@ -205,7 +205,7 @@ source ./scripts/env.sh
 ./.local/node/bin/node --import tsx scripts/trace-report.ts dsh-xxxx   # 单个会话，也可传 .jsonl 路径
 ```
 
-报告包含输入/输出 token、每步平均输入、工具结果字符分位数与最大值、重复抓取的 URL/查询、错误分类、轮内上下文增长，以及按输入 token 排序的会话。`--dir` 可覆盖默认的 `~/.dsh/sessions`。分析过程不修改日志。
+报告包含输入/输出 token、缓存命中与写入、每步平均输入、工具结果字符分位数与最大值、重复抓取的 URL/查询、错误分类、轮内上下文增长，以及按输入 token 排序的会话。`--dir` 可覆盖默认的 `~/.dsh/sessions`。分析过程不修改日志。
 
 ## 工具经验（会话内）
 
@@ -366,6 +366,8 @@ pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
 
 也可以使用 `DEEPSEEK_API_KEY` 或 `ARK_API_KEY`，并通过 `--provider` 显式选择路由。
+
+Prompt 缓存由 provider 自动处理，客户端不发送 `cache_control`：DeepSeek Messages 用 `cache_read_input_tokens` 报告命中，Chat Completions 路由用 `prompt_tokens_details.cached_tokens`。是否命中取决于模型和稳定前缀长度；当前配置的 `glm-z1-flash`/`glm-4-flash` 不返回缓存字段，因此 trace 中命中为 0。换用支持缓存的模型后，命中量会显示在 trace 报告的 `Cache` 行。
 
 CLI 启动时会读取当前目录的 `.env` 和 `~/.dsh/.env`；已存在的进程环境变量优先。
 项目 `.env` 同时兼容 `KEY=value` 与 `"KEY": "value",` 两种写法，不通过 shell

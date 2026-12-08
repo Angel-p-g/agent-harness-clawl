@@ -61,6 +61,8 @@ interface StepUsage {
   readonly inputTokens: number
   readonly outputTokens: number
   readonly promptTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
 }
 
 /** Everything the report needs from one session. */
@@ -119,11 +121,11 @@ function contentText(content: unknown): string {
     .join('\n')
 }
 
-function usageTotals(usage: Usage): { input: number; output: number; prompt: number } {
+function usageTotals(usage: Usage): { input: number; output: number; prompt: number; cacheRead: number; cacheWrite: number } {
   const cacheRead = usage.cacheReadTokens ?? 0
   const cacheWrite = usage.cacheWriteTokens ?? 0
   const input = usage.inputTokens ?? 0
-  return { input, output: usage.outputTokens ?? 0, prompt: input + cacheRead + cacheWrite }
+  return { input, output: usage.outputTokens ?? 0, prompt: input + cacheRead + cacheWrite, cacheRead, cacheWrite }
 }
 
 /** Analyze one parsed session log. */
@@ -168,6 +170,8 @@ export function analyzeSession(records: Iterable<SessionRecord>): SessionAnalysi
         inputTokens: totals.input,
         outputTokens: totals.output,
         promptTokens: totals.prompt,
+        cacheReadTokens: totals.cacheRead,
+        cacheWriteTokens: totals.cacheWrite,
       })
     }
     if (event?.type === 'tool/call' && typeof data?.name === 'string') {
@@ -259,6 +263,8 @@ export interface Aggregate {
   errors: number
   promptTokens: number
   uncachedInputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
   outputTokens: number
   resultChars: number
   resultCharsP50: number
@@ -298,6 +304,8 @@ export function aggregateSessions(sessions: readonly SessionAnalysis[], top = 10
   let errors = 0
   let promptTokens = 0
   let uncachedInputTokens = 0
+  let cacheReadTokens = 0
+  let cacheWriteTokens = 0
   let outputTokens = 0
   let resultChars = 0
   let duplicateFetchAttempts = 0
@@ -315,6 +323,8 @@ export function aggregateSessions(sessions: readonly SessionAnalysis[], top = 10
     for (const entry of session.usage) {
       promptTokens += entry.promptTokens
       uncachedInputTokens += entry.inputTokens
+      cacheReadTokens += entry.cacheReadTokens
+      cacheWriteTokens += entry.cacheWriteTokens
       outputTokens += entry.outputTokens
     }
     const byTurn = new Map<number, StepUsage[]>()
@@ -387,6 +397,8 @@ export function aggregateSessions(sessions: readonly SessionAnalysis[], top = 10
     errors,
     promptTokens,
     uncachedInputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
     outputTokens,
     resultChars,
     resultCharsP50: percentile(allChars, 0.5),
@@ -426,6 +438,8 @@ export function formatAggregate(aggregate: Aggregate, top: number): string {
   const rate = aggregate.toolCalls === 0 ? 0 : aggregate.errors / aggregate.toolCalls
   lines.push(`Sessions: ${aggregate.sessions}  turns: ${aggregate.turns}  steps: ${aggregate.steps}  tool calls: ${aggregate.toolCalls}  errors: ${aggregate.errors} (${(rate * 100).toFixed(1)}%)`)
   lines.push(`Tokens: prompt=${fmt(aggregate.promptTokens)} (uncached ${fmt(aggregate.uncachedInputTokens)})  output=${fmt(aggregate.outputTokens)}  per step=${fmt(aggregate.steps === 0 ? 0 : Math.round(aggregate.promptTokens / aggregate.steps))}`)
+  const cacheShare = aggregate.promptTokens === 0 ? 0 : aggregate.cacheReadTokens / aggregate.promptTokens
+  lines.push(`Cache: read=${fmt(aggregate.cacheReadTokens)} write=${fmt(aggregate.cacheWriteTokens)} (${(cacheShare * 100).toFixed(1)}% of prompt)`)
   lines.push(`Tool result text: total=${fmt(aggregate.resultChars)} chars  p50=${fmt(aggregate.resultCharsP50)}  p90=${fmt(aggregate.resultCharsP90)}  p99=${fmt(aggregate.resultCharsP99)}`)
   if (aggregate.contextGrowthTurns > 0) {
     const average = Math.round(aggregate.contextGrowthSum / aggregate.contextGrowthTurns)

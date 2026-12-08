@@ -42,7 +42,7 @@ function log(): string {
     event('tool/call', { callId: 'c3', name: 'web-fetch', arguments: JSON.stringify({ url: 'https://a.com/x' }) }),
     textResult('c2', 'Fetched https://a.com/x (HTTP 200) External web content '.padEnd(500, 'x')),
     textResult('c3', 'Error: 该网页你已经抓取过，请勿重复抓取，请基于现有信息作答或放弃。', true),
-    event('assistant/message', { turn: 1, step: 1, usage: { inputTokens: 3000, outputTokens: 200 } }),
+    event('assistant/message', { turn: 1, step: 1, usage: { inputTokens: 3000, cacheReadTokens: 500, outputTokens: 200 } }),
   ].join('\n')
 }
 
@@ -58,7 +58,7 @@ test('aggregates usage, tools, duplicates, and context growth', () => {
   assert.equal(analysis.id, 's1')
   assert.equal(analysis.turns, 1)
   assert.equal(analysis.steps, 2)
-  assert.deepEqual(analysis.usage.map(entry => entry.promptTokens), [1000, 3000])
+  assert.deepEqual(analysis.usage.map(entry => entry.promptTokens), [1000, 3500])
   assert.equal(analysis.tools.get('web-search')?.calls, 1)
   assert.equal(analysis.tools.get('web-fetch')?.calls, 2)
   assert.equal(analysis.tools.get('web-fetch')?.errors, 1)
@@ -70,19 +70,21 @@ test('aggregates usage, tools, duplicates, and context growth', () => {
   const aggregate = aggregateSessions([analysis], 5)
   assert.equal(aggregate.toolCalls, 3)
   assert.equal(aggregate.errors, 1)
-  assert.equal(aggregate.promptTokens, 4000)
+  assert.equal(aggregate.promptTokens, 4500)
+  assert.equal(aggregate.cacheReadTokens, 500)
   assert.equal(aggregate.outputTokens, 300)
   assert.equal(aggregate.duplicateFetchAttempts, 1)
   assert.equal(aggregate.duplicateResultUrls, 1)
   assert.equal(aggregate.duplicateQueries, 1)
-  assert.equal(aggregate.contextGrowthSum, 2000)
-  assert.equal(aggregate.contextGrowthMax, 2000)
+  assert.equal(aggregate.contextGrowthSum, 2500)
+  assert.equal(aggregate.contextGrowthMax, 2500)
   assert.equal(aggregate.topFetchedUrls[0]?.url, 'https://a.com/x')
   assert.equal(aggregate.topQueries[0]?.query, 'q')
   assert.equal(aggregate.topSessions[0]?.id, 's1')
 
   const rendered = formatAggregate(aggregate, 5)
-  assert.match(rendered, /prompt=4,000/u)
+  assert.match(rendered, /prompt=4,500/u)
+  assert.match(rendered, /Cache: read=500/u)
   assert.match(rendered, /DUPLICATE_FETCH/u)
   assert.match(rendered, /Sessions by prompt tokens/u)
 })
