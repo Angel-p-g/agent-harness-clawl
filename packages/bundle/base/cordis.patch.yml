@@ -292,6 +292,11 @@
     - id: web-search-quality
       name: '@dsh-mini/web-search-quality'
 
+    # Remembers per-host web-fetch failures across sessions and injects a
+    # short warning into the system prompt; expired evidence is forgotten.
+    - id: web-fetch-experience
+      name: '@dsh-mini/web-fetch-experience'
+
     # Real Chromium for fast-changing pages a fetch cache may miss. The user
     # signs in personally in a headed window; state persists in the profile.
     - id: web-browser-playwright

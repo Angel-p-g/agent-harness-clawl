@@ -182,6 +182,9 @@ importers:
       '@dsh-mini/web-browser-playwright':
         specifier: workspace:*
         version: link:../../web/web-browser-playwright
+      '@dsh-mini/web-fetch-experience':
+        specifier: workspace:*
+        version: link:../../web/web-fetch-experience
       '@dsh-mini/web-fetch-firecrawl':
         specifier: workspace:*
         version: link:../../web/web-fetch-firecrawl
@@ -802,6 +805,24 @@ importers:
       '@dsh-mini/web':
         specifier: workspace:*
         version: link:../web
+
+  packages/web/web-fetch-experience:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/home-paths':
+        specifier: workspace:*
+        version: link:../../utils/home-paths
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      '@dsh-mini/system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@dsh-mini/tools':
+        specifier: workspace:*
+        version: link:../../core/tools
 
   packages/web/web-fetch-firecrawl:
     dependencies:

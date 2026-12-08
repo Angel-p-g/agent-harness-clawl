@@ -56,7 +56,7 @@ apps/cli
             │                     memory/tool-experience
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu, openai) + llm/llm-openai-responses
             ├─ capability seams   fs/fs-local
-            │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality + web/web-browser-playwright
+            │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality + web/web-fetch-experience + web/web-browser-playwright
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
 ```
 
@@ -99,6 +99,7 @@ dsh-mini/
 │   ├── web/web-search-tavily/   # Tavily Search API provider（冷启动默认）
 │   ├── web/web-search-serper/   # Serper（Google）Search API provider（第二级）
 │   ├── web/web-search-quality/  # 质量自适应搜索排序（EWMA + 检索命中归因）
+│   ├── web/web-fetch-experience/ # 跨会话按域名的抓取失败经验与 prompt 提醒
 │   ├── web/web-browser-playwright/ # 真实 Chromium provider（Playwright，持久化登录 profile）
 │   └── web/tool-web/            # web-search + web-evidence + web-fetch + web-browser 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
@@ -121,7 +122,7 @@ tools                tool-executor-native
 tool-experience
 task-memory
 fs-local             sandbox-policy, working-directory
-web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-browser-playwright
+web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-fetch-experience, web-browser-playwright
 tool-fs              → read, write, edit
 tool-web             → web-search, web-evidence, web-fetch, web-browser
 agent
@@ -298,6 +299,12 @@ source ./scripts/env.sh
 垃圾来源的后端会被排后。质量分持久化在 `~/.dsh/web-search-quality.json`，重启后
 沿用时间衰减恢复经验。排序只改变候选顺序，provider 的增删与调用始终由 seam 决定；
 设计细节见 [docs/web-search-backends.md](docs/web-search-backends.md)。
+
+`@dsh-mini/web-fetch-experience` 按域名记住 `web-fetch` 的最终成败，写入
+`~/.dsh/web-fetch-experience.json`。当同一域名在 30 天内失败 ≥3 次且失败多于成功时，
+系统提示词会追加一条简短提醒，建议优先更换来源、对动态或需登录页面改用
+`web-browser`；证据超过 30 天自动过期，最多保留 200 个域名。它只消费
+`tools/result`，不改写工具行为或 provider 选择。
 
 `web-browser` 面向抓取缓存可能过期的动态页面：由 `@dsh-mini/web-browser-playwright`
 在真实 Chromium 中打开、点击、滚动，并返回带编号的可交互元素。登录、验证码与密码

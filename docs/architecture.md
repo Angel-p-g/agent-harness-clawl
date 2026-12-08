@@ -37,6 +37,7 @@ Cordis v4 提供四样东西：
 | `sandbox/sandbox` | 沙箱模式、可写根与升级原语 | 无（库） |
 | `sandbox/sandbox-policy` | 会话沙箱策略与 runtime context | `ctx.sandboxPolicy` |
 | `web/web` | search / fetch / browser provider seam 与就绪检查 | `ctx.web` |
+| `web/web-fetch-experience` | 跨会话按域名的抓取失败经验与 prompt 提醒 | `ctx.webFetchExperience` |
 
 `agent` 与 `agent-loop` 分离是有意的：工具和 UI 依赖 `agent` 的稳定契约，默认驱动可以被替换，而不会拖走消费者。
 
@@ -170,7 +171,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-http`（兜底抓取，本机匿名 HTTP）、`web-fetch-firecrawl`（首选抓取，Firecrawl Scrape）、`web-fetch-tavily`（第二级抓取，Tavily Extract）、`web-search-tavily`（冷启动搜索）、`web-search-serper`（第二级搜索，Google 结果）、`web-search-quality`（质量自适应搜索排序 ranker，分数持久化）、`web-browser-playwright`（真实 Chromium，持久化登录 profile）、`llm-deepseek`、`llm-seed`（`seed`、`zhipu`、`openai` 三个路由）、`llm-openai-responses`（`openai-responses` 路由）。
+2. **Service Provider**：`fs-local`、`web-fetch-http`（兜底抓取，本机匿名 HTTP）、`web-fetch-firecrawl`（首选抓取，Firecrawl Scrape）、`web-fetch-tavily`（第二级抓取，Tavily Extract）、`web-search-tavily`（冷启动搜索）、`web-search-serper`（第二级搜索，Google 结果）、`web-search-quality`（质量自适应搜索排序 ranker，分数持久化）、`web-fetch-experience`（跨会话按域名积累抓取失败经验并注入 prompt 提醒）、`web-browser-playwright`（真实 Chromium，持久化登录 profile）、`llm-deepseek`、`llm-seed`（`seed`、`zhipu`、`openai` 三个路由）、`llm-openai-responses`（`openai-responses` 路由）。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -232,6 +233,13 @@ ctx.web.searchReady() / fetchReady() / browserReady()
 失败事件，为每个后端维护 EWMA 质量分（30 分钟半衰期、0.05 换序防抖、样本不足保持
 配置顺序）。分数与样本数持久化在 `<harness home>/web-search-quality.json`，重启后按
 经过时间衰减后恢复；ranker 只重排候选，不增删、不调用 provider，选择权仍在 seam。
+
+抓取经验按域名独立沉淀：`web-fetch-experience` 消费 `tools/result` 中 `web-fetch` 的
+最终结果，把成功/失败计数与最近时间写入 `<harness home>/web-fetch-experience.json`。
+同一域名在 30 天内失败 ≥3 次且失败多于成功时，插件向系统提示词贡献一条限量提醒
+（最多 5 个域名），建议更换来源或改用 `web-browser`；过期证据在读取和保存时淘汰，
+最多保留 200 个域名。无效 URL、策略拒绝与取消不计入域名失败。该插件只观察结果，
+不改变工具执行或 provider 选择。
 
 工具是否进入某一步的 schema 由 `searchReady()` / `fetchReady()` 决定。没有任何候选
 provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`；候选已注册但全部
@@ -320,7 +328,7 @@ agent
 agent-loop
 ```
 
-`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`web-search-quality` 把每个搜索后端的质量分写入 `~/.dsh/web-search-quality.json`，重启后按时间衰减恢复。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`web-search-quality` 把每个搜索后端的质量分写入 `~/.dsh/web-search-quality.json`，重启后按时间衰减恢复；`web-fetch-experience` 把按域名的抓取成败写入 `~/.dsh/web-fetch-experience.json`，30 天过期。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 
