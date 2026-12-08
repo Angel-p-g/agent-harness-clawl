@@ -170,7 +170,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-http`（兜底抓取，本机匿名 HTTP）、`web-fetch-firecrawl`（首选抓取，Firecrawl Scrape）、`web-fetch-tavily`（第二级抓取，Tavily Extract）、`web-search-tavily`（冷启动搜索）、`web-search-serper`（第二级搜索，Google 结果）、`web-search-quality`（质量自适应搜索排序 ranker）、`web-browser-playwright`（真实 Chromium，持久化登录 profile）、`llm-deepseek`、`llm-seed`（`seed`、`zhipu`、`openai` 三个路由）、`llm-openai-responses`（`openai-responses` 路由）。
+2. **Service Provider**：`fs-local`、`web-fetch-http`（兜底抓取，本机匿名 HTTP）、`web-fetch-firecrawl`（首选抓取，Firecrawl Scrape）、`web-fetch-tavily`（第二级抓取，Tavily Extract）、`web-search-tavily`（冷启动搜索）、`web-search-serper`（第二级搜索，Google 结果）、`web-search-quality`（质量自适应搜索排序 ranker，分数持久化）、`web-browser-playwright`（真实 Chromium，持久化登录 profile）、`llm-deepseek`、`llm-seed`（`seed`、`zhipu`、`openai` 三个路由）、`llm-openai-responses`（`openai-responses` 路由）。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -230,7 +230,8 @@ ctx.web.searchReady() / fetchReady() / browserReady()
 重排。ranker 依据每次搜索的 `web/search-result` 事件（结果数、耗时）、后续
 `web-fetch` 是否命中某后端近期给出的 URL（短时间检索命中）、以及 `web/provider-fallback`
 失败事件，为每个后端维护 EWMA 质量分（30 分钟半衰期、0.05 换序防抖、样本不足保持
-配置顺序）。ranker 只重排候选，不增删、不调用 provider，选择权仍在 seam。
+配置顺序）。分数与样本数持久化在 `<harness home>/web-search-quality.json`，重启后按
+经过时间衰减后恢复；ranker 只重排候选，不增删、不调用 provider，选择权仍在 seam。
 
 工具是否进入某一步的 schema 由 `searchReady()` / `fetchReady()` 决定。没有任何候选
 provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`；候选已注册但全部
@@ -319,7 +320,7 @@ agent
 agent-loop
 ```
 
-`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`web-search-quality` 把每个搜索后端的质量分写入 `~/.dsh/web-search-quality.json`，重启后按时间衰减恢复。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 

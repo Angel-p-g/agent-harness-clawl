@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from '@dsh-mini/cordis'
 import {
@@ -6,9 +9,11 @@ import {
   MIN_SAMPLES,
   NEUTRAL_SCORE,
   REORDER_LEAD,
+  STATE_VERSION,
   SearchQualityService,
   SearchQualityState,
   outcomeValue,
+  parsePersistedState,
 } from '@dsh-mini/web-search-quality'
 import { WebRuntime } from '@dsh-mini/web'
 import type { WebSearchOutcome, WebSearchProvider, WebSearchResult } from '@dsh-mini/web'
@@ -32,6 +37,11 @@ function outcome(providerId: string, urls: readonly string[], durationMs = 100):
 /** Assert equality within float epsilon; scores are deterministic EWMA values. */
 function assertClose(actual: number, expected: number, epsilon = 1e-9): void {
   assert.ok(Math.abs(actual - expected) < epsilon, `expected ${actual} ≈ ${expected}`)
+}
+
+/** Fresh state-file path inside a throwaway directory. */
+function tempStatePath(): string {
+  return join(mkdtempSync(join(tmpdir(), 'dsh-search-quality-')), 'state.json')
 }
 
 test('outcomeValue scores fast non-empty hits above slow results and empty results', () => {
@@ -82,6 +92,43 @@ test('scores decay toward neutral over time', () => {
   assertClose(state.scoreOf('b'), 0.8285, 1e-9)
   tick(DECAY_HALF_LIFE_MS)
   assertClose(state.scoreOf('b'), NEUTRAL_SCORE + (0.8285 - NEUTRAL_SCORE) / 2, 1e-9)
+})
+
+test('a restored snapshot keeps its samples and decays for the downtime', () => {
+  const state = new SearchQualityState(() => clock)
+  for (let index = 0; index < MIN_SAMPLES; index++) {
+    state.recordSearch(outcome('b', [`https://b.example/${index}`], 100))
+  }
+  const persisted = state.serialize()
+  const entry = persisted.providers.b
+  assert.ok(entry !== undefined)
+  assertClose(entry.score, 0.8285, 1e-12)
+  assert.equal(entry.samples, MIN_SAMPLES)
+  assert.equal(entry.updatedAt, clock)
+
+  tick(DECAY_HALF_LIFE_MS)
+  const restored = new SearchQualityState(() => clock)
+  restored.restore(persisted.providers)
+
+  assertClose(restored.scoreOf('b'), NEUTRAL_SCORE + (0.8285 - NEUTRAL_SCORE) / 2)
+  assert.equal(restored.samplesOf('b'), MIN_SAMPLES, 'sample count survives the restart')
+})
+
+test('parsePersistedState rejects corrupt documents and skips invalid entries', () => {
+  assert.equal(parsePersistedState('not json'), undefined)
+  assert.equal(parsePersistedState(JSON.stringify({ version: STATE_VERSION + 1, providers: {} })), undefined)
+  assert.equal(parsePersistedState(JSON.stringify({ version: STATE_VERSION })), undefined)
+
+  const parsed = parsePersistedState(JSON.stringify({
+    version: STATE_VERSION,
+    providers: {
+      good: { score: 0.8, samples: 4, updatedAt: 1_000 },
+      tooHigh: { score: 2, samples: 4, updatedAt: 1_000 },
+      noEvidence: { score: 0.8, samples: 0, updatedAt: 1_000 },
+      future: { score: 0.8, samples: 4, updatedAt: -1 },
+    },
+  }))
+  assert.deepEqual(parsed?.providers, { good: { score: 0.8, samples: 4, updatedAt: 1_000 } })
 })
 
 test('a fetch hit credits the provider whose recent results contained the URL', () => {
@@ -238,6 +285,47 @@ test('a failed attempt emits nothing; the fallback success emits once', async ()
   assert.equal(outcomes[0]?.providerId, 'b')
 })
 
+test('learned scores survive a restart through the state file', async () => {
+  const statePath = tempStatePath()
+  const first = await makeRuntime({
+    primary: 'a',
+    fallbacks: ['b'],
+    searchOrder: 'quality',
+    providers: [
+      searchProvider('a', [], { fail: true }),
+      searchProvider('b', []),
+    ],
+  })
+  await first.plugin(SearchQualityService, { statePath })
+  for (let index = 0; index < MIN_SAMPLES; index++) await first.web.search({ query: `q${index}` })
+  assert.deepEqual(first.searchQuality.order(['a', 'b']), ['b', 'a'])
+
+  const persisted = parsePersistedState(readFileSync(statePath, 'utf8'))
+  assert.ok(persisted !== undefined)
+  assert.ok((persisted.providers.b?.samples ?? 0) >= MIN_SAMPLES)
+  await first.fiber.dispose()
+
+  const second = await makeRuntime({
+    primary: 'a',
+    fallbacks: ['b'],
+    searchOrder: 'quality',
+    providers: [searchProvider('a', []), searchProvider('b', [])],
+  })
+  await second.plugin(SearchQualityService, { statePath })
+  assert.deepEqual(second.searchQuality.order(['a', 'b']), ['b', 'a'], 'restored evidence reorders without new searches')
+})
+
+test('a corrupt state file is ignored and replaced by the next outcome', async () => {
+  const statePath = tempStatePath()
+  writeFileSync(statePath, '{not json')
+  const ctx = await makeRuntime({ primary: 'a', providers: [searchProvider('a', [])] })
+  await ctx.plugin(SearchQualityService, { statePath })
+
+  assert.deepEqual(ctx.searchQuality.snapshot(), [])
+  await ctx.web.search({ query: 'q' })
+  assert.ok(parsePersistedState(readFileSync(statePath, 'utf8'))?.providers.a !== undefined)
+})
+
 test('the service turns outcomes, fetch hits, and fallbacks into reordering', async () => {
   const ctx = await makeRuntime({
     primary: 'a',
@@ -248,7 +336,7 @@ test('the service turns outcomes, fetch hits, and fallbacks into reordering', as
       searchProvider('b', [], { urls: [`https://b.example/fast`] }),
     ],
   })
-  await ctx.plugin(SearchQualityService)
+  await ctx.plugin(SearchQualityService, { statePath: tempStatePath() })
 
   // Cold start: configured order until the ranker has enough samples.
   await ctx.web.search({ query: 'q1' })

@@ -874,6 +874,12 @@ importers:
       '@dsh-mini/cordis':
         specifier: workspace:*
         version: link:../../../vendor/cordis
+      '@dsh-mini/home-paths':
+        specifier: workspace:*
+        version: link:../../utils/home-paths
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
       '@dsh-mini/tools':
         specifier: workspace:*
         version: link:../../core/tools

@@ -287,6 +287,8 @@
     # Observes search outcomes and follow-up web-fetch hits, scores each
     # search backend, and reorders the seam's candidates under
     # `web.searchOrder: quality`. No-op when only one backend is registered.
+    # Scores persist in `<harness home>/web-search-quality.json`; a restart
+    # keeps recent evidence and elapsed time decays stale evidence.
     - id: web-search-quality
       name: '@dsh-mini/web-search-quality'
 

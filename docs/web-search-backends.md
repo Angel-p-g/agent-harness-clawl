@@ -51,6 +51,7 @@ API 已实测确认（2026-12-07，`num: 3` 探针，HTTP 200）：
 
 - 每次结果对分数做 EWMA 更新（α=0.3，从中性值 0.5 起步）：快速命中（≤2s 且非空）记满分 1.0，普通成功记 0.7，空结果记 0.2，回退失败记 0；`web-fetch` 命中某后端近期给出的 URL 按满分记入一次，踩空按零分记入一次。
 - 时间衰减：分数向中性值 0.5 回落（半衰期约 30 分钟），避免一次偶发事故长期封杀一个后端。
+- 持久化：每个后端的分数、样本数与最后更新时间写入 harness home 下的 `web-search-quality.json`（默认 `~/.dsh`，随 `$DSH_HOME` 变化，可由插件配置 `statePath` 覆盖）。重启后恢复证据并沿用时间衰减，因此"上次刚验证过的后端"仍会被优先，久未使用的证据则自然淡出。文件写入是 best-effort：文件损坏或目录不可写时从冷启动开始，不影响搜索本身。
 - 防抖：只有当候选首位的分数领先当前首位 ≥0.05 时才交换顺序，避免来回抖动；样本 <3 次时保持配置顺序（冷启动尊重显式配置）。
 - `web-search-quality` 不直接调用 provider，也不改写 `web` 的配置——它只产出顺序，由 seam 执行选择，所有权不变。
 
@@ -79,7 +80,7 @@ API 已实测确认（2026-12-07，`num: 3` 探针，HTTP 200）：
 ## 4. 测试计划
 
 - `tests/web-search-serper.spec.ts`：镜像 `web-search-tavily.spec.ts`——mock fetch、请求断言（头 `X-API-KEY`、`q`/`num`）、映射测试（organic/answerBox/date/去重）、错误分类（400 不可回退、401/429 可回退、重试与 deadline）。
-- `tests/web-search-quality.spec.ts`：EWMA 更新、时间衰减、防抖阈值、样本数冷启动；短时间 web-fetch 命中/踩空归因（URL 出现在最近搜索结果）；`planProviders` 在 `searchOrder: quality` 下按 ranker 输出排序、`configured` 下不排序；候选全失败时聚合错误不变。
+- `tests/web-search-quality.spec.ts`：EWMA 更新、时间衰减、防抖阈值、样本数冷启动；短时间 web-fetch 命中/踩空归因（URL 出现在最近搜索结果）；状态序列化/恢复（含跨重启的时间衰减）、损坏文件的容错；`planProviders` 在 `searchOrder: quality` 下按 ranker 输出排序、`configured` 下不排序；候选全失败时聚合错误不变。
 - 既有 `tests/web-runtime.spec.ts` 扩展：`web/search-result` 事件、`registerSearchRanker` 注册/注销。
 
 ## 5. 明确不做的事

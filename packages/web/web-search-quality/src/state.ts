@@ -30,6 +30,24 @@ export const REORDER_LEAD = 0.05
 /** Recent searches retained per provider for hit attribution. */
 const RECENT_SEARCHES = 5
 
+/** Persisted-state format version; bump when the record shape changes. */
+export const STATE_VERSION = 1
+
+/** Persisted evidence for one provider. */
+export interface PersistedProviderState {
+  /** Score at {@link updatedAt}, before time decay. */
+  readonly score: number
+  readonly samples: number
+  /** Epoch milliseconds of the last update; drives lazy decay after a restart. */
+  readonly updatedAt: number
+}
+
+/** Versioned on-disk snapshot of provider evidence. */
+export interface PersistedState {
+  readonly version: typeof STATE_VERSION
+  readonly providers: Readonly<Record<string, PersistedProviderState>>
+}
+
 /** Outcome values fed into the EWMA. */
 const OUTCOME_VALUES = { fastHit: 1.0, success: 0.7, empty: 0.2, failure: 0 } as const
 
@@ -48,6 +66,37 @@ interface ProviderScore {
 /** Clamp to the valid score range. */
 function clamp(value: number): number {
   return Math.min(1, Math.max(0, value))
+}
+
+/** Narrow one raw persisted record to the evidence shape. */
+function isProviderState(value: unknown): value is PersistedProviderState {
+  if (typeof value !== 'object' || value === null) return false
+  const { score, samples, updatedAt } = value as Partial<PersistedProviderState>
+  return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 1
+    && typeof samples === 'number' && Number.isSafeInteger(samples) && samples > 0
+    && typeof updatedAt === 'number' && Number.isFinite(updatedAt) && updatedAt > 0
+}
+
+/**
+ * Parse a persisted snapshot. An absent, malformed, or version-mismatched
+ * document yields `undefined`; individual invalid entries are skipped so one
+ * bad record does not discard the rest.
+ */
+export function parsePersistedState(text: string): PersistedState | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  if (typeof parsed !== 'object' || parsed === null) return undefined
+  const { version, providers } = parsed as Partial<PersistedState>
+  if (version !== STATE_VERSION || typeof providers !== 'object' || providers === null) return undefined
+  const valid: Record<string, PersistedProviderState> = {}
+  for (const [providerId, entry] of Object.entries(providers)) {
+    if (isProviderState(entry)) valid[providerId] = entry
+  }
+  return { version: STATE_VERSION, providers: valid }
 }
 
 /** Time-decay one score toward neutral for the elapsed milliseconds. */
@@ -131,6 +180,28 @@ export class SearchQualityState {
   /** Provider ids with any recorded evidence. */
   ids(): readonly string[] {
     return [...new Set([...this.scores.keys(), ...this.recent.keys()])]
+  }
+
+  /** Snapshot of provider evidence for persistence; recent URL sets stay in memory. */
+  serialize(): PersistedState {
+    const providers: Record<string, PersistedProviderState> = {}
+    for (const [providerId, { score, samples, updatedAt }] of this.scores) {
+      providers[providerId] = { score, samples, updatedAt }
+    }
+    return { version: STATE_VERSION, providers }
+  }
+
+  /**
+   * Merge a persisted snapshot into memory. An in-memory entry wins when it is
+   * at least as fresh; scores keep their stored `updatedAt`, so the usual lazy
+   * decay accounts for the downtime on the next read.
+   */
+  restore(providers: Readonly<Record<string, PersistedProviderState>>): void {
+    for (const [providerId, entry] of Object.entries(providers)) {
+      const current = this.scores.get(providerId)
+      if (current !== undefined && current.updatedAt >= entry.updatedAt) continue
+      this.scores.set(providerId, { ...entry })
+    }
   }
 
   private update(providerId: string, value: number): void {

@@ -20,11 +20,15 @@
   ],
   "peerDependencies": {
     "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/home-paths": "workspace:*",
+    "@dsh-mini/schemastery": "workspace:*",
     "@dsh-mini/tools": "workspace:*",
     "@dsh-mini/web": "workspace:*"
   },
   "devDependencies": {
     "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/home-paths": "workspace:*",
+    "@dsh-mini/schemastery": "workspace:*",
     "@dsh-mini/tools": "workspace:*",
     "@dsh-mini/web": "workspace:*"
   }

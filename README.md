@@ -295,7 +295,8 @@ source ./scripts/env.sh
 是否命中某后端给出的 URL（短时间检索命中），为每个后端维护 EWMA 质量分（30 分钟
 半衰期时间衰减、0.05 换序防抖、样本不足时尊重配置顺序），并通过 seam 的 ranker
 钩子动态调整候选顺序——快速命中、结果被模型采信的后端会被提前，反复失败或产出
-垃圾来源的后端会被排后。排序只改变候选顺序，provider 的增删与调用始终由 seam 决定；
+垃圾来源的后端会被排后。质量分持久化在 `~/.dsh/web-search-quality.json`，重启后
+沿用时间衰减恢复经验。排序只改变候选顺序，provider 的增删与调用始终由 seam 决定；
 设计细节见 [docs/web-search-backends.md](docs/web-search-backends.md)。
 
 `web-browser` 面向抓取缓存可能过期的动态页面：由 `@dsh-mini/web-browser-playwright`
