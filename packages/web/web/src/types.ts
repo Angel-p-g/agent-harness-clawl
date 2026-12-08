@@ -282,7 +282,7 @@ export interface WebProviderList {
  */
 export interface WebErrorOptions extends ErrorOptions {
   /**
-   * Whether the search seam may try the next configured provider. Defaults to
+   * Whether the seam may try the next configured provider. Defaults to
    * false for `WEB_ABORTED` and true otherwise. A provider should set this to
    * false for requests the next backend would reject identically, such as an
    * invalid query (HTTP 400/413).
@@ -299,7 +299,7 @@ export interface WebErrorOptions extends ErrorOptions {
  * structured error metadata.
  */
 export class WebError extends HarnessError {
-  /** Whether the search seam may try the next configured fallback provider. */
+  /** Whether the seam may try the next configured fallback provider. */
   readonly fallbackable: boolean
 
   constructor(message: string, code: string, options?: WebErrorOptions) {

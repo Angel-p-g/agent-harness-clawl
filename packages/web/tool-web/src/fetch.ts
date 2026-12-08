@@ -138,9 +138,39 @@ export const WEB_FETCH_DUPLICATE_MESSAGE = '该网页你已经抓取过，请勿
  */
 export const WEB_FETCH_UNREACHABLE_PREFIX = '该网页彻底不可达'
 
-/** Rewrite an exhausted fetch chain as an explicit unreachable verdict. */
-function unreachableError(error: unknown): Error {
+/**
+ * Whether a provider result carries enough visible text to return to the model.
+ * Passed into `ctx.web.fetch` so a thin page from one backend falls through to
+ * the next instead of ending the call. Raw length rejects script-padded shells;
+ * rendered length rejects pages whose model-facing markdown is still tiny
+ * (head-only source cut, conversion failure). A page can pass either check
+ * while failing the other.
+ */
+function hasSufficientContent(result: WebFetchResult): boolean {
+  return fetchBodyTextLength(result.body) >= WEB_FETCH_MIN_CONTENT_CHARS
+    && renderedBodyTextLength(result.body) >= WEB_FETCH_MIN_CONTENT_CHARS
+}
+
+/**
+ * Whether some attempt in a failed chain reached the page but found too little
+ * text. A single-candidate chain rethrows the provider error unchanged; a
+ * multi-provider chain wraps all failures — including selection failures such
+ * as a missing credential — in one `WEB_PROVIDER_ERROR` whose cause is an
+ * `AggregateError`. The presence of one insufficient-content attempt is enough:
+ * the page answered, but only with an unusable shell.
+ */
+function isInsufficientContent(error: unknown): boolean {
+  if (!(error instanceof WebError)) return false
+  if (error.code === 'WEB_FETCH_INSUFFICIENT_CONTENT') return true
+  const { cause } = error
+  return error.code === 'WEB_PROVIDER_ERROR' && cause instanceof AggregateError
+    && cause.errors.some(item => item instanceof WebError && item.code === 'WEB_FETCH_INSUFFICIENT_CONTENT')
+}
+
+/** Rewrite an exhausted fetch chain as the verdict the model should act on. */
+function fetchChainError(error: unknown): Error {
   if (error instanceof WebError && error.code === 'WEB_ABORTED') return error
+  if (isInsufficientContent(error)) return new Error(WEB_FETCH_EMPTY_CONTENT_MESSAGE)
   const code = error instanceof WebError ? error.code : 'UNKNOWN'
   const detail = error instanceof Error ? error.message : String(error)
   return new Error(`${WEB_FETCH_UNREACHABLE_PREFIX}（${code}）：${detail}`)
@@ -674,14 +704,8 @@ export function applyWebFetchTool(ctx: Context, timeoutMs: number, maxOutputChar
       const result = await ctx.web.fetch(
         { url: input.url },
         exec.signal,
-      ).catch((error: unknown) => { throw unreachableError(error) })
-      // Raw length rejects script-padded shells; rendered length rejects pages
-      // whose model-facing markdown is still tiny (head-only source cut,
-      // conversion failure). A page can pass either check while failing the other.
-      if (fetchBodyTextLength(result.body) < WEB_FETCH_MIN_CONTENT_CHARS
-        || renderedBodyTextLength(result.body) < WEB_FETCH_MIN_CONTENT_CHARS) {
-        throw new Error(WEB_FETCH_EMPTY_CONTENT_MESSAGE)
-      }
+        hasSufficientContent,
+      ).catch((error: unknown) => { throw fetchChainError(error) })
       return {
         url: result.url,
         statusCode: result.statusCode,

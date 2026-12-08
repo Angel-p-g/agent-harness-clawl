@@ -220,7 +220,10 @@ ctx.web.searchReady() / fetchReady() / browserReady()
 重试耗尽、凭据缺失等）时，按 `searchFallbacks` 顺序尝试下一个；全部失败时返回
 聚合错误。HTTP 400/413/422 这类请求本身无效的错误、以及调用方取消，不会切换后端。
 未配置 `searchFallbacks` 时行为不变，不存在隐式降级。每次实际切换发出
-`web/provider-fallback` 事件，供日志、指标或 UI 观察。
+`web/provider-fallback` 事件，供日志、指标或 UI 观察。fetch 的降级规则相同；此外，
+调用方可通过 `ctx.web.fetch` 的可选接收谓词拒绝过薄的正文，被拒绝的结果按
+`WEB_FETCH_INSUFFICIENT_CONTENT` 继续下一个候选，`tool-web` 用它把不足 300 字符的
+空壳页交给后续后端重试。
 
 搜索候选的顺序可以交给质量自适应排序：`searchOrder: quality` 时，seam 让注册的
 `WebSearchRanker`（`@dsh-mini/web-search-quality`）对"主 provider + 回退列表"整体

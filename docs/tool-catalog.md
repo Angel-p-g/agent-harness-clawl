@@ -131,8 +131,10 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider。fetch 与搜索一样支持
 显式的有序降级链（`fetchProvider` + `fetchFallbacks`）；基础 bundle 配置为
 Firecrawl Scrape（`firecrawl`）优先、Tavily Extract（`tavily`）其次、本机匿名 HTTP
-（`http`）兜底。超时和输出上限是部署配置，不是模型参数。工具描述明确要求模型在需要
-深度阅读文章或核对事实时使用它，而不是只依赖搜索摘要。
+（`http`）兜底。单个后端返回 HTTP 200 但有效正文不足 300 字符时，也按可降级失败处理，
+继续尝试下一个后端；整条链都取不到正文才算失败。超时和输出上限是部署配置，不是模型
+参数。工具描述明确要求模型在需要深度阅读文章或核对事实时使用它，而不是只依赖搜索
+摘要。
 
 参数：
 
@@ -176,8 +178,9 @@ Firecrawl Scrape（`firecrawl`）优先、Tavily Extract（`tavily`）其次、�
 `body.kind` 是封闭联合：`html` 或 `text`。`html` 由 `tool-web` 在模型可见渲染阶段
 转换成 Markdown；`text` 原样输出。
 
-抓取结果先做有效正文校验，两条独立检查任一不满足即判定为失败（`isError: true`），模型
-可见内容固定为：
+抓取结果做有效正文校验，两条独立检查任一不满足，即判定该后端没有取到正文：seam 会
+继续尝试降级链中的下一个 provider；整条链都不满足时工具判定失败（`isError: true`），
+模型可见内容固定为：
 
 ```json
 {"status":"error","message":"正文抓取失败，可能遇到反爬或动态渲染，请尝试更换其他URL或直接告知用户。"}

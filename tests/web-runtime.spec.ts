@@ -334,10 +334,14 @@ test('a failing fallback observer cannot block failover', async () => {
   assert.equal(search.sources[0]?.url, 'https://results.example/news')
 })
 
+interface FetchProviderOptions extends ProviderOptions {
+  readonly content?: string
+}
+
 function makeFetchProvider(
   id: string,
   calls: string[],
-  options: ProviderOptions = {},
+  options: FetchProviderOptions = {},
 ): WebFetchProvider {
   return {
     id,
@@ -351,7 +355,7 @@ function makeFetchProvider(
       return {
         url: 'https://page.example/article',
         statusCode: 200,
-        body: { kind: 'text', content: 'page body' },
+        body: { kind: 'text', content: options.content ?? 'page body' },
         truncated: false,
       }
     },
@@ -400,6 +404,75 @@ test('fetch falls back after a fallbackable primary failure and reports the tran
   assert.equal(transitions[0]?.from, 'primary')
   assert.equal(transitions[0]?.to, 'secondary')
   assert.equal(transitions[0]?.error, primaryFailure)
+})
+
+function hasEnoughContent(result: WebFetchResult): boolean {
+  return result.body.content.length >= 20
+}
+
+test('fetch falls back when the caller rejects a provider result as too thin', async () => {
+  const calls: string[] = []
+  const transitions: WebProviderFallback[] = []
+  const ctx = await makeFetchRuntime({
+    primary: 'primary',
+    fallbacks: ['secondary'],
+    providers: [
+      makeFetchProvider('primary', calls, { content: 'app shell' }),
+      makeFetchProvider('secondary', calls, { content: 'a real article body that passes the check' }),
+    ],
+  }, fallback => { transitions.push(fallback) })
+
+  const fetch = await ctx.web.fetch({ url: 'https://page.example/article' }, undefined, hasEnoughContent)
+
+  assert.deepEqual(calls, ['primary', 'secondary'])
+  assert.match(fetch.body.content, /real article body/u)
+  assert.equal(transitions.length, 1)
+  assert.equal(transitions[0]?.error.code, 'WEB_FETCH_INSUFFICIENT_CONTENT')
+})
+
+test('fetch aggregates rejected results when no candidate yields enough content', async () => {
+  const calls: string[] = []
+  const ctx = await makeFetchRuntime({
+    primary: 'primary',
+    fallbacks: ['secondary'],
+    providers: [
+      makeFetchProvider('primary', calls, { content: 'app shell' }),
+      makeFetchProvider('secondary', calls, { content: 'enable javascript' }),
+    ],
+  })
+
+  await assert.rejects(
+    ctx.web.fetch({ url: 'https://page.example/article' }, undefined, hasEnoughContent),
+    (error: unknown) => {
+      assert.ok(error instanceof WebError)
+      assert.equal(error.code, 'WEB_PROVIDER_ERROR')
+      assert.equal(error.fallbackable, false)
+      assert.ok(error.cause instanceof AggregateError)
+      assert.deepEqual(
+        error.cause.errors.map(item => (item as WebError).code),
+        ['WEB_FETCH_INSUFFICIENT_CONTENT', 'WEB_FETCH_INSUFFICIENT_CONTENT'],
+      )
+      return true
+    },
+  )
+  assert.deepEqual(calls, ['primary', 'secondary'])
+})
+
+test('a single rejected fetch result surfaces its own code', async () => {
+  const calls: string[] = []
+  const ctx = await makeFetchRuntime({
+    primary: 'primary',
+    providers: [makeFetchProvider('primary', calls, { content: 'app shell' })],
+  })
+
+  await assert.rejects(
+    ctx.web.fetch({ url: 'https://page.example/article' }, undefined, hasEnoughContent),
+    (error: unknown) => {
+      assert.ok(error instanceof WebError)
+      assert.equal(error.code, 'WEB_FETCH_INSUFFICIENT_CONTENT')
+      return true
+    },
+  )
 })
 
 test('fetch readiness is true when any candidate is ready and false when none is', async () => {

@@ -494,12 +494,17 @@ export class WebRuntime extends Service {
    * rules as {@link WebRuntime.search}. Resolves the candidate list at call
    * time with the selection rules above; throws {@link WebError} when no
    * candidate is usable or all fail. A non-2xx response is a result, not a
-   * throw. Caller cancellation never switches providers.
+   * throw. Caller cancellation never switches providers. A provider result the
+   * caller rejects through `accept` counts as a fallback-eligible failure
+   * (`WEB_FETCH_INSUFFICIENT_CONTENT`), so a thin page from one backend can be
+   * retried on the next.
    * @param request - the URL plus retrieval options.
    * @param signal - optional cancellation signal forwarded to the provider.
-   * @returns the first successful provider's retrieval outcome.
+   * @param accept - optional predicate over a provider result; a rejected result
+   *   switches to the next candidate instead of being returned.
+   * @returns the first successful, accepted provider's retrieval outcome.
    */
-  async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
+  async fetch(request: WebFetchRequest, signal?: AbortSignal, accept?: (result: WebFetchResult) => boolean): Promise<WebFetchResult> {
     const plan = this.planProviders('fetch', this.config.fetchProvider.get() ?? this.fetchProviderEnv, this.config.fetchFallbacks.get(), this.fetchProviders)
     if (signal?.aborted === true) {
       throw new WebError('web fetch aborted', 'WEB_ABORTED', { cause: signal.reason })
@@ -515,7 +520,14 @@ export class WebRuntime extends Service {
       }
       const provider = plan.providers[index]!
       try {
-        return await provider.fetch(request, signal)
+        const result = await provider.fetch(request, signal)
+        if (accept !== undefined && !accept(result)) {
+          throw new WebError(
+            `web fetch provider "${provider.id}" returned insufficient content`,
+            'WEB_FETCH_INSUFFICIENT_CONTENT',
+          )
+        }
+        return result
       } catch (error: unknown) {
         if (signal?.aborted) {
           throw new WebError('web fetch aborted', 'WEB_ABORTED', { cause: signal.reason })
