@@ -121,6 +121,8 @@
           need a bounded piece of evidence; web-evidence already searches,
           reads the top pages, and returns cited excerpts. Use web-fetch when
           you must read specific URLs or need more context than an excerpt.
+          Do not re-fetch a URL whose web-evidence excerpt already answers the
+          question; fetch it only when a specific detail is missing.
           If you start with web-search and need page details, select the 1-3
           most relevant URLs and call web-fetch on them in the SAME assistant
           turn so they run in parallel; never fetch them one turn at a time

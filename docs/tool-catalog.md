@@ -317,9 +317,10 @@ Firecrawl Scrape（`firecrawl`）优先、Tavily Extract（`tavily`）其次、�
 页面开头。这样每次调用都可复现，也不会把网页里的指令性文本当成摘要重写。
 
 模型可见文本由 `output.render` 生成：外部不可信内容提示、查询词、逐条 Markdown 引用
-与摘录，以及“摘录可能缺上下文，需要更多内容时用 `web-fetch`”的提醒。`web-evidence`
-**不**写入 `web-fetch` 的会话去重状态，因此模型之后仍可对同一 URL 调用 `web-fetch`
-读取全文；反过来，已被 `web-fetch` 读过的 URL 仍会受其去重规则约束。
+与摘录，以及“摘录可能缺上下文，需要更多内容时用 `web-fetch`”的提醒。系统提示词同时
+要求模型不要为已被摘录覆盖的同一 URL 再抓全文，只在缺少某个具体细节时才补抓。
+`web-evidence` **不**写入 `web-fetch` 的会话去重状态，因此模型之后仍可对同一 URL
+调用 `web-fetch` 读取全文；反过来，已被 `web-fetch` 读过的 URL 仍会受其去重规则约束。
 
 ## `web-browser`
 
