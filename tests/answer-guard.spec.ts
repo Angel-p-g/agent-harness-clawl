@@ -5,14 +5,19 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
+import type { Context } from '@dsh-mini/cordis'
 import { createUserMessage } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
 import type { SessionEvent } from '@dsh-mini/session'
+import { defineTool } from '@dsh-mini/tools'
 import { bootProfile } from '../apps/cli/src/boot.ts'
 import {
   ANSWER_GUARD_MESSAGE,
+  RESEARCH_GUARD_MESSAGE,
   createAnswerGuardCorrection,
+  createResearchGuardCorrection,
   findDeferredAnswer,
+  needsWebPageRead,
 } from '../packages/core/agent-loop/src/answer-guard.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
 
@@ -58,6 +63,31 @@ test('answer guard correction carries the exact order and its source', () => {
   assert.ok(text.includes('请立刻执行你刚才提到的工具调用，不要直接回答用户'))
   assert.equal(message.source.kind, 'answer-guard')
   assert.match(ANSWER_GUARD_MESSAGE, /至少尝试两种不同来源/u)
+})
+
+test('research guard detects cited answers with no page read behind them', () => {
+  const read = { searchSucceeded: true, pageReadSucceeded: false }
+  assert.equal(needsWebPageRead('见[来源](https://example.com/article)。', read), true)
+  assert.equal(needsWebPageRead('见 https://example.com/article 。', read), true)
+  assert.equal(needsWebPageRead('这是基于搜索摘要的结论。', read), false)
+  assert.equal(needsWebPageRead('见 `https://example.com/article`。', read), false)
+  assert.equal(needsWebPageRead('见 https://example.com/article 。', {
+    ...read, pageReadSucceeded: true,
+  }), false)
+  assert.equal(needsWebPageRead('见 https://example.com/article 。', {
+    ...read, searchSucceeded: false,
+  }), false)
+})
+
+test('research guard correction carries the exact order and its source', () => {
+  const message = createResearchGuardCorrection()
+  const text = message.content
+    .filter(block => block.type === 'text')
+    .map(block => block.text)
+    .join('')
+  assert.ok(text.includes('没有任何成功的 web-evidence 或 web-fetch 读取正文'))
+  assert.equal(message.source.kind, 'research-guard')
+  assert.match(RESEARCH_GUARD_MESSAGE, /不要仅凭搜索摘要引用页面/u)
 })
 
 function textReply(text: string): string {
@@ -121,7 +151,7 @@ async function startFakeModel(replies: readonly string[]): Promise<FakeModel> {
   }
 }
 
-async function runTurn(port: number, t: test.TestContext): Promise<SessionEvent[]> {
+async function runTurn(port: number, t: test.TestContext, setup?: (ctx: Context) => void): Promise<SessionEvent[]> {
   const restoreSessions = isolateSessionDir()
   const patchDir = await mkdtemp(join(tmpdir(), 'dsh-answer-guard-'))
   const patchFile = join(patchDir, 'cordis.patch.yml')
@@ -140,6 +170,14 @@ async function runTurn(port: number, t: test.TestContext): Promise<SessionEvent[
     '        contextWindow: 128000',
     '        maxTokens: 4096',
     '',
+    '# The research-guard test registers fake web tools with these names.',
+    '- id: tool-web',
+    '  config:',
+    '    search: false',
+    '    fetch: false',
+    '    evidence: false',
+    '    browser: false',
+    '',
   ].join('\n'))
 
   const previousZhipu = process.env.ZHIPU_API_KEY
@@ -147,6 +185,7 @@ async function runTurn(port: number, t: test.TestContext): Promise<SessionEvent[
   process.env.ZHIPU_API_KEY = 'test-key'
   process.env.TAVILY_API_KEY = 'tvly-test'
   const { ctx } = await bootProfile({ profile: 'headless', home: false, patches: [patchFile] })
+  setup?.(ctx)
   t.after(async () => {
     await ctx.fiber.dispose()
     restoreSessions()
@@ -190,6 +229,50 @@ function assistantTexts(events: readonly SessionEvent[]): string[] {
       .map(block => block.text)
       .join(''))
 }
+
+test('a cited answer without a page read is withheld until evidence is gathered', async (t) => {
+  const model = await startFakeModel([
+    toolReply('web-search', JSON.stringify({ queries: ['alpha'] })),
+    textReply('见[来源](https://example.com/article)。'),
+    toolReply('web-evidence', JSON.stringify({ queries: ['alpha'] })),
+    textReply('已读取正文后的正式回答。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t, (ctx) => {
+    const fake = (name: string) => defineTool({
+      name,
+      description: `fake ${name}`,
+      parameters: { queries: { type: 'array', required: true, items: { type: 'string' } } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'fake web result' }],
+      },
+      execute: async () => ({ ok: true }),
+    })
+    ctx.tools.register(fake('web-search'))
+    ctx.tools.register(fake('web-evidence'))
+  })
+
+  assert.equal(model.requests.length, 4, 'the cited snippet answer must be sent back once')
+  assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 1)
+
+  const corrections = events.filter(
+    (event): event is Extract<SessionEvent, { type: 'user/message' }> =>
+      event.type === 'user/message' && event.data.source.kind === 'research-guard',
+  )
+  assert.equal(corrections.length, 1)
+
+  const calls = events.filter(
+    (event): event is Extract<SessionEvent, { type: 'tool/call' }> => event.type === 'tool/call',
+  )
+  assert.deepEqual(calls.map(call => call.data.name), ['web-search', 'web-evidence'])
+  assert.match(assistantTexts(events).at(-1) ?? '', /已读取正文后的正式回答/u)
+})
 
 test('a deferred answer is withheld and the model is forced to act', async (t) => {
   const model = await startFakeModel([

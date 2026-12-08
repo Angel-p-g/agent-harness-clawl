@@ -12,17 +12,28 @@ declare module '@dsh-mini/llm' {
   interface MessageSourceMap {
     /** Runtime correction injected after an answer deferred instead of acting. */
     'answer-guard': { kind: 'answer-guard' } & ContextFormed
+    /** Runtime correction injected after a cited answer arrived without reading a page. */
+    'research-guard': { kind: 'research-guard' } & ContextFormed
   }
 }
 
 /** Corrections allowed per turn before the answer is refused. */
 export const MAX_ANSWER_GUARD_RETRIES = 2
 
+/** Page-read corrections allowed per turn before the answer is refused. */
+export const MAX_RESEARCH_GUARD_RETRIES = 1
+
 /** Turn failure reported when the model keeps deferring after every correction. */
 export const ANSWER_GUARD_EXHAUSTED_MESSAGE = '模型多次只给出“建议调用/需要进一步验证”之类的回答，却没有实际执行工具调用；已停止本轮，请重试或更换模型。'
 
 /** Exact instruction sent back when an answer punts to the user. */
 export const ANSWER_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你上一段回答只是建议或计划，并没有真正解决问题。请立刻执行你刚才提到的工具调用，不要直接回答用户，也不要把这条提醒当成用户反馈来回应或道歉。需要信息时重新执行 web-search 或 web-evidence（换用不同关键词、加引号、换同义词或拆分词语），或调用 web-fetch 查看正文，至少尝试两种不同来源后再给出结论。'
+
+/** Turn failure reported when the model keeps citing search snippets without reading a page. */
+export const RESEARCH_GUARD_EXHAUSTED_MESSAGE = '模型只取得搜索摘要、未读取任何网页正文，却仍坚持引用来源作答；已停止本轮，请重试或更换模型。'
+
+/** Exact instruction sent back when a cited answer has no page read behind it. */
+export const RESEARCH_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你本轮只调用了搜索，最终回答却引用了网页链接，没有任何成功的 web-evidence 或 web-fetch 读取正文。请立即调用 web-evidence（推荐，1–3 个定向 query）或 web-fetch 读取至少一个来源，再基于正文作答；不要仅凭搜索摘要引用页面。不要把这提醒当成用户反馈来回应或道歉。'
 
 /** The one honest disclosure the prompt explicitly sanctions after failed fetches. */
 const SANCTIONED_DISCLOSURE = '由于网站限制，无法获取该网页正文'
@@ -104,6 +115,45 @@ export function findDeferredAnswer(text: string, options: DeferredAnswerOptions 
     if (match !== null) return match[0]
   }
   return undefined
+}
+
+/** Whether the turn's web research reached a page body. */
+export interface WebResearchProgress {
+  /** At least one `web-search` call succeeded. */
+  readonly searchSucceeded: boolean
+  /** At least one `web-evidence`, `web-fetch`, or `web-browser` call succeeded. */
+  readonly pageReadSucceeded: boolean
+}
+
+/**
+ * Detect a final answer that cites a URL after search succeeded but before any
+ * page body was read. Such an answer can only restate snippets, so it is sent
+ * back once to obtain real page evidence.
+ *
+ * @param text - visible assistant answer text.
+ * @param progress - successful web tool calls in the current turn.
+ * @returns whether the answer cites a page it never read.
+ */
+export function needsWebPageRead(text: string, progress: WebResearchProgress): boolean {
+  if (!progress.searchSucceeded || progress.pageReadSucceeded) return false
+  return /https?:\/\//u.test(proseOnly(text))
+}
+
+/**
+ * Build the user-role correction that reopens the step with an explicit order
+ * to read page text before citing it.
+ *
+ * @returns the durable inbox message.
+ */
+export function createResearchGuardCorrection(): UserMessage {
+  return createUserMessage({
+    content: [{ type: 'text', text: RESEARCH_GUARD_MESSAGE }],
+    source: {
+      kind: 'research-guard',
+      form: 'notice',
+      summary: boundContextSummary('模型只搜索未读正文就引用来源，已要求其先取证'),
+    },
+  })
 }
 
 /**

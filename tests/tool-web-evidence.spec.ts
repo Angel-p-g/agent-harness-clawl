@@ -5,8 +5,10 @@ import type { ToolDefinition, ToolRegistrationOptions, ToolRunContext } from '@d
 import type { WebFetchResult, WebSearchResult, WebSearchSource } from '@dsh-mini/web'
 import {
   applyWebEvidenceTool,
+  applyWebFetchTool,
   extractEvidenceExcerpt,
   formatEvidenceOutput,
+  WEB_FETCH_EXCERPTED_MESSAGE,
 } from '../packages/web/tool-web/src/index.ts'
 import type { WebEvidenceOutput } from '../packages/web/tool-web/src/index.ts'
 
@@ -52,8 +54,8 @@ function setup(options: {
   return { tool, when }
 }
 
-function exec(): ToolRunContext {
-  return { signal: new AbortController().signal } as unknown as ToolRunContext
+function exec(agent?: object): ToolRunContext {
+  return { signal: new AbortController().signal, agent } as unknown as ToolRunContext
 }
 
 const SOURCES: WebSearchSource[] = [
@@ -111,6 +113,43 @@ test('falls back to the search summary when a page is a login wall', async () =>
   assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
 })
 
+test('rejects web-fetch for a URL web-evidence already read', async () => {
+  const tools: ToolDefinition[] = []
+  const ctx = {
+    systemPrompt: {
+      getSectionOrder: () => 0,
+      section: () => () => {},
+    },
+    tools: {
+      get: () => undefined,
+      register: (tool: ToolDefinition) => {
+        tools.push(tool)
+        return () => {}
+      },
+    },
+    web: {
+      search: async () => searchResult([SOURCES[0] as WebSearchSource]),
+      fetch: async (request: { url: string }) =>
+        page(request.url, `${'alpha evidence '.repeat(40)}tail`),
+      searchReady: async () => true,
+      fetchReady: async () => true,
+    },
+  } as unknown as Context
+  applyWebFetchTool(ctx, 30_000, 200_000)
+  applyWebEvidenceTool(ctx, 3, 3, 800, 30_000)
+
+  const agent = {}
+  const evidence = tools.find(tool => tool.name === 'web-evidence')
+  const fetch = tools.find(tool => tool.name === 'web-fetch')
+  assert.ok(evidence !== undefined && fetch !== undefined)
+
+  await evidence.execute({ queries: ['alpha'] }, exec(agent))
+  await assert.rejects(
+    fetch.execute({ url: 'https://a.example/one' }, exec(agent)),
+    new RegExp(WEB_FETCH_EXCERPTED_MESSAGE, 'u'),
+  )
+})
+
 test('rethrows the first search failure when every query fails', async () => {
   const { tool } = setup({
     search: async () => { throw new Error('search exploded') },
@@ -136,13 +175,18 @@ test('is admitted only when both search and fetch are ready', async () => {
   assert.equal(await searchOnly?.(activation as never), false)
 })
 
-test('centers excerpts on the earliest query term and bounds their length', () => {
+test('selects the window covering the most query terms and bounds its length', () => {
   const text = `${'filler '.repeat(200)}NEEDLE in the middle ${'padding '.repeat(200)}`
   const excerpt = extractEvidenceExcerpt(text, ['needle'], 200)
 
   assert.ok(excerpt.includes('NEEDLE'))
   assert.ok(excerpt.length <= 200)
   assert.ok(excerpt.startsWith('…') || excerpt.endsWith('…'))
+
+  const comparison = `alpha ${'x'.repeat(300)} beta alpha ${'y'.repeat(300)}`
+  const comparisonExcerpt = extractEvidenceExcerpt(comparison, ['alpha', 'beta'], 140)
+  assert.match(comparisonExcerpt, /alpha/u)
+  assert.match(comparisonExcerpt, /beta/u)
 
   const cjk = `${'前言'.repeat(200)}目标信息出现在这里${'结尾'.repeat(200)}`
   assert.match(extractEvidenceExcerpt(cjk, ['目标信息'], 120), /目标信息/u)

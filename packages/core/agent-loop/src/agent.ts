@@ -40,8 +40,12 @@ import type { Context } from '@dsh-mini/cordis'
 import {
   ANSWER_GUARD_EXHAUSTED_MESSAGE,
   MAX_ANSWER_GUARD_RETRIES,
+  MAX_RESEARCH_GUARD_RETRIES,
+  RESEARCH_GUARD_EXHAUSTED_MESSAGE,
   createAnswerGuardCorrection,
+  createResearchGuardCorrection,
   findDeferredAnswer,
+  needsWebPageRead,
 } from './answer-guard.ts'
 import { ReactLoopInbox } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
@@ -139,6 +143,10 @@ export class ReactLoopAgent implements Agent {
   /** Lazy-answer corrections already injected in the current turn. */
   private answerGuardRetries = 0
   private answerGuardToolsUsed = false
+  /** Page-read corrections already injected in the current turn. */
+  private researchGuardRetries = 0
+  private webSearchSucceeded = false
+  private webPageReadSucceeded = false
   private readonly systemPrompt: SystemPromptProjection
   /** Identities fully frozen by this loop; weak references do not retain replaced history. */
   private readonly frozenMessages = new WeakSet<Message>()
@@ -349,6 +357,9 @@ export class ReactLoopAgent implements Agent {
     phase.turn = turn
     this.answerGuardRetries = 0
     this.answerGuardToolsUsed = false
+    this.researchGuardRetries = 0
+    this.webSearchSucceeded = false
+    this.webPageReadSucceeded = false
     let turnEnds: TurnEndReason | null = null
     let target: InboxTarget = 'next-turn'
     try {
@@ -583,8 +594,9 @@ export class ReactLoopAgent implements Agent {
         })
         const toolCalls = message.content.filter(block => block.type === 'tool-call')
         if ((finish.kind === 'stop' || finish.kind === 'tool-calls') && toolCalls.length === 0) {
+          const answerText = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
           const deferred = findDeferredAnswer(
-            message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'),
+            answerText,
             { toolsUsed: this.answerGuardToolsUsed },
           )
           if (deferred !== undefined) {
@@ -597,6 +609,21 @@ export class ReactLoopAgent implements Agent {
             }
             this.answerGuardRetries++
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [createAnswerGuardCorrection(deferred)])
+            return null
+          }
+          if (needsWebPageRead(answerText, {
+            searchSucceeded: this.webSearchSucceeded,
+            pageReadSucceeded: this.webPageReadSucceeded,
+          })) {
+            live.settle(
+              'assistant/attempt',
+              () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
+            )
+            if (this.researchGuardRetries >= MAX_RESEARCH_GUARD_RETRIES) {
+              throw new LlmError(RESEARCH_GUARD_EXHAUSTED_MESSAGE, 'RESEARCH_GUARD_EXHAUSTED')
+            }
+            this.researchGuardRetries++
+            this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [createResearchGuardCorrection()])
             return null
           }
         }
@@ -625,6 +652,7 @@ export class ReactLoopAgent implements Agent {
             calls: toolCalls, signal, agent: this, log: { turn, step },
             maxParallelToolCalls, toolSet: decision.toolSet,
           })
+          this.recordWebProgress(toolCalls, result.results)
           for (const context of result.additionalContexts) {
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
           }
@@ -639,6 +667,21 @@ export class ReactLoopAgent implements Agent {
       } catch (error: unknown) {
         if (!live.ended) live.abandon()
         throw error
+      }
+    }
+  }
+
+  /** Record which successful web tools the turn used, for the research guard. */
+  private recordWebProgress(
+    calls: readonly { readonly id: string; readonly name: string }[],
+    results: readonly { readonly callId: string; readonly result: { readonly isError: boolean } }[],
+  ): void {
+    for (const { callId, result } of results) {
+      if (result.isError) continue
+      const name = calls.find(call => call.id === callId)?.name
+      if (name === 'web-search') this.webSearchSucceeded = true
+      else if (name === 'web-evidence' || name === 'web-fetch' || name === 'web-browser') {
+        this.webPageReadSucceeded = true
       }
     }
   }
