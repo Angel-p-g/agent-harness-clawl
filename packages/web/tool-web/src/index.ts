@@ -1,10 +1,11 @@
 /**
- * Model-facing `web-search` and `web-fetch` tools over `ctx.web`. This package owns schemas,
+ * Model-facing `web-search`, `web-fetch`, and `web-browser` tools over `ctx.web`. This package owns schemas,
  * validation, prompt guidance, limits, and presentation, never concrete providers. Enablement
  * controls tool registration; an enabled tool remains visible when its provider is unavailable
  * and fails with a structured error at execution time. A model step does not admit
  * `web-search` or `web-fetch` while `ctx.web.searchReady()` or `ctx.web.fetchReady()`
- * reports that the selected provider cannot authenticate for that step's chat route.
+ * reports that the selected provider cannot authenticate for that step's chat route, and
+ * does not admit `web-browser` while `ctx.web.browserReady()` is false.
  * @module @dsh-mini/tool-web
  */
 
@@ -13,6 +14,14 @@ import z from '@dsh-mini/schemastery'
 import type {} from '@dsh-mini/web'
 import { applyWebSearchTool, WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, WEB_SEARCH_SUMMARY_MAX_CHARS } from './search.ts'
 import { applyWebFetchTool } from './fetch.ts'
+import {
+  applyWebBrowserTool,
+  DEFAULT_BROWSER_LOGIN_TIMEOUT_MS,
+  DEFAULT_BROWSER_MAX_ACTIONS_PER_SESSION,
+  DEFAULT_BROWSER_MAX_OUTPUT_CHARS,
+  DEFAULT_BROWSER_MIN_ACTION_INTERVAL_MS,
+  DEFAULT_BROWSER_TOOL_TIMEOUT_MS,
+} from './browser.ts'
 
 export { WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, applyWebSearchTool, formatSearchOutput, presentSearchCall, presentSearchResult, searchMetaFromValue, searchMetaFromResult } from './search.ts'
 export type { WebSearchMeta } from './search.ts'
@@ -32,6 +41,18 @@ export {
   WEB_FETCH_MIN_CONTENT_CHARS,
 } from './fetch.ts'
 export type { WebFetchArgs, WebFetchMeta } from './fetch.ts'
+export {
+  applyWebBrowserTool,
+  DEFAULT_BROWSER_LOGIN_TIMEOUT_MS,
+  DEFAULT_BROWSER_MAX_ACTIONS_PER_SESSION,
+  DEFAULT_BROWSER_MAX_OUTPUT_CHARS,
+  DEFAULT_BROWSER_MIN_ACTION_INTERVAL_MS,
+  DEFAULT_BROWSER_TOOL_TIMEOUT_MS,
+  formatBrowserOutput,
+  parseBrowserArgs,
+  presentBrowserCall,
+} from './browser.ts'
+export type { BrowserArgs, BrowserOutput } from './browser.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'
@@ -49,12 +70,14 @@ export const DEFAULT_WEB_TOOL_TIMEOUT_MS = 30_000
  */
 export const DEFAULT_FETCH_MAX_OUTPUT_CHARS = 200_000
 
-/** Plugin config: which web tools to register, search bounds, per-tool budgets, and the fetch output cap. */
+/** Plugin config: which web tools to register, search bounds, per-tool budgets, and the fetch and browser caps. */
 export interface Config {
   /** Register `web-search`. Defaults to true. */
   search?: boolean
   /** Register `web-fetch`. Defaults to true. */
   fetch?: boolean
+  /** Register `web-browser`. Defaults to true; the tool stays hidden while no browser provider is usable. */
+  browser?: boolean
   /** Upper bound on sources returned by one `web-search` call. Defaults to 10. */
   searchMaxResults?: number
   /** Upper bound on queries accepted by one `web-search` call. Defaults to 10. */
@@ -67,17 +90,33 @@ export interface Config {
   searchTimeoutMs?: number
   /** Cap on source characters converted and complete `web-fetch` output characters. Defaults to 200000. */
   fetchMaxOutputChars?: number
+  /** Minimum spacing between page-touching actions on one origin, in milliseconds. Defaults to 3000. */
+  browserMinActionIntervalMs?: number
+  /** Lifetime cap on page-touching actions in one browser session. Defaults to 200. */
+  browserMaxActionsPerSession?: number
+  /** Cap on page text in one `web-browser` output, in characters. Defaults to 20000. */
+  browserMaxOutputChars?: number
+  /** Cooperative tool-call budget (ms) for `web-browser`. Defaults to 360000. */
+  browserTimeoutMs?: number
+  /** Budget (ms) for one user-driven login wait. Defaults to 300000. */
+  browserLoginTimeoutMs?: number
 }
 
 export const Config: z<Config> = z.object({
   search: z.boolean().default(true),
   fetch: z.boolean().default(true),
+  browser: z.boolean().default(true),
   searchMaxResults: z.number().default(WEB_SEARCH_MAX_RESULTS),
   searchMaxQueries: z.number().default(WEB_SEARCH_MAX_QUERIES),
   searchSummaryMaxChars: z.number().default(WEB_SEARCH_SUMMARY_MAX_CHARS),
   fetchTimeoutMs: z.number().default(DEFAULT_WEB_TOOL_TIMEOUT_MS),
   searchTimeoutMs: z.number().default(DEFAULT_WEB_TOOL_TIMEOUT_MS),
   fetchMaxOutputChars: z.number().default(DEFAULT_FETCH_MAX_OUTPUT_CHARS),
+  browserMinActionIntervalMs: z.number().default(DEFAULT_BROWSER_MIN_ACTION_INTERVAL_MS),
+  browserMaxActionsPerSession: z.number().default(DEFAULT_BROWSER_MAX_ACTIONS_PER_SESSION),
+  browserMaxOutputChars: z.number().default(DEFAULT_BROWSER_MAX_OUTPUT_CHARS),
+  browserTimeoutMs: z.number().default(DEFAULT_BROWSER_TOOL_TIMEOUT_MS),
+  browserLoginTimeoutMs: z.number().default(DEFAULT_BROWSER_LOGIN_TIMEOUT_MS),
 })
 
 /** Complete config after schemastery applies every field default. */
@@ -91,9 +130,9 @@ function assertPositiveInteger(name: string, value: number): void {
 }
 
 /**
- * Register the enabled web tools. `search`/`fetch` default to true; a product
- * that wants only one disables the other in config. Each tool's cooperative
- * timeout budget (`fetchTimeoutMs`/`searchTimeoutMs`, default 30000) is resolved
+ * Register the enabled web tools. `search`/`fetch`/`browser` default to true; a product
+ * that wants only some disables the rest in config. Each tool's cooperative
+ * timeout budget (`fetchTimeoutMs`/`searchTimeoutMs`/`browserTimeoutMs`) is resolved
  * here and attached to the tool as `ToolDefinition.timeoutMs`; a deployment's
  * timeout policy may enforce it, and provider-level deadlines are the built-in
  * backstop. The tools' disposers are
@@ -109,10 +148,25 @@ export function apply(ctx: Context, config: Config): void {
   assertPositiveInteger('fetchTimeoutMs', resolved.fetchTimeoutMs)
   assertPositiveInteger('searchTimeoutMs', resolved.searchTimeoutMs)
   assertPositiveInteger('fetchMaxOutputChars', resolved.fetchMaxOutputChars)
+  assertPositiveInteger('browserMinActionIntervalMs', resolved.browserMinActionIntervalMs)
+  assertPositiveInteger('browserMaxActionsPerSession', resolved.browserMaxActionsPerSession)
+  assertPositiveInteger('browserMaxOutputChars', resolved.browserMaxOutputChars)
+  assertPositiveInteger('browserTimeoutMs', resolved.browserTimeoutMs)
+  assertPositiveInteger('browserLoginTimeoutMs', resolved.browserLoginTimeoutMs)
   if (resolved.search) {
     applyWebSearchTool(
       ctx, resolved.searchMaxResults, resolved.searchMaxQueries, resolved.searchSummaryMaxChars, resolved.searchTimeoutMs, resolved.fetch,
     )
   }
   if (resolved.fetch) applyWebFetchTool(ctx, resolved.fetchTimeoutMs, resolved.fetchMaxOutputChars)
+  if (resolved.browser) {
+    applyWebBrowserTool(
+      ctx,
+      resolved.browserMinActionIntervalMs,
+      resolved.browserMaxActionsPerSession,
+      resolved.browserMaxOutputChars,
+      resolved.browserLoginTimeoutMs,
+      resolved.browserTimeoutMs,
+    )
+  }
 }

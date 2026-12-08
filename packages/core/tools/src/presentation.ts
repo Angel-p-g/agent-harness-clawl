@@ -12,7 +12,7 @@ import type { ContentBlock } from '@dsh-mini/llm'
  * provider-neutral vocabulary lets tools describe themselves without depending
  * on a particular client; `other` is the default.
  */
-export type ToolCallKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'fetch' | 'other'
+export type ToolCallKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'fetch' | 'browser' | 'other'
 
 /**
  * A file location a tool reads or modifies, so a capable UI can "follow along" —

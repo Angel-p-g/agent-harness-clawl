@@ -179,6 +179,9 @@ importers:
       '@dsh-mini/web':
         specifier: workspace:*
         version: link:../../web/web
+      '@dsh-mini/web-browser-playwright':
+        specifier: workspace:*
+        version: link:../../web/web-browser-playwright
       '@dsh-mini/web-fetch-firecrawl':
         specifier: workspace:*
         version: link:../../web/web-fetch-firecrawl
@@ -783,6 +786,22 @@ importers:
       '@dsh-mini/cordis':
         specifier: workspace:*
         version: link:../../../vendor/cordis
+
+  packages/web/web-browser-playwright:
+    dependencies:
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      playwright-core:
+        specifier: 1.65.2
+        version: 1.65.2
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/web':
+        specifier: workspace:*
+        version: link:../web
 
   packages/web/web-fetch-firecrawl:
     dependencies:
@@ -1812,6 +1831,11 @@ packages:
 
   pixelmatch@5.3.0:
     resolution: {integrity: sha512-o8mkY4E/+LNUf6LzX96ht6k6CEDi65k9G2rjMtBe9Oo+VPKSvl+0GKHuH/AlG+GA5LPG/i5hrekkxUc3s2HU+Q==}
+    hasBin: true
+
+  playwright-core@1.65.2:
+    resolution: {integrity: sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==}
+    engines: {node: '>=20'}
     hasBin: true
 
   plist@3.1.1:
@@ -2924,6 +2948,8 @@ snapshots:
   pixelmatch@5.3.0:
     dependencies:
       pngjs: 6.0.0
+
+  playwright-core@1.65.2: {}
 
   plist@3.1.1:
     dependencies:

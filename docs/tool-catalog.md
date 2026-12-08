@@ -1,11 +1,11 @@
 # 工具契约
 
-当前模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
+当前模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
 
-web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search` 与
-`web-fetch`，后续增加浏览器工具时使用 `web-browser`。provider 包名仍按
+web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search`、
+`web-fetch` 与 `web-browser`。provider 包名仍按
 `web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-fetch-http`、
-`web-fetch-tavily`。
+`web-browser-playwright`。
 
 ## `read`
 
@@ -242,6 +242,59 @@ Firecrawl Scrape（`firecrawl`）优先、Tavily Extract（`tavily`）其次、�
 - 整条降级链都失败时，工具向模型报错「该网页彻底不可达（<错误码>）：…」，附上每个
   provider 的失败原因，让模型如实汇报而不是猜测。
 - 私有地址 / localhost 的拦截属于 `web/fetch` 策略事件，不写死在工具里。
+
+## `web-browser`
+
+用真实浏览器打开动态页面，适合抓取缓存可能过期的站点（例如信息流、实时评论）。
+与 `web-fetch` 不同，它执行 JavaScript、可点击和滚动，并返回以编号引用的可交互元素。
+工具只在某一步的 `ctx.web.browserReady()` 为 true 时进入该步 schema；没有可用
+provider 时工具直接隐藏。
+
+参数为单个 `action`：
+
+| action | 作用 | 关键参数 |
+|---|---|---|
+| `open` | 打开 URL 并返回快照 | `url` |
+| `snapshot` | 重新读取当前页 | — |
+| `click` | 点击元素 | `ref` |
+| `type` | 向元素输入文本 | `ref`、`text` |
+| `scroll` | 纵向滚动 | `amount`（像素，正数向下） |
+| `back` | 返回上一页 | — |
+| `login` | 打开可见窗口，由用户完成登录验证 | `url` |
+| `close` | 关闭会话 | — |
+
+`ref` 来自最近一次快照的元素编号；每次动作都会返回新快照，复用旧 `ref` 前应重新
+快照。`session` 用于区分同一 agent 的多个会话，默认 `default`。
+
+**登录边界**：手机号、验证码、密码等凭据输入框由 seam 层的
+`browserProtectedFieldReason` 统一识别，工具在派发前拒绝 `type`，provider 在页面侧
+再校验一次。模型只能发起 `login`，由用户在真实窗口中亲自完成验证；登录态保存在
+本机 profile 目录（默认 `~/.dsh/browser/`），模型只看得到“已登录 / 未登录”。
+
+**硬限制**（工具层强制执行，配置在 `tool-web`）：
+
+- `browserMinActionIntervalMs`（默认 3000）：同一 origin 上两次触页动作的最小间隔；
+  `snapshot`、`close` 不计入，也不触发等待。
+- `browserMaxActionsPerSession`（默认 200）：单会话生命周期内的触页动作上限。
+- 同一 origin 同时只允许一个活跃会话；会话可顺序切换 origin。
+- 同一会话内重复 `open` 同一个 URL 会被拒绝（URL 尝试即记账，与 `web-fetch` 一致）。
+- `web/browser` waterfall 可整体拒绝某个动作（例如按平台策略），拒绝时工具报
+  `WEB_BROWSER_DENIED`；每次尝试通过 `web/browser-action` 发出
+  `{ session, action, url?, durationMs, outcome, errorCode? }` 供观测。
+
+**provider**：基础 bundle 只装配 `@dsh-mini/web-browser-playwright`（Playwright 驱动
+的 Chromium，持久化 profile）。浏览器会话携带登录态，因此不像搜索/抓取那样配置
+自动降级链；`web.browserProvider` 配置一次，整个会话使用同一个 provider。该包需要
+单独的 Chromium 二进制：`pnpm exec playwright-core install chromium`，或用
+`executablePath` 指向本机 Chrome。未安装时 `ready()` 返回 false，`web-browser` 在
+schema 中隐藏。
+
+约束：
+
+- 只允许 `http:` / `https:`。
+- 模型看到的是页面文本与元素投影，不含截图、DOM、Cookie 或请求头。
+- 访问频率与动作上限是下限保障，不构成“高频抓取无风险”的结论；面向公开页面，
+  优先官方接口或授权渠道。
 
 ## 注册形态
 

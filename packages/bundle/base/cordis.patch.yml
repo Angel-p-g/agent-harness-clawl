@@ -232,6 +232,9 @@
         searchFallbacks:
           - serper
         searchOrder: quality
+        # Sessions carry login state, so there is no silent fallback chain:
+        # this one provider serves every browser session.
+        browserProvider: playwright
 
     # Fetch chain: Firecrawl Scrape first (returns clean markdown, best at
     # surviving anti-bot pages), then Tavily Extract, then the anonymous direct
@@ -277,6 +280,14 @@
     - id: web-search-quality
       name: '@dsh-mini/web-search-quality'
 
+    # Real Chromium for fast-changing pages a fetch cache may miss. The user
+    # signs in personally in a headed window; state persists in the profile.
+    - id: web-browser-playwright
+      name: '@dsh-mini/web-browser-playwright'
+      config:
+        profileDir: ~/.dsh/browser
+        headless: false
+
     # --- model-facing tools -------------------------------------------------
     - id: tool-fs
       name: '@dsh-mini/tool-fs'
@@ -289,10 +300,13 @@
       config:
         search: true
         fetch: true
+        # A login flow can wait for the user, so the browser budget is large.
+        browser: true
         searchMaxResults: 5
         fetchMaxOutputChars: 50000
         fetchTimeoutMs: 60000
         searchTimeoutMs: 30000
+        browserTimeoutMs: 360000
 
     # --- agent driver -------------------------------------------------------
     - id: agent

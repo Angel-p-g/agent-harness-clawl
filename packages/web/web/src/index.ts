@@ -9,6 +9,7 @@
 import { Context, Service, type Volatile } from '@dsh-mini/cordis'
 import z from '@dsh-mini/schemastery'
 import type {
+  BrowserProvider,
   WebFetchProvider,
   WebFetchRequest,
   WebFetchResult,
@@ -24,8 +25,19 @@ import { WebError } from './types.ts'
 
 export {
   WebError,
+  browserProtectedFieldReason,
 } from './types.ts'
 export type {
+  BrowserActionKind,
+  BrowserFieldAttributes,
+  BrowserLoginResult,
+  BrowserProvider,
+  BrowserSession,
+  BrowserSnapshot,
+  BrowserSnapshotElement,
+  WebBrowserActionRecord,
+  WebBrowserDecision,
+  WebBrowserIntent,
   WebErrorOptions,
   WebFetchBody,
   WebFetchProvider,
@@ -89,6 +101,12 @@ export interface WebRuntimeConfig {
    * it never adds, removes, or calls providers.
    */
   readonly searchOrder: Volatile<'configured' | 'quality'>
+  /**
+   * Explicit browser provider id. Omitted = auto-select when exactly one usable.
+   * Sessions carry login state, so there is deliberately no browser fallback
+   * list: the provider is chosen once per session and never silently switched.
+   */
+  readonly browserProvider: Volatile<string | undefined>
 }
 
 /**
@@ -123,10 +141,12 @@ export class WebRuntime extends Service {
     fetchProvider: z.string().volatile(),
     fetchFallbacks: z.array(z.string()).default([]).volatile(),
     searchOrder: z.union(['configured', 'quality'] as const).default('configured').volatile(),
+    browserProvider: z.string().volatile(),
   })
 
   private searchProviders = new Map<string, WebSearchProvider>()
   private fetchProviders = new Map<string, WebFetchProvider>()
+  private browserProviders = new Map<string, BrowserProvider>()
   private searchRanker: WebSearchRanker | undefined
   private readonly searchProviderEnv: string | undefined
   private readonly fetchProviderEnv: string | undefined
@@ -159,6 +179,48 @@ export class WebRuntime extends Service {
    */
   registerFetchProvider(provider: WebFetchProvider): () => void {
     return this.registerProvider(this.fetchProviders, provider)
+  }
+
+  /**
+   * Register a browser provider, with the listing, disposal, and event behavior
+   * of {@link WebRuntime.registerSearchProvider}. Throws {@link WebError}
+   * `WEB_DUPLICATE_PROVIDER` if its id is already registered for browser.
+   * @param provider - the provider; its `id` is the registry key.
+   * @returns the disposer that unregisters the provider.
+   */
+  registerBrowserProvider(provider: BrowserProvider): () => void {
+    return this.registerProvider(this.browserProviders, provider)
+  }
+
+  /**
+   * Resolve the browser provider for one session — the same selection rules as
+   * search and fetch, but without a fallback list: a session carries login
+   * state, so switching providers mid-session would silently lose it. Throws
+   * {@link WebError} with the usual selection codes when no provider is usable.
+   */
+  browser(): BrowserProvider {
+    const configuredId = this.config.browserProvider.get()
+    return resolveProvider({
+      providers: this.browserProviders,
+      ...configuredId !== undefined ? { configuredId } : {},
+    })
+  }
+
+  /**
+   * Whether a `web-browser` call would find a usable provider. False when no
+   * browser provider is registered, none is usable, or several are usable with
+   * no `browserProvider` configured — so the tool hides rather than failing at
+   * execution time. Asks the resolved provider's `ready()` when implemented.
+   */
+  async browserReady(llmProvider?: string): Promise<boolean> {
+    if (this.browserProviders.size === 0) return false
+    let provider: BrowserProvider
+    try {
+      provider = this.browser()
+    } catch (_selectionFailure) {
+      return false
+    }
+    return await provider.ready?.(llmProvider) ?? true
   }
 
   /**
@@ -206,6 +268,7 @@ export class WebRuntime extends Service {
     return {
       search: [...this.searchProviders.values()].map(providerInfo),
       fetch: [...this.fetchProviders.values()].map(providerInfo),
+      browser: [...this.browserProviders.values()].map(providerInfo),
     }
   }
 
@@ -555,7 +618,7 @@ function formatFailure(failure: ProviderFailure): string {
 }
 
 /** Project one provider to its picker entry, omitting an absent title or description. */
-function providerInfo(provider: WebSearchProvider | WebFetchProvider): WebProviderInfo {  return {
+function providerInfo(provider: { readonly id: string; readonly title?: string; readonly description?: WebProviderInfo['description'] }): WebProviderInfo {  return {
     id: provider.id,
     ...provider.title === undefined ? {} : { title: provider.title },
     ...provider.description === undefined ? {} : { description: provider.description },

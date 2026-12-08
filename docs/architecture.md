@@ -36,7 +36,7 @@ Cordis v4 提供四样东西：
 | `fs/fs` | 文件系统 seam 与 `fs/*` 策略事件 | `ctx.fs` |
 | `sandbox/sandbox` | 沙箱模式、可写根与升级原语 | 无（库） |
 | `sandbox/sandbox-policy` | 会话沙箱策略与 runtime context | `ctx.sandboxPolicy` |
-| `web/web` | search / fetch provider seam 与就绪检查 | `ctx.web` |
+| `web/web` | search / fetch / browser provider seam 与就绪检查 | `ctx.web` |
 
 `agent` 与 `agent-loop` 分离是有意的：工具和 UI 依赖 `agent` 的稳定契约，默认驱动可以被替换，而不会拖走消费者。
 
@@ -80,6 +80,7 @@ Waterfall 监听器必须调用 `next()` 才会委托给下游；短路即拥有
 - `tools/pre-execute`、`tools/execute`、`tools/post-execute`、`tools/result`
 - `fs/read`、`fs/stat`（最小版本）；后续可加 `fs/write`、`fs/edit`
 - `web/providers-changed`、`web/provider-fallback`
+- `web/browser`（waterfall，动作前策略门）、`web/browser-action`（emit，动作观测）
 - `llm/stream`
 
 能力事件让策略和 provider 挂到 seam 上，而不需要 import agent loop。
@@ -169,7 +170,7 @@ model tool_call
 一个 seam 由三种角色组成：
 
 1. **Service Definition**：`ctx.fs`、`ctx.web`、`ctx.llm` 的接口。
-2. **Service Provider**：`fs-local`、`web-fetch-http`（兜底抓取，本机匿名 HTTP）、`web-fetch-firecrawl`（首选抓取，Firecrawl Scrape）、`web-fetch-tavily`（第二级抓取，Tavily Extract）、`web-search-tavily`（冷启动搜索）、`web-search-serper`（第二级搜索，Google 结果）、`web-search-quality`（质量自适应搜索排序 ranker）、`llm-deepseek`、`llm-seed`（`seed`、`zhipu`、`openai` 三个路由）、`llm-openai-responses`（`openai-responses` 路由）。
+2. **Service Provider**：`fs-local`、`web-fetch-http`（兜底抓取，本机匿名 HTTP）、`web-fetch-firecrawl`（首选抓取，Firecrawl Scrape）、`web-fetch-tavily`（第二级抓取，Tavily Extract）、`web-search-tavily`（冷启动搜索）、`web-search-serper`（第二级搜索，Google 结果）、`web-search-quality`（质量自适应搜索排序 ranker）、`web-browser-playwright`（真实 Chromium，持久化登录 profile）、`llm-deepseek`、`llm-seed`（`seed`、`zhipu`、`openai` 三个路由）、`llm-openai-responses`（`openai-responses` 路由）。
 3. **Consumer**：`tool-fs`、`tool-web`、`agent-loop`。
 
 最小版本每个 seam 只有一个 provider，但调用方只依赖接口。替换 provider 时工具与 agent loop 不变。
@@ -201,7 +202,8 @@ ctx.fs.list(path)          → DirEntry[]
 ```text
 ctx.web.registerSearchProvider(provider)
 ctx.web.registerFetchProvider(provider)
-ctx.web.searchReady() / fetchReady()
+ctx.web.registerBrowserProvider(provider)
+ctx.web.searchReady() / fetchReady() / browserReady()
 ```
 
 `ctx.web` 在每次调用时解析 provider。搜索支持显式的有序降级：
@@ -232,9 +234,16 @@ provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`
 不可认证时返回 false，工具在该步隐藏。搜索的就绪检查会依次询问所有候选，任一个
 可认证即视为就绪。
 
-模型可见的 web 工具使用连字符命令名：`web-search`、`web-fetch`，以及后续的
-`web-browser`。provider 包保持 `web-<能力>-<厂商>` 命名，两者不在同一层，避免把
+模型可见的 web 工具使用连字符命令名：`web-search`、`web-fetch`、`web-browser`。
+provider 包保持 `web-<能力>-<厂商>` 命名，两者不在同一层，避免把
 模型命令与实现包混为一谈。
+
+浏览器能力刻意没有自动降级链：会话携带登录态，静默切换 provider 会丢掉登录状态。
+`browserProvider` 只配置一次，整条会话由同一个 provider 服务；`browserReady()`
+仅在“唯一可用 provider 已就绪”时返回 true，否则 `web-browser` 在该步隐藏。
+动作前的 `web/browser` waterfall 可整体拒绝一次动作，`web/browser-action` 记录每次
+尝试的会话、动作、URL、耗时与结果；频率与动作上限由工具层执行（见
+[docs/tool-catalog.md](tool-catalog.md#web-browser)）。
 
 ## 8. Composition
 
@@ -300,9 +309,9 @@ tools ── tool-executor-native
 tool-experience
 task-memory
 fs-local ── sandbox-policy, working-directory
-web ── web-fetch-http, web-search-tavily, web-search-serper, web-search-quality
+web ── web-fetch-http, web-fetch-tavily, web-fetch-firecrawl, web-search-tavily, web-search-serper, web-search-quality, web-browser-playwright
 tool-fs  → read, write, edit
-tool-web → web-search, web-fetch
+tool-web → web-search, web-fetch, web-browser
 agent
 agent-loop
 ```

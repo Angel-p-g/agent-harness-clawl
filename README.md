@@ -10,7 +10,7 @@
 
 - 一个 agent loop（turn / step 生命周期）
 - DeepSeek、豆包 Seed 与智谱 GLM 三个模型路由（后两者复用 OpenAI 兼容适配器）
-- 模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`
+- 模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`、`web-browser`
 - 会话内工具经验：结构化计数、限量 prompt 提示与同轮失败纠偏
 - 所有能力都是 Cordis 插件，可由 YAML 替换或摘除
 - profile + bundle 分层 composition，和 deepseek-harness 一样从空插件树开始装配
@@ -56,7 +56,7 @@ apps/cli
             │                     memory/tool-experience
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu, openai) + llm/llm-openai-responses
             ├─ capability seams   fs/fs-local
-            │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality
+            │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality + web/web-browser-playwright
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
 ```
 
@@ -99,7 +99,8 @@ dsh-mini/
 │   ├── web/web-search-tavily/   # Tavily Search API provider（冷启动默认）
 │   ├── web/web-search-serper/   # Serper（Google）Search API provider（第二级）
 │   ├── web/web-search-quality/  # 质量自适应搜索排序（EWMA + 检索命中归因）
-│   └── web/tool-web/            # web-search + web-fetch 工具
+│   ├── web/web-browser-playwright/ # 真实 Chromium provider（Playwright，持久化登录 profile）
+│   └── web/tool-web/            # web-search + web-fetch + web-browser 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
 ├── docs/tool-catalog.md         # 模型可见工具契约
 └── docs/roadmap.md              # 分期实现计划
@@ -120,9 +121,9 @@ tools                tool-executor-native
 tool-experience
 task-memory
 fs-local             sandbox-policy, working-directory
-web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality
+web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-browser-playwright
 tool-fs              → read, write, edit
-tool-web             → web-search, web-fetch
+tool-web             → web-search, web-fetch, web-browser
 agent
 agent-loop
 ```
@@ -218,10 +219,11 @@ pnpm dsh --list-sessions         # 列出已存会话
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
 | `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要；Tavily（Google 侧为 Serper）双后端 + 质量自适应排序 |
 | `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Firecrawl Scrape 优先、Tavily Extract 其次、本机 HTTP 兜底，返回 Markdown/纯文本 |
+| `web-browser` | `@dsh-mini/tool-web` | `ctx.web.browser` | 真实浏览器打开动态页面；按元素编号点击/输入/滚动，登录由用户亲自完成并保存 session |
 
 模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用
-`web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-fetch` 与后续的 `web-browser`
-等按同一规则管理。
+`web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-fetch`、`web-browser`
+按同一规则管理。
 
 搜索支持显式的有序后端降级。默认不启用；需要时在 profile 或用户 patch 中设置
 `web.searchFallbacks`：
@@ -265,6 +267,18 @@ provider 的失败原因。单次 fetch 默认只向模型返回前 4,000 字符
 钩子动态调整候选顺序——快速命中、结果被模型采信的后端会被提前，反复失败或产出
 垃圾来源的后端会被排后。排序只改变候选顺序，provider 的增删与调用始终由 seam 决定；
 设计细节见 [docs/web-search-backends.md](docs/web-search-backends.md)。
+
+`web-browser` 面向抓取缓存可能过期的动态页面：由 `@dsh-mini/web-browser-playwright`
+在真实 Chromium 中打开、点击、滚动，并返回带编号的可交互元素。登录、验证码与密码
+由用户在可见窗口中亲自完成，登录态保存在 `~/.dsh/browser/` 的本地 profile；模型只
+看到页面投影与“是否已登录”，不接触 Cookie。会话携带登录态，因此浏览器 provider 没有
+自动降级链，`web.browserProvider` 只配置一次（基础 bundle 为 `playwright`）。工具层
+限制同 origin 触页动作间隔（默认 3 秒）与单会话动作总数（默认 200），同一 origin
+同时只允许一个会话；`web/browser` waterfall 可整体拒绝动作，`web/browser-action`
+记录每次尝试的会话、动作、耗时与结果。首次使用需安装 Playwright 管理的 Chromium：
+`pnpm exec playwright-core install chromium`（或用 `executablePath` 指向本机 Chrome；
+未安装时该工具会在 schema 中隐藏）。合规边界与完整设计见
+[docs/web-browser.md](docs/web-browser.md)。
 
 模型请求的瞬态失败（传输错误、限流、5xx、空闲超时）由各 provider 声明的重试策略在
 adapter 内执行：默认最多重试 5 次、指数退避（500ms 起步、10s 封顶、对称抖动），且只在
