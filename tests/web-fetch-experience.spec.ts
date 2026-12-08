@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from '@dsh-mini/cordis'
+import type { Session, SessionEvent } from '@dsh-mini/session'
 import { SystemPrompt } from '@dsh-mini/system-prompt'
-import type { ToolExecution, ToolExecutionResult } from '@dsh-mini/tools'
+import type { PostToolDecision, ToolExecution, ToolExecutionResult } from '@dsh-mini/tools'
 import {
   EXPERIENCE_DISCLAIMER,
   EXPERIENCE_EXPIRE_MS,
@@ -41,6 +42,12 @@ function emitFetch(ctx: Context, url: string, result: ToolExecutionResult): void
   ctx.emit('tools/result', exec('web-fetch', url) as ToolExecution, result)
 }
 
+function correctionCount(decision: PostToolDecision): number {
+  return (decision.additionalContexts ?? [])
+    .filter(message => message.source.kind === 'web-fetch-experience')
+    .length
+}
+
 function tempStatePath(): string {
   return join(mkdtempSync(join(tmpdir(), 'dsh-fetch-experience-')), 'state.json')
 }
@@ -70,6 +77,8 @@ test('only repeated failing hosts are flagged, and evidence expires', () => {
   state.record('mixed.example', false)
 
   assert.deepEqual(state.failing().map(host => host.host), ['broken.example'])
+  assert.deepEqual(state.flaggedByFailure('flaky.example'), { ok: 0, fail: MIN_FAILURES, lastAt: clock })
+  assert.equal(state.flaggedByFailure('healthy.example'), undefined)
 
   for (let index = 0; index < MIN_FAILURES; index++) {
     tick(1_000)
@@ -164,4 +173,48 @@ test('the service persists host outcomes and restores guidance after a restart',
   await restarted.plugin(SystemPrompt, {})
   await restarted.plugin(FetchExperienceService, { statePath })
   assert.match(restarted.webFetchExperience.promptText(), /blocked\.example/u)
+})
+
+test('a threshold-crossing failure attaches one same-turn correction per turn', async () => {
+  const ctx = new Context()
+  await ctx.plugin(SystemPrompt, {})
+  await ctx.plugin(FetchExperienceService, { statePath: tempStatePath() })
+
+  const session = { id: 'session-1' } as unknown as Session
+  const agent = { session }
+  const failureResult = failure('WEB_PROVIDER_ERROR')
+  const url = 'https://blocked.example/page'
+  const invoke = async (target: string, result: ToolExecutionResult): Promise<PostToolDecision> =>
+    ctx.waterfall(
+      'tools/post-execute',
+      { name: 'web-fetch', arguments: { url: target }, agent } as unknown as ToolExecution,
+      result,
+      async () => ({ kind: 'accept' }),
+    )
+  const record = (result: ToolExecutionResult): void => {
+    ctx.emit('tools/result', { name: 'web-fetch', arguments: { url }, agent } as unknown as ToolExecution, result)
+  }
+
+  assert.equal(correctionCount(await invoke(url, failureResult)), 0, 'the first failure is not yet significant')
+  record(failureResult)
+  assert.equal(correctionCount(await invoke(url, failureResult)), 0)
+  record(failureResult)
+
+  const crossing = await invoke(url, failureResult)
+  assert.equal(correctionCount(crossing), 1)
+  assert.match(JSON.stringify(crossing.additionalContexts?.[0]?.content), /blocked\.example/u)
+  record(failureResult)
+
+  assert.equal(correctionCount(await invoke(url, failureResult)), 0, 'at most one correction per turn')
+  assert.equal(correctionCount(await invoke('https://ok.example/page', success())), 0)
+  assert.equal(correctionCount(await invoke(url, failure('WEB_ABORTED'))), 0, 'cancellations are not host evidence')
+
+  ctx.emit('session/event', session, {
+    type: 'turn/start', seq: 1, time: 0, data: { turn: 2 },
+  } as unknown as SessionEvent)
+  assert.equal(correctionCount(await invoke(url, failureResult)), 1, 'a new turn restores the correction budget')
+  ctx.emit('session/event', session, {
+    type: 'turn/end', seq: 2, time: 0, data: { turn: 2, reason: { kind: 'completed' } },
+  } as unknown as SessionEvent)
+  assert.equal(correctionCount(await invoke(url, failureResult)), 1, 'a missing turn falls back to the same budget')
 })

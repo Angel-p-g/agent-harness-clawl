@@ -835,6 +835,9 @@ importers:
       '@dsh-mini/home-paths':
         specifier: workspace:*
         version: link:../../utils/home-paths
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
       '@dsh-mini/schemastery':
         specifier: workspace:*
         version: link:../../../vendor/schemastery

@@ -1,8 +1,9 @@
 /**
  * Durable per-host web-fetch experience: remembers which domains repeatedly
- * fail to fetch and injects a short advisory section into the system prompt.
- * It observes outcomes only; provider selection and tool execution stay with
- * the web seam and tool layer.
+ * fail to fetch, injects a short advisory section into the system prompt, and
+ * attaches same-turn corrective context when a failure crosses the threshold.
+ * It observes outcomes only and never changes tool execution or provider
+ * selection; provider choice stays with the web seam.
  * @module @dsh-mini/web-fetch-experience
  */
 
@@ -10,11 +11,13 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Context, Service } from '@dsh-mini/cordis'
 import { resolveDshHome } from '@dsh-mini/home-paths'
+import { boundContextSummary, createUserMessage } from '@dsh-mini/llm'
+import type { ContextFormed } from '@dsh-mini/llm'
 import z from '@dsh-mini/schemastery'
 import type {} from '@dsh-mini/system-prompt'
-import type { ToolExecution, ToolExecutionResult } from '@dsh-mini/tools'
+import type { PostToolDecision, ToolExecution, ToolExecutionResult } from '@dsh-mini/tools'
 import { boundHost, FetchExperienceState, parsePersistedExperience } from './state.ts'
-import type { FailingHost, PersistedExperience } from './state.ts'
+import type { FailingHost, HostExperience, PersistedExperience } from './state.ts'
 
 export {
   EXPERIENCE_EXPIRE_MS,
@@ -34,6 +37,13 @@ declare module '@dsh-mini/cordis' {
   }
 }
 
+declare module '@dsh-mini/llm' {
+  interface MessageSourceMap {
+    /** Same-turn corrective context generated from per-host fetch failures. */
+    'web-fetch-experience': { kind: 'web-fetch-experience' } & ContextFormed
+  }
+}
+
 /** System-prompt section name contributed by this plugin. */
 export const EXPERIENCE_SECTION = 'web-fetch-experience'
 
@@ -42,6 +52,9 @@ export const EXPERIENCE_DISCLAIMER = '以上统计来自本机历史，仅供参
 
 /** File inside the harness home holding the learned host outcomes. */
 export const EXPERIENCE_FILE_NAME = 'web-fetch-experience.json'
+
+/** Maximum corrective contexts attached within one turn. */
+export const MAX_TURN_CORRECTIONS = 1
 
 /** Failures that say nothing about the host and must not enter its record. */
 const NON_HOST_FAILURE_CODES = new Set([
@@ -102,6 +115,12 @@ export function renderFetchExperience(hosts: readonly FailingHost[]): string {
   ].join('\n')
 }
 
+/** Same-turn correction text for one host that just crossed the threshold. */
+export function renderFetchCorrection(host: string, evidence: HostExperience): string {
+  return `web-fetch 在 ${host} 近期反复失败（失败 ${evidence.fail} 次，成功 ${evidence.ok} 次）。`
+    + `请更换来源；若页面依赖脚本渲染或需要登录，改用 web-browser。${EXPERIENCE_DISCLAIMER}`
+}
+
 /**
  * Durable fetch experience across sessions sharing the harness home. A host
  * is flagged only after repeated failures and stops being flagged once its
@@ -117,6 +136,9 @@ export class FetchExperienceService extends Service {
   private readonly state = new FetchExperienceState()
   private readonly statePath: string
 
+  /** Corrections attached so far in each session's current turn. */
+  private readonly corrections = new Map<string, number>()
+
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'webFetchExperience')
     this.statePath = config.statePath ?? join(resolveDshHome(undefined, process.env), EXPERIENCE_FILE_NAME)
@@ -131,11 +153,22 @@ export class FetchExperienceService extends Service {
       interpolate: false,
       text: () => this.promptText(),
     })
+    ctx.on('session/event', (session, event) => {
+      if (event.type === 'turn/start') {
+        this.corrections.set(String(session.id), 0)
+      } else if (event.type === 'turn/end') {
+        this.corrections.delete(String(session.id))
+      }
+    })
     ctx.on('tools/result', (exec, result) => {
       const outcome = fetchOutcome(exec, result)
       if (outcome === undefined) return
       this.state.record(outcome.host, outcome.ok)
       this.save()
+    })
+    ctx.on('tools/post-execute', async (exec, result, next) => {
+      const decision = await next()
+      return this.correct(exec, result, decision)
     })
   }
 
@@ -152,6 +185,36 @@ export class FetchExperienceService extends Service {
   /** Snapshot of every retained host, for diagnostics and tests. */
   snapshot(): PersistedExperience {
     return this.state.serialize()
+  }
+
+  private correct(
+    exec: Readonly<ToolExecution>,
+    result: Readonly<ToolExecutionResult>,
+    decision: PostToolDecision,
+  ): PostToolDecision {
+    if (!result.isError || decision.kind !== 'accept' || exec.agent === undefined) return decision
+    const outcome = fetchOutcome(exec, result)
+    if (outcome === undefined || outcome.ok) return decision
+    const evidence = this.state.flaggedByFailure(outcome.host)
+    if (evidence === undefined) return decision
+    const sessionId = String(exec.agent.session.id)
+    const corrections = this.corrections.get(sessionId) ?? 0
+    if (corrections >= MAX_TURN_CORRECTIONS) return decision
+    this.corrections.set(sessionId, corrections + 1)
+    return {
+      ...decision,
+      additionalContexts: [
+        ...decision.additionalContexts ?? [],
+        createUserMessage({
+          content: [{ type: 'text', text: renderFetchCorrection(outcome.host, evidence) }],
+          source: {
+            kind: 'web-fetch-experience',
+            form: 'notice',
+            summary: boundContextSummary(`web-fetch 失败：${outcome.host}`),
+          },
+        }),
+      ],
+    }
   }
 
   private load(): void {

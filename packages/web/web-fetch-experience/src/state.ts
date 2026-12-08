@@ -91,6 +91,19 @@ export class FetchExperienceState {
   }
 
   /**
+   * Counters as if one more failure just landed, when that failure would
+   * start flagging the host. Lets same-turn correction apply before the
+   * outcome is recorded.
+   */
+  flaggedByFailure(host: string): HostExperience | undefined {
+    const current = this.hosts.get(host)
+    const ok = current?.ok ?? 0
+    const fail = (current?.fail ?? 0) + 1
+    if (fail < MIN_FAILURES || fail <= ok) return undefined
+    return { ok, fail, lastAt: this.now() }
+  }
+
+  /**
    * Hosts worth warning the model about: repeated failures, more failures
    * than successes, and seen within the expiry window. Most failed first.
    */

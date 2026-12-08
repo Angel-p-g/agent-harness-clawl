@@ -304,8 +304,9 @@ source ./scripts/env.sh
 `@dsh-mini/web-fetch-experience` 按域名记住 `web-fetch` 的最终成败，写入
 `~/.dsh/web-fetch-experience.json`。当同一域名在 30 天内失败 ≥3 次且失败多于成功时，
 系统提示词会追加一条简短提醒，建议优先更换来源、对动态或需登录页面改用
-`web-browser`；证据超过 30 天自动过期，最多保留 200 个域名。它只消费
-`tools/result`，不改写工具行为或 provider 选择。
+`web-browser`；刚好跨过阈值的失败还会在当前轮追加一次纠偏上下文，同一轮最多一次。
+证据超过 30 天自动过期，最多保留 200 个域名。它只消费 `tools/result` 与
+`tools/post-execute`，不改写工具行为或 provider 选择。
 
 `@dsh-mini/web-browser-experience` 按 origin 记住浏览器结果：用户成功完成一次
 `login`，或 `open` 在导航阶段反复失败，都会写入 `~/.dsh/web-browser-experience.json`。

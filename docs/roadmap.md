@@ -96,4 +96,4 @@
 
 ## Phase 6 — 打磨（进行中）
 
-状态：统一错误格式与超时/取消测试已落地（各 provider 自带 deadline 预算，`tests/` 覆盖超时、取消、重试路径）；TUI REPL 与 `--once` 输出已实现；任务记忆已落地（`memory/task-memory`：`/feedback yes|no` 把带来源与更新时间的经验写回 `~/.dsh/memory`，带符号阈值与 30 天 TTL 防止错误经验被强化，`/memory list|clear` 管控）；跨会话 web 经验已落地（搜索后端的质量分持久化并按时间衰减恢复；`web-fetch-experience` 按域名记住抓取失败并在 30 天窗口内注入提示；`web-browser-experience` 按 origin 记住登录态与打开失败）。剩余：端到端 smoke test（mock LLM server）；文档补齐：插件作者指南、加一个 tool 的 cookbook（`docs/cordis-tutorial.md` 覆盖了 Cordis 机制，但还不是面向本仓库的插件作者指南）。
+状态：统一错误格式与超时/取消测试已落地（各 provider 自带 deadline 预算，`tests/` 覆盖超时、取消、重试路径）；TUI REPL 与 `--once` 输出已实现；任务记忆已落地（`memory/task-memory`：`/feedback yes|no` 把带来源与更新时间的经验写回 `~/.dsh/memory`，带符号阈值与 30 天 TTL 防止错误经验被强化，`/memory list|clear` 管控）；跨会话 web 经验已落地（搜索后端的质量分持久化并按时间衰减恢复；`web-fetch-experience` 按域名记住抓取失败并在 30 天窗口内注入提示、跨过阈值时同轮纠偏；`web-browser-experience` 按 origin 记住登录态与打开失败）。剩余：端到端 smoke test（mock LLM server）；文档补齐：插件作者指南、加一个 tool 的 cookbook（`docs/cordis-tutorial.md` 覆盖了 Cordis 机制，但还不是面向本仓库的插件作者指南）。
