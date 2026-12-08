@@ -92,6 +92,7 @@ interface BrowserSession {
 - **流程**：模型调用 `action: login` → provider 在有头窗口中打开登录页（无头会话会在同一持久化 profile 上重启为有头）→ 用户完成手机号/验证码等验证 → provider 检测到 cookie 数变化或页面跳转 → 返回"已登录 <域名>"。等待有超时（工具 `browserLoginTimeoutMs` 与插件 `loginTimeoutMs` 取较小值，默认 5 分钟），超时返回未登录状态。
 - **存储**：登录态由 Chromium 持久化 profile 保存，目录为 `profileDir/<profile>`（默认 `~/.dsh/browser/<session 名>`，`session` 缺省为 `default`）。工具把会话名映射为 profile 名，因此不同会话名有各自独立的登录态，`default` 会话的登录在多次运行间复用；Chromium 对同一 profile 只允许一个活动会话，同名并发会报 provider 错误。profile 目录含 cookie 与 localStorage 的 Chromium 本地存储文件，等同浏览器用户数据目录，部署方需按敏感本地数据保护；模型可见文本只有"已登录/未登录"，永远看不到 cookie/token 原文。当前实现未额外接入 credentials 加密，配置与磁盘权限即保护边界。
 - **隔离与清除**：按 profile 名隔离；`close` 不清除档案（登录态要复用）。清除登录态需先关闭会话，再删除对应 profile 目录。
+- **跨会话经验**：`web-browser-experience` 按 origin 记录成功登录次数、最近登录时间与打开失败计数，写入 `~/.dsh/web-browser-experience.json`；不保存 cookie、token 或任何字段内容。30 天内登录过的 origin 与反复打开失败的 origin 会以简短提示进入系统提示词，提示同时声明登录态可能已过期，需以页面为准。证据 30 天过期，最多保留 200 个 origin。
 - **无显示环境**：`login` 需要能呈现窗口的桌面环境；headless 服务器上该动作会因无法启动有头窗口而失败并如实报错，不提供"导出 cookie 导入"之类的旁路。
 
 ## 5. 限速与策略（工具层硬限制）
@@ -149,6 +150,7 @@ interface BrowserSession {
 - seam：browser provider 注册/去重、`listProviders().browser`、按 `browserProvider` 选择、`browserReady()` 的三种 false 情形。
 - provider：真实 Chromium 依赖本机安装，未安装时 `ready()` 为 false；行为测试统一由 fake provider 驱动。
 - 会话档案：登录后 profile 持久化与复用属于 Playwright 自身行为，未单独自动化测试；`login` 的等待/超时逻辑由 fake session 覆盖。
+- `tests/web-browser-experience.spec.ts`：origin 归因（仅 `open`/`login`）、登录与打开失败阈值、30 天过期、快照恢复、prompt 注入与重启恢复。
 
 ## 9. 明确不做的事
 

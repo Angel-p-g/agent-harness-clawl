@@ -56,7 +56,7 @@ apps/cli
             │                     memory/tool-experience
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu, openai) + llm/llm-openai-responses
             ├─ capability seams   fs/fs-local
-            │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality + web/web-fetch-experience + web/web-browser-playwright
+            │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality + web/web-fetch-experience + web/web-browser-playwright + web/web-browser-experience
             └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
 ```
 
@@ -101,6 +101,7 @@ dsh-mini/
 │   ├── web/web-search-quality/  # 质量自适应搜索排序（EWMA + 检索命中归因）
 │   ├── web/web-fetch-experience/ # 跨会话按域名的抓取失败经验与 prompt 提醒
 │   ├── web/web-browser-playwright/ # 真实 Chromium provider（Playwright，持久化登录 profile）
+│   ├── web/web-browser-experience/ # 跨会话按 origin 的登录态与打开失败经验
 │   └── web/tool-web/            # web-search + web-evidence + web-fetch + web-browser 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
 ├── docs/tool-catalog.md         # 模型可见工具契约
@@ -122,7 +123,7 @@ tools                tool-executor-native
 tool-experience
 task-memory
 fs-local             sandbox-policy, working-directory
-web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-fetch-experience, web-browser-playwright
+web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-fetch-experience, web-browser-playwright, web-browser-experience
 tool-fs              → read, write, edit
 tool-web             → web-search, web-evidence, web-fetch, web-browser
 agent
@@ -305,6 +306,12 @@ source ./scripts/env.sh
 系统提示词会追加一条简短提醒，建议优先更换来源、对动态或需登录页面改用
 `web-browser`；证据超过 30 天自动过期，最多保留 200 个域名。它只消费
 `tools/result`，不改写工具行为或 provider 选择。
+
+`@dsh-mini/web-browser-experience` 按 origin 记住浏览器结果：用户成功完成一次
+`login`，或 `open` 在导航阶段反复失败，都会写入 `~/.dsh/web-browser-experience.json`。
+30 天内登录过的 origin 会提示模型优先用 `web-browser` 访问受限内容；反复打开失败的
+origin 会提示可能限制自动化。这里只保存 origin 与计数，不保存 cookie、token 或任何
+字段内容；提示同时声明登录态可能已过期。
 
 `web-browser` 面向抓取缓存可能过期的动态页面：由 `@dsh-mini/web-browser-playwright`
 在真实 Chromium 中打开、点击、滚动，并返回带编号的可交互元素。登录、验证码与密码

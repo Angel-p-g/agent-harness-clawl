@@ -305,6 +305,11 @@
         profileDir: ~/.dsh/browser
         headless: false
 
+    # Remembers which origins have a saved sign-in and which repeatedly fail
+    # to open; injects a short advisory section, never credentials.
+    - id: web-browser-experience
+      name: '@dsh-mini/web-browser-experience'
+
     # --- model-facing tools -------------------------------------------------
     - id: tool-fs
       name: '@dsh-mini/tool-fs'

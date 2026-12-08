@@ -179,6 +179,9 @@ importers:
       '@dsh-mini/web':
         specifier: workspace:*
         version: link:../../web/web
+      '@dsh-mini/web-browser-experience':
+        specifier: workspace:*
+        version: link:../../web/web-browser-experience
       '@dsh-mini/web-browser-playwright':
         specifier: workspace:*
         version: link:../../web/web-browser-playwright
@@ -789,6 +792,24 @@ importers:
       '@dsh-mini/cordis':
         specifier: workspace:*
         version: link:../../../vendor/cordis
+
+  packages/web/web-browser-experience:
+    devDependencies:
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/home-paths':
+        specifier: workspace:*
+        version: link:../../utils/home-paths
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      '@dsh-mini/system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@dsh-mini/tools':
+        specifier: workspace:*
+        version: link:../../core/tools
 
   packages/web/web-browser-playwright:
     dependencies:
