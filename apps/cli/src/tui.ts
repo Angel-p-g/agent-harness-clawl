@@ -945,9 +945,17 @@ export class ToolView implements Component {
   }
 }
 
+/**
+ * Visible reasoning budget, in characters. Reasoning models can emit thousands
+ * of characters per step; the block is a live progress cue, not the transcript,
+ * so keep a readable preview and report how much was left out.
+ */
+export const REASONING_PREVIEW_CHARS = 320
+
 /** Streaming reasoning kept on screen, rendered dim above the answer. */
 export class ReasoningView implements Component {
   private text = ''
+  private hidden = 0
   private streaming = true
   private endedAt: number | undefined
   private readonly startedAt = Date.now()
@@ -958,7 +966,13 @@ export class ReasoningView implements Component {
   ) {}
 
   push(delta: string): void {
-    this.text += delta
+    const room = Math.max(0, REASONING_PREVIEW_CHARS - this.text.length)
+    if (delta.length <= room) {
+      this.text += delta
+      return
+    }
+    this.text += delta.slice(0, room)
+    this.hidden += delta.length - room
   }
 
   finish(): void {
@@ -984,7 +998,12 @@ export class ReasoningView implements Component {
     const bodyWidth = Math.max(1, contentWidth - 4)
     const body = wrapText(stripToolPayloads(this.text).trim(), bodyWidth)
     const lines = body.map(line => cell(`  ${this.palette.faint(`│ ${line}`)}`))
-    if (this.streaming) lines[lines.length - 1] = cell(`  ${this.palette.faint(`│ ${body.at(-1)}`)}${this.palette.accent('▍')}`)
+    if (this.streaming && body.length > 0) {
+      lines[body.length - 1] = cell(`  ${this.palette.faint(`│ ${body.at(-1)}`)}${this.palette.accent('▍')}`)
+    }
+    if (this.hidden > 0) {
+      lines.push(cell(`  ${this.palette.faint(`│ … 已省略 ${this.hidden} 字`)}`))
+    }
     return [header, ...lines]
   }
 

@@ -411,6 +411,19 @@ test('a failed fetch lets the answer name the unreadable source', async (t) => {
   assert.match(assistantTexts(events).at(-1) ?? '', /https:\/\/example\.com\/blocked/u)
 })
 
+test('inline reasoning is not scanned as the final answer', async (t) => {
+  const model = await startFakeModel([
+    textReply('<think>我将调用 web-search 重新查询。</think>基于已有信息，答案是 42。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t)
+
+  assert.equal(model.requests.length, 1, 'the promise inside reasoning must not trigger the answer guard')
+  assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 0)
+  assert.match(assistantTexts(events).at(-1) ?? '', /答案是 42/u)
+})
+
 test('a deferred answer is withheld and the model is forced to act', async (t) => {
   const model = await startFakeModel([
     textReply('建议调用 web-fetch 获取正文，需要进一步验证。'),

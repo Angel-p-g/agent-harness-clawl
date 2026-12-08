@@ -206,7 +206,7 @@ adapter.prepare(modelSelection) → PreparedCall
 PreparedCall.stream(messages, tools, signal) → AsyncIterable<StreamChunk>
 ```
 
-`StreamChunk` 统一表达文本增量、推理增量、工具调用增量、usage 与结束原因。三种消息协议各由一个 adapter 映射：`llm-deepseek` 映射 Anthropic Messages；`llm-seed` 映射 OpenAI Chat Completions，基础 bundle 用同一插件加载 `seed`（豆包）、`zhipu`（智谱 GLM）与 `openai` 三个 provider 路由；`llm-openai-responses` 映射 OpenAI Responses（`openai-responses` 路由）。业务代码与 agent-loop 只依赖 `ctx.llm` 的统一 seam，切换模型服务是 bundle 配置里换一行 `provider` / `baseURL` 的事。GLM-Z1 有时会把完整的 choice 对象（含 `finish_reason: "tool_calls"` 与 `tool_calls`）序列化进 `delta.content`；`llm-seed` 会识别并恢复为正常的 tool call，避免 wire JSON 进入会话和 TUI。
+`StreamChunk` 统一表达文本增量、推理增量、工具调用增量、usage 与结束原因。三种消息协议各由一个 adapter 映射：`llm-deepseek` 映射 Anthropic Messages；`llm-seed` 映射 OpenAI Chat Completions，基础 bundle 用同一插件加载 `seed`（豆包）、`zhipu`（智谱 GLM）与 `openai` 三个 provider 路由；`llm-openai-responses` 映射 OpenAI Responses（`openai-responses` 路由）。业务代码与 agent-loop 只依赖 `ctx.llm` 的统一 seam，切换模型服务是 bundle 配置里换一行 `provider` / `baseURL` 的事。GLM-Z1 有时会把完整的 choice 对象（含 `finish_reason: "tool_calls"` 与 `tool_calls`）序列化进 `delta.content`；`llm-seed` 会识别并恢复为正常的 tool call，避免 wire JSON 进入会话和 TUI。GLM-Z1 还会把推理内联在正文的 `<think>` 标签里；`llm-seed` 在流式翻译时把它拆成独立的 reasoning 块（标签可跨 chunk 拆分），回答守卫只看到真正的回答文本，历史请求也不重放上一轮的推理。
 
 ### FS seam
 

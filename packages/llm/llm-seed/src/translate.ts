@@ -95,7 +95,6 @@ const EMBEDDED_START = /^\{\s*"(?:index|finish_reason|tool_calls|choices|id|delt
  */
 function embeddedToolCalls(
   content: string,
-  keepPrefix: boolean,
 ): { text: string; calls: EmbeddedToolCall[] } | undefined {
   let cursor = 0
   while (cursor < content.length) {
@@ -110,7 +109,7 @@ function embeddedToolCalls(
     const calls = embeddedCalls(content.slice(start, end + 1))
     const visible = content.slice(0, start) + content.slice(end + 1)
     if (calls !== undefined && /^[\s>]*$/u.test(visible)) {
-      return { text: keepPrefix ? visible : '', calls }
+      return { text: '', calls }
     }
     cursor = end + 1
   }
@@ -174,6 +173,71 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+const THINK_OPEN = /<(?:think|thinking|reasoning)(?:\s[^>]*)?>/iu
+const THINK_CLOSE = /<\/(?:think|thinking|reasoning)\s*>/iu
+
+/** Partial-tag prefixes that must stay buffered until the next chunk decides. */
+const TAG_PREFIXES = new Set<string>(['<', '</'])
+for (const name of ['think', 'thinking', 'reasoning']) {
+  for (let end = 1; end <= name.length; end++) {
+    TAG_PREFIXES.add(`<${name.slice(0, end)}`)
+    TAG_PREFIXES.add(`</${name.slice(0, end)}`)
+  }
+  TAG_PREFIXES.add(`<${name} `)
+  TAG_PREFIXES.add(`</${name} `)
+}
+const MAX_TAG_PREFIX = 12
+
+function partialTagLength(text: string): number {
+  for (let length = Math.min(text.length, MAX_TAG_PREFIX); length > 0; length--) {
+    const suffix = text.slice(-length).toLowerCase()
+    if (suffix.startsWith('<') && TAG_PREFIXES.has(suffix)) return length
+  }
+  return 0
+}
+
+interface InlinePart {
+  readonly type: 'text' | 'reasoning'
+  readonly text: string
+}
+
+/**
+ * Split inline `<think>` (also `<thinking>` / `<reasoning>`) sections from the
+ * answer channel. GLM-Z1 emits its reasoning this way, and a tag may be split
+ * across SSE chunks: hold back only a trailing partial tag so ordinary text and
+ * embedded tool-call JSON still stream through in one piece.
+ */
+class InlineThinkSplitter {
+  private buffer = ''
+  private mode: 'text' | 'reasoning' = 'text';
+
+  *push(content: string): Generator<InlinePart> {
+    this.buffer += content
+    for (;;) {
+      const pattern = this.mode === 'text' ? THINK_OPEN : THINK_CLOSE
+      const match = pattern.exec(this.buffer)
+      if (match !== null) {
+        if (match.index > 0) yield { type: this.mode, text: this.buffer.slice(0, match.index) }
+        this.buffer = this.buffer.slice(match.index + match[0].length)
+        this.mode = this.mode === 'text' ? 'reasoning' : 'text'
+        continue
+      }
+      const emit = this.buffer.length - partialTagLength(this.buffer)
+      if (emit <= 0) return
+      yield { type: this.mode, text: this.buffer.slice(0, emit) }
+      this.buffer = this.buffer.slice(emit)
+      return
+    }
+  }
+
+  flush(): InlinePart | undefined {
+    if (this.buffer.length === 0) return undefined
+    const part = { type: this.mode, text: this.buffer }
+    this.buffer = ''
+    return part
+  }
+}
+
 /**
  * Translate decoded provider events into the Harness stream protocol.
  * @param events - framed, decoded provider events in arrival order.
@@ -199,6 +263,64 @@ export async function* translate(
     return block
   }
 
+  const appendReasoning = (text: string): StreamChunk[] => {
+    if (reasoningBlock === undefined) {
+      reasoningBlock = open({ type: 'reasoning', text })
+      return [
+        { type: 'block-start', index: reasoningBlock.index, blockType: 'reasoning' },
+        { type: 'reasoning-delta', index: reasoningBlock.index, text },
+      ]
+    }
+    reasoningBlock.content.text += text
+    return [{ type: 'reasoning-delta', index: reasoningBlock.index, text }]
+  }
+
+  const appendText = (text: string): StreamChunk[] => {
+    const embedded = embeddedToolCalls(text)
+    if (embedded === undefined) {
+      if (textBlock === undefined) {
+        textBlock = open({ type: 'text', text })
+        return [
+          { type: 'block-start', index: textBlock.index, blockType: 'text' },
+          { type: 'text-delta', index: textBlock.index, text },
+        ]
+      }
+      textBlock.content.text += text
+      return [{ type: 'text-delta', index: textBlock.index, text }]
+    }
+    const chunks: StreamChunk[] = []
+    if (embedded.text.length > 0) {
+      if (textBlock === undefined) {
+        textBlock = open({ type: 'text', text: '' })
+        chunks.push({ type: 'block-start', index: textBlock.index, blockType: 'text' })
+      }
+      textBlock.content.text += embedded.text
+      chunks.push({ type: 'text-delta', index: textBlock.index, text: embedded.text })
+    }
+    for (const call of embedded.calls) {
+      let block = toolBlocks.get(call.index)
+      if (block === undefined) {
+        block = open({ type: 'tool-call', id: ToolCallId(call.id), name: call.name, arguments: '' })
+        toolBlocks.set(call.index, block)
+        chunks.push({ type: 'block-start', index: block.index, blockType: 'tool-call' })
+        chunks.push({ type: 'tool-call-delta', index: block.index, id: block.content.id, name: block.content.name, argumentsDelta: '' })
+      } else {
+        if (call.id !== block.content.id) return malformed('tool call id changed mid-stream')
+        if (call.name !== block.content.name) return malformed('tool name changed mid-stream')
+      }
+      if (call.arguments.length > 0) {
+        block.json += call.arguments
+        chunks.push({ type: 'tool-call-delta', index: block.index, id: block.content.id, argumentsDelta: call.arguments })
+      }
+    }
+    return chunks
+  }
+
+  const emitPart = (part: InlinePart): StreamChunk[] =>
+    part.type === 'reasoning' ? appendReasoning(part.text) : appendText(part.text)
+
+  const inline = new InlineThinkSplitter()
+
   for await (const event of events) {
     if (event === DONE) break
     if (event.usage !== undefined && event.usage !== null) usage = usageOf(event.usage)
@@ -214,53 +336,14 @@ export async function* translate(
         ? delta.reasoning_content
         : typeof delta.reasoning === 'string' ? delta.reasoning : undefined
       if (reasoning !== undefined && reasoning.length > 0) {
-        if (reasoningBlock === undefined) {
-          reasoningBlock = open({ type: 'reasoning', text: '' })
-          yield { type: 'block-start', index: reasoningBlock.index, blockType: 'reasoning' }
-        }
-        reasoningBlock.content.text += reasoning
-        yield { type: 'reasoning-delta', index: reasoningBlock.index, text: reasoning }
+        for (const chunk of appendReasoning(reasoning)) yield chunk
       }
       const content = delta.content
       if (content !== undefined && content !== null) {
         if (typeof content !== 'string') return malformed('delta.content must be a string')
         if (content.length > 0) {
-          const embedded = embeddedToolCalls(
-            content,
-            textBlock !== undefined && /<\/(?:think|thinking|reasoning)$/iu.test(textBlock.content.text),
-          )
-          if (embedded !== undefined) {
-            if (embedded.text.length > 0) {
-              if (textBlock === undefined) {
-                textBlock = open({ type: 'text', text: '' })
-                yield { type: 'block-start', index: textBlock.index, blockType: 'text' }
-              }
-              textBlock.content.text += embedded.text
-              yield { type: 'text-delta', index: textBlock.index, text: embedded.text }
-            }
-            for (const call of embedded.calls) {
-              let block = toolBlocks.get(call.index)
-              if (block === undefined) {
-                block = open({ type: 'tool-call', id: ToolCallId(call.id), name: call.name, arguments: '' })
-                toolBlocks.set(call.index, block)
-                yield { type: 'block-start', index: block.index, blockType: 'tool-call' }
-                yield { type: 'tool-call-delta', index: block.index, id: block.content.id, name: block.content.name, argumentsDelta: '' }
-              } else {
-                if (call.id !== block.content.id) return malformed('tool call id changed mid-stream')
-                if (call.name !== block.content.name) return malformed('tool name changed mid-stream')
-              }
-              if (call.arguments.length > 0) {
-                block.json += call.arguments
-                yield { type: 'tool-call-delta', index: block.index, id: block.content.id, argumentsDelta: call.arguments }
-              }
-            }
-          } else {
-            if (textBlock === undefined) {
-              textBlock = open({ type: 'text', text: '' })
-              yield { type: 'block-start', index: textBlock.index, blockType: 'text' }
-            }
-            textBlock.content.text += content
-            yield { type: 'text-delta', index: textBlock.index, text: content }
+          for (const part of inline.push(content)) {
+            for (const chunk of emitPart(part)) yield chunk
           }
         }
       }
@@ -304,6 +387,10 @@ export async function* translate(
     }
   }
 
+  const tail = inline.flush()
+  if (tail !== undefined) {
+    for (const chunk of emitPart(tail)) yield chunk
+  }
   if (finish === undefined) throw new LlmError(`${label} stream ended without a finish reason`, 'STREAM_CLOSED')
   if (blocks.length === 0 && finish.kind === 'stop') throw new LlmError(`${label} returned no content`, 'EMPTY_RESPONSE')
   for (const block of blocks) {

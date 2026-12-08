@@ -210,7 +210,7 @@ test('translate recovers tool calls embedded in content', async () => {
   ])
 })
 
-test('translate preserves a split think-tag close before an embedded tool call', async () => {
+test('translate splits a split think-tag close from an embedded tool call', async () => {
   const embedded = JSON.stringify({
     index: 0,
     finish_reason: 'tool_calls',
@@ -231,10 +231,38 @@ test('translate preserves a split think-tag close before an embedded tool call',
     DONE,
   ]))
 
+  const reasoning = chunks
+    .filter(chunk => chunk.type === 'reasoning-delta')
+    .map(chunk => chunk.text)
+    .join('')
   let text = ''
   for (const chunk of chunks) if (chunk.type === 'text-delta') text += chunk.text
-  assert.equal(text, '<think>想</think>\n')
+  assert.equal(reasoning, '想')
+  assert.equal(text, '')
+  assert.ok(chunks.some(chunk => chunk.type === 'block-end' && chunk.block.type === 'reasoning' && chunk.block.text === '想'))
   assert.ok(chunks.some(chunk => chunk.type === 'block-end' && chunk.block.type === 'tool-call'))
+})
+
+test('translate separates inline thinking from the answer across chunks', async () => {
+  const chunks = await collect(eventStream([
+    { choices: [{ delta: { content: '<th' } }] },
+    { choices: [{ delta: { content: 'ink>先想</thi' } }] },
+    { choices: [{ delta: { content: 'nk>答案' } }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    DONE,
+  ]))
+
+  const reasoning = chunks
+    .filter(chunk => chunk.type === 'reasoning-delta')
+    .map(chunk => chunk.text)
+    .join('')
+  const text = chunks
+    .filter(chunk => chunk.type === 'text-delta')
+    .map(chunk => chunk.text)
+    .join('')
+  assert.equal(reasoning, '先想')
+  assert.equal(text, '答案')
+  assert.deepEqual(chunks.filter(chunk => chunk.type === 'block-end').map(chunk => chunk.block.type), ['reasoning', 'text'])
 })
 
 const CONTENT_FILTER_NOTICE = '[提示] 当前模型的安全策略拦截了本次回答（可能涉及敏感词），请修改问题或切换模型。'

@@ -6,7 +6,7 @@ import { bootProfile } from '../apps/cli/src/boot.ts'
 import { parseArgs } from '../apps/cli/src/args.ts'
 import { displayWidth, stripAnsi, truncate } from '../apps/cli/src/format.ts'
 import { createEditorTheme, createMarkdownTheme, createPalette } from '../apps/cli/src/theme.ts'
-import { ReasoningView, ToolView, BannerView } from '../apps/cli/src/tui.ts'
+import { REASONING_PREVIEW_CHARS, ReasoningView, ToolView, BannerView } from '../apps/cli/src/tui.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
 
 test('parseArgs defaults to the headless profile', () => {
@@ -75,6 +75,17 @@ test('reasoning streams dim above the answer and stays visible', () => {
   assert.match(settled[0]!, /^ {2}├─ 🤔 \[思考\]\s*$/u)
   assert.ok(settled[1]!.includes('│ 先分析问题'))
   assert.ok(!settled.join('\n').includes('▍'))
+})
+
+test('long reasoning renders only a preview and reports the omitted text', () => {
+  const palette = createPalette('none')
+  const view = new ReasoningView(palette, false)
+  view.push('想'.repeat(REASONING_PREVIEW_CHARS + 500))
+  view.finish()
+
+  const text = view.render(60).map(stripAnsi).join('\n')
+  assert.ok(text.includes('│ … 已省略 500 字'))
+  assert.equal(text.split('想').length - 1, REASONING_PREVIEW_CHARS)
 })
 
 test('tool calls format arguments and summarize the result size', () => {
@@ -146,7 +157,7 @@ test('bootProfile starts every plugin and resolves agent tools', async () => {
       assert.match(suffix, /Escape hatch/u)
       assert.match(suffix, /认输机制/u)
       assert.match(suffix, /未能找到该信息的明确来源/u)
-      assert.match(suffix, /Re-fetching a URL you already\s+fetched is blocked/u)
+      assert.match(suffix, /Re-fetching a URL you already\s+read is blocked/u)
       assert.match(suffix, /Keep internal reasoning short/u)
 
       const handle = await ctx.agents.create({
