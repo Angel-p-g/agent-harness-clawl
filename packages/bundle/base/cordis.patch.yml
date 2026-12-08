@@ -344,3 +344,8 @@
       name: '@dsh-mini/agent-loop'
       config:
         maxParallelToolCalls: 12
+
+    # Bounded evidence-only child agents: the `subagent` tool creates a child
+    # session with web tools only and returns a structured, sourced report.
+    - id: subagent
+      name: '@dsh-mini/subagent'

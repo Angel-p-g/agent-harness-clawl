@@ -1,6 +1,6 @@
 # 工具契约
 
-当前模型可见工具：`read`、`write`、`edit`、`plan`、`web-search`、`web-evidence`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
+当前模型可见工具：`read`、`write`、`edit`、`plan`、`subagent`、`web-search`、`web-evidence`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
 
 web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search`、
 `web-evidence`、`web-fetch` 与 `web-browser`。provider 包名仍按
@@ -83,6 +83,40 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 ```
 
 规范化返回值：`{ steps, completed, total }`。执行期拒绝空列表或超过 20 步、空标题或超过 120 字符、未知状态以及多个 `in_progress`。计划写入 `~/.dsh/plans/<session>.json`，并通过 `PLAN_POLICY` section 把策略与当前清单（`[ ]`/`[~]`/`[x]`）注入每一步的提示词。工具只记录工作状态，不自动执行步骤；若本轮更新过计划却带着未完成步骤结束，插件会经 `agent/turn-stopping` 提醒一次（每轮最多一次）。
+
+## `subagent`
+
+由 `@dsh-mini/subagent` 注册。把一次聚焦的取证任务交给独立子 Agent；子 Agent 有独立 session，继承父级的 provider/model，只能使用 web 工具，不能写文件、建立计划或继续派发。
+
+参数：
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task": {
+      "type": "string",
+      "description": "The evidence question or research task, including any constraints on sources and time."
+    }
+  },
+  "required": ["task"],
+  "additionalProperties": false
+}
+```
+
+规范化返回值：
+
+```json
+{
+  "status": "submitted",
+  "report": "证据支持的结论",
+  "findings": [{ "claim": "一条可核实的事实", "source": "https://example.com/source" }],
+  "gaps": ["未能核实的点"],
+  "sessionId": "dsh-sub-..."
+}
+```
+
+子 Agent 必须调用 scoped 的 `submit_evidence` 提交 `summary`、`findings`（最多 12 条，`claim` 与 `source` 均必填）和 `gaps`（最多 12 条）；该调用结束子 turn。未提交时 `status` 为 `unsubmitted`，`report` 回退为子 Agent 最后一条回答，`findings` 与 `gaps` 为空。`task` 最长 2000 字符，`summary` 最长 6000 字符，回退报告最长 6000 字符。运行预算默认 8 个 step、120 秒，超限取消子 Agent 并返回错误；父工具取消会同步取消子 Agent。插件配置 `maxSteps` / `timeoutMs` 可覆盖预算。子会话按普通 session 持久化，带 `parentSession`、`origin: subagent` 与 `delegationDepth`，达到深度上限后不能再派发。
 
 ## `web-search`
 

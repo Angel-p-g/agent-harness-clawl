@@ -112,7 +112,10 @@ export class PlanService extends Service {
       name: PLAN_SECTION,
       order: ctx.systemPrompt.getSectionOrder('PLAN_POLICY'),
       interpolate: false,
-      text: context => context.agent === undefined ? PLAN_POLICY_TEXT : this.promptText(context.agent.session),
+      text: context => {
+        if (context.agent?.session.header.origin === 'subagent') return ''
+        return context.agent === undefined ? PLAN_POLICY_TEXT : this.promptText(context.agent.session)
+      },
     })
     ctx.on('session/event', (session, event) => {
       if (event.type !== 'turn/start' && event.type !== 'turn/end') return

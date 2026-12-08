@@ -102,6 +102,30 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
 
+  packages/agent/subagent:
+    devDependencies:
+      '@dsh-mini/agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@dsh-mini/system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@dsh-mini/tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+
   packages/attachment/attachment:
     devDependencies:
       '@dsh-mini/brand':
@@ -158,6 +182,9 @@ importers:
       '@dsh-mini/session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
+      '@dsh-mini/subagent':
+        specifier: workspace:*
+        version: link:../../agent/subagent
       '@dsh-mini/system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt

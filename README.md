@@ -58,7 +58,7 @@ apps/cli
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu, openai) + llm/llm-openai-responses
             ├─ capability seams   fs/fs-local
             │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality + web/web-fetch-experience + web/web-browser-playwright + web/web-browser-experience
-            └─ model-facing tools fs/tool-fs, web/tool-web, core/tool-executor-native
+            └─ model-facing tools fs/tool-fs, web/tool-web, agent/subagent, core/tool-executor-native
 ```
 
 Cordis 插件树是唯一的运行时结构。CLI 只负责选择 profile、按层叠加 patch、启动 loader；所有产品行为都在插件行里。
@@ -78,6 +78,7 @@ dsh-mini/
 │   ├── core/tool-executor-native/ # 进程内工具执行器
 │   ├── core/agent/              # Agent 接口、注册表、agent/* 事件
 │   ├── core/agent-loop/         # 默认驱动器：turn/step 状态机
+│   ├── agent/subagent/          # 子 Agent 定向取证：subagent 工具、受限工具集与会话隔离
 │   ├── session/session-projection/ # 从事件流投影会话状态
 │   ├── session/session-persistence/ # 持久化服务定义（抽象 seam）
 │   ├── session/session-persistence-jsonl/ # 本地 JSONL 会话存储后端
@@ -238,6 +239,15 @@ source ./scripts/env.sh
 - **同轮提醒**：如果模型在本轮更新过计划、却带着未完成步骤准备结束，`agent/turn-stopping` 会注入一条提醒并再跑一步（每轮最多一次），促使它完成剩余步骤或先修订计划。未在本轮触碰过的计划不会打扰新任务。
 - **边界**：只维护计划，不自动执行步骤；提醒只延长本轮一个 step，不会形成重试循环。是否建计划由模型按任务复杂度判断。
 
+## 子 Agent 定向取证
+
+`@dsh-mini/subagent` 让主 Agent 把一次聚焦的核实任务交给独立的子 Agent，避免主对话被中间检索过程占满：
+
+- **隔离**：每次调用创建独立 session（`dsh-sub-*`，元数据带 `parentSession`、`origin: subagent`、`delegationDepth`），继承主 Agent 的 provider/model，结束后销毁运行句柄但保留会话记录供审计。
+- **受限能力**：子 Agent 只保留 `web-search`、`web-evidence`、`web-fetch`、`web-browser`，隐藏 `plan` 与所有文件写入工具；`delegationDepth` 达到上限后不能再派生子 Agent。
+- **结构化返回**：子 Agent 必须调用 scoped 的 `submit_evidence`，提交 `summary`、带 `source` 的 `findings` 与 `gaps`，该调用结束其 turn；未提交时回退为它最后一条回答并标记 `unsubmitted`。
+- **预算**：默认最多 8 个 step、120 秒；超限会取消子 Agent 并向主 Agent 返回错误，不把半成品当作证据。主 Agent 只看到最终报告与来源，不继承子会话的完整对话。
+
 ## 工具面
 
 | 工具 | 由谁注册 | 依赖 seam | 说明 |
@@ -246,6 +256,7 @@ source ./scripts/env.sh
 | `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
 | `plan` | `@dsh-mini/plan` | `ctx.systemPrompt` | 维护有序任务计划；每次全量替换，当前清单注入每一步的提示词 |
+| `subagent` | `@dsh-mini/subagent` | `ctx.agents` | 派发一个受限的取证子 Agent，返回带来源的结构化证据 |
 | `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要；Tavily（Google 侧为 Serper）双后端 + 质量自适应排序 |
 | `web-evidence` | `@dsh-mini/tool-web` | `ctx.web.search` + `ctx.web.fetch` | 一次调用完成定向搜索与页面读取，只返回围绕查询词的有限摘录和引用 |
 | `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Firecrawl Scrape 优先、Tavily Extract 其次、本机 HTTP 兜底，返回 Markdown/纯文本 |

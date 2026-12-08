@@ -177,6 +177,17 @@ model tool_call
 - 计划按 session 写入 `<harness home>/plans/<session>.json`，原子保存、首次读取时 lazy 加载；损坏文件视为空计划，磁盘不可写时只保留进程内状态。它不自动执行步骤。
 - `agent/turn-stopping` 上有一个完成度提醒：仅当本轮更新过计划、且仍有非 `done` 步骤时，通过 `agent.steer()` 注入一条未完成清单并再跑一步（每轮最多一次）；计划未被本轮触碰时不提醒，避免上一个任务的残留清单干扰新任务。该提醒只延长本轮一个 step，不能形成重试循环。
 
+### 子 Agent 定向取证
+
+`agent/subagent` 让主 Agent 把一次聚焦的取证任务交给独立子 Agent：
+
+- `subagent` 工具用 `ctx.agents.create()` 创建子 session，元数据写入 `parentSession`、`origin: 'subagent'` 与 `delegationDepth`（父级 + 1）；子 Agent 继承主 Agent 当前的 provider/model。
+- `setup` 阶段通过 `agentCtx.tools.restrict({ allow })` 只保留已注册的 `web-search`、`web-evidence`、`web-fetch`、`web-browser`，隐藏 `plan`、文件工具与其他全局工具；scoped 注册的 `submit_evidence` 不受全局限制影响，是子 Agent 的退出通道。
+- 子 Agent 的 prompt section 声明“只取证、不写文件、不再派发”，要求先用搜索找到候选来源、再读取正文核对，最后调用 `submit_evidence` 提交 `summary`、带 `source` 的 `findings` 与 `gaps`；该工具调用 `concludeTurn()` 结束子 turn。
+- 预算由插件配置：默认 8 个 `step/start` 与 120 秒，超限通过 `agent.cancel({ kind: 'parent' })` 中止并向主 Agent 报错；父工具的 `exec.signal` 取消会同步取消子 Agent。
+- 主 Agent 只收到结构化结果（未提交时回退为子 Agent 最后一条回答并标记 `unsubmitted`），不继承子会话的完整对话；子会话仍按普通 session 持久化，便于审计。
+- 子 session 的 `origin` 会让 `plan` 的 prompt section 返回空：计划策略只属于主 Agent。
+
 ## 7. Capability seams
 
 一个 seam 由三种角色组成：
@@ -347,9 +358,10 @@ tool-fs  → read, write, edit
 tool-web → web-search, web-evidence, web-fetch, web-browser
 agent
 agent-loop
+subagent
 ```
 
-`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`plan` 注册 `plan` 工具并把按会话的计划写入 `~/.dsh/plans/<session>.json`，同时把策略与当前清单注入 `PLAN_POLICY` prompt section，并在本轮更新过的计划留下未完成步骤时通过 `agent/turn-stopping` 提醒一次。`web-search-quality` 把每个搜索后端的质量分写入 `~/.dsh/web-search-quality.json`，重启后按时间衰减恢复；`web-fetch-experience` 把按域名的抓取成败写入 `~/.dsh/web-fetch-experience.json`，30 天过期，并在失败跨过阈值时附加同轮纠偏；`web-browser-experience` 把按 origin 的登录与打开失败经验写入 `~/.dsh/web-browser-experience.json`，同样 30 天过期。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`plan` 注册 `plan` 工具并把按会话的计划写入 `~/.dsh/plans/<session>.json`，同时把策略与当前清单注入 `PLAN_POLICY` prompt section，并在本轮更新过的计划留下未完成步骤时通过 `agent/turn-stopping` 提醒一次。`subagent` 注册 `subagent` 工具，按需创建只带 web 工具的子 session，并返回带来源的结构化证据；子 Agent 的运行预算与取消随父工具调用传递。`web-search-quality` 把每个搜索后端的质量分写入 `~/.dsh/web-search-quality.json`，重启后按时间衰减恢复；`web-fetch-experience` 把按域名的抓取成败写入 `~/.dsh/web-fetch-experience.json`，30 天过期，并在失败跨过阈值时附加同轮纠偏；`web-browser-experience` 把按 origin 的登录与打开失败经验写入 `~/.dsh/web-browser-experience.json`，同样 30 天过期。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 
@@ -357,7 +369,7 @@ agent-loop
 
 - Web / 桌面 / ACP（交互式 TUI 已实现）
 - MCP 与外部工具协议
-- subagent、agent team、workflow
+- agent team、workflow（单层、只取证的子 Agent 已实现；没有多层编排或团队共享状态）
 - 上下文压缩、token meter、session title
 - 跨会话工具经验、LLM 蒸馏与自动改参（当前工具经验仅进程内、结构化、提示级）
 - 跨进程会话写锁（JSONL 后端只在进程内保证单写者）
@@ -377,6 +389,7 @@ core/session ← session/session-persistence ← session/session-persistence-jso
 core/tools ← memory/tool-experience
 core/tools ← memory/task-memory
 core/tools ← memory/plan
+core/agent ← agent/subagent
                                                         ↑
 llm/llm ← llm/llm-deepseek, llm/llm-seed, llm/llm-openai-responses │
 fs/fs ← fs/fs-local ← fs/tool-fs ────────────────────────┤
