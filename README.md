@@ -194,6 +194,19 @@ pnpm dsh --list-sessions         # 列出已存会话
 
 限制：单写者互斥只在进程内生效，不支持两个 `dsh-mini` 进程同时写同一个会话。异常退出时，最后一条未写完的记录会在下次写打开时被丢弃，已完整的记录保留。
 
+### Trace 分析
+
+`scripts/trace-report.ts` 只读聚合会话日志，用于判断成本来自工具回灌还是上下文重复发送：
+
+```sh
+source ./scripts/env.sh
+./.local/node/bin/node --import tsx scripts/trace-report.ts
+./.local/node/bin/node --import tsx scripts/trace-report.ts --top 20 --json
+./.local/node/bin/node --import tsx scripts/trace-report.ts dsh-xxxx   # 单个会话，也可传 .jsonl 路径
+```
+
+报告包含输入/输出 token、每步平均输入、工具结果字符分位数与最大值、重复抓取的 URL/查询、错误分类、轮内上下文增长，以及按输入 token 排序的会话。`--dir` 可覆盖默认的 `~/.dsh/sessions`。分析过程不修改日志。
+
 ## 工具经验（会话内）
 
 `@dsh-mini/tool-experience` 只在当前进程内按会话记录工具经验，不写入 `~/.dsh`。每条记录只包含工具名、最后一次失败的错误类型/码、固定模板生成的 ≤50 字建议，以及成功/失败计数；取消不计入经验，也不保存参数、工具结果或错误原文。
