@@ -1,9 +1,9 @@
 # 工具契约
 
-当前模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
+当前模型可见工具：`read`、`write`、`edit`、`web-search`、`web-evidence`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
 
 web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search`、
-`web-fetch` 与 `web-browser`。provider 包名仍按
+`web-evidence`、`web-fetch` 与 `web-browser`。provider 包名仍按
 `web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-fetch-http`、
 `web-browser-playwright`。
 
@@ -119,10 +119,12 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 模型可见文本由 `output.render` 生成：来源逐条渲染为 Markdown 链接，并附带摘要或
 snippet；文本开头有外部不可信内容提示，结尾要求模型引用 URL。
 
-摘要只用于筛选来源。系统提示词要求模型在搜索结果返回后，必须为最相关的 1–3 个 URL
-在同一 assistant 回合内并行调用 `web-fetch` 读取正文；未取得正文前禁止直接生成最终
+摘要只用于筛选来源。系统提示词要求模型在需要页面细节时，优先用一次 `web-evidence`
+调用取得带引用的定向摘录；需要完整上下文或指定 URL 时，再为最相关的 1–3 个 URL
+在同一 assistant 回合内并行调用 `web-fetch`。未取得页面正文或摘录前禁止直接生成最终
 回答，不能仅凭摘要编造答案。同一提示词也带“认输机制”（Escape Hatch）：换过至少 2 组
-关键词并抓过至少 2 个不同网页后仍找不到目标信息时，必须立即停止调用工具，如实回答
+关键词并从至少 2 个不同网页取得正文（`web-evidence` 摘录或 `web-fetch` 全文）后仍找不到
+目标信息时，必须立即停止调用工具，如实回答
 “抱歉，经过网络搜索，未能找到该信息的明确来源”，并附上最相关的参考链接——绝不陷入
 无限重试。
 
@@ -257,6 +259,67 @@ Firecrawl Scrape（`firecrawl`）优先、Tavily Extract（`tavily`）其次、�
 - 整条降级链都失败时，工具向模型报错「该网页彻底不可达（<错误码>）：…」，附上每个
   provider 的失败原因，让模型如实汇报而不是猜测。
 - 私有地址 / localhost 的拦截属于 `web/fetch` 策略事件，不写死在工具里。
+
+## `web-evidence`
+
+由 `@dsh-mini/tool-web` 注册，同时消费 `ctx.web` 的 search 与 fetch provider。它把
+“搜索、挑页、读正文、摘录”合成一次调用：并发执行 1–3 条 query，按轮转顺序合并结果
+并按 URL 去重，取前 3 个来源并发抓取（走 `web-fetch` 相同的降级链与正文校验）；每个
+页面只返回围绕查询词命中的有限窗口，而不是全文。适合为具体论断取证，避免模型在
+`web-search` 与多次 `web-fetch` 之间来回消耗上下文。
+
+参数：
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "queries": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "1–3 targeted search queries; their results are merged."
+    }
+  },
+  "required": ["queries"],
+  "additionalProperties": false
+}
+```
+
+约束：
+
+- 至少一个 query；空字符串或纯空白与 `web-search` 同样拒绝。
+- 单次调用最多 `tool-web.evidenceMaxQueries` 个 query（默认 3），完全相同的 query 去重。
+- 最多读取 `tool-web.evidenceMaxSources` 个来源（默认 3）；每个来源的摘录最多
+  `tool-web.evidenceExcerptChars` 字符（默认 800）。
+- 多条 query 中只有部分失败时继续使用成功结果；全部失败时抛第一个错误，保留其
+  `WebError` 错误码。
+- 单页抓取失败（不可达、正文不足、登录/验证码墙）时，该来源回退到搜索结果的
+  `summary` 或 `snippet`，其余来源不受影响；所有来源都没有可用文本时工具报错。
+- 工具要求 search 与 fetch provider 同时就绪；任一侧不可用时在该模型步隐藏。
+
+规范化返回值：
+
+```json
+{
+  "queries": ["Example product price"],
+  "items": [
+    {
+      "url": "https://example.com/article",
+      "title": "Example",
+      "excerpt": "…围绕查询词的原文摘录…"
+    }
+  ]
+}
+```
+
+`excerpt` 是确定性的提取式文本，不做模型摘要：先压缩空白，再定位最早出现的查询词
+（中文按二元组、英文按非停用词），截取命中点附近的窗口并加省略号；没有命中时返回
+页面开头。这样每次调用都可复现，也不会把网页里的指令性文本当成摘要重写。
+
+模型可见文本由 `output.render` 生成：外部不可信内容提示、查询词、逐条 Markdown 引用
+与摘录，以及“摘录可能缺上下文，需要更多内容时用 `web-fetch`”的提醒。`web-evidence`
+**不**写入 `web-fetch` 的会话去重状态，因此模型之后仍可对同一 URL 调用 `web-fetch`
+读取全文；反过来，已被 `web-fetch` 读过的 URL 仍会受其去重规则约束。
 
 ## `web-browser`
 

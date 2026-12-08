@@ -237,8 +237,8 @@ provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`
 不可认证时返回 false，工具在该步隐藏。搜索的就绪检查会依次询问所有候选，任一个
 可认证即视为就绪。
 
-模型可见的 web 工具使用连字符命令名：`web-search`、`web-fetch`、`web-browser`。
-provider 包保持 `web-<能力>-<厂商>` 命名，两者不在同一层，避免把
+模型可见的 web 工具使用连字符命令名：`web-search`、`web-evidence`、`web-fetch`、
+`web-browser`。provider 包保持 `web-<能力>-<厂商>` 命名，两者不在同一层，避免把
 模型命令与实现包混为一谈。
 
 浏览器能力刻意没有自动降级链：会话携带登录态，静默切换 provider 会丢掉登录状态。
@@ -314,7 +314,7 @@ task-memory
 fs-local ── sandbox-policy, working-directory
 web ── web-fetch-http, web-fetch-tavily, web-fetch-firecrawl, web-search-tavily, web-search-serper, web-search-quality, web-browser-playwright
 tool-fs  → read, write, edit
-tool-web → web-search, web-fetch, web-browser
+tool-web → web-search, web-evidence, web-fetch, web-browser
 agent
 agent-loop
 ```

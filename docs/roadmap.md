@@ -85,7 +85,7 @@
 - `web/web-fetch-firecrawl`：Firecrawl v2 Scrape API 映射，基础 bundle 的首选抓取 provider。
 - `web/web-fetch-tavily`：Tavily Extract API 映射，基础 bundle 的第二级抓取 provider。
 - `web/web-search-tavily`：Tavily Search API 映射，基础 bundle 的默认搜索 provider。
-- `web/tool-web`：`web-search` / `web-fetch` schema、渲染、结构化错误。
+- `web/tool-web`：`web-search` / `web-evidence` / `web-fetch` schema、渲染、结构化错误。
 - `web/*` 事件的默认策略（禁止私有地址等）。
 
 验收：

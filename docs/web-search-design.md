@@ -31,7 +31,7 @@
 ## 2. 分层与目录
 
 ```text
-tool-web                模型可见的 web-search / web-fetch
+tool-web                模型可见的 web-search / web-evidence / web-fetch
    │  schema、参数校验、结果裁剪、展示
    ▼
 ctx.web                  provider 注册表、选择规则、就绪检查、maxResults 兜底

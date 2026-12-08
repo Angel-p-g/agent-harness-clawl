@@ -157,7 +157,7 @@ export const WEB_FETCH_UNREACHABLE_PREFIX = '该网页彻底不可达'
  * (head-only source cut, conversion failure). A page can pass either check
  * while failing the other.
  */
-function hasSufficientContent(result: WebFetchResult): boolean {
+export function hasSufficientContent(result: WebFetchResult): boolean {
   return fetchBodyTextLength(result.body) >= WEB_FETCH_MIN_CONTENT_CHARS
     && renderedBodyTextLength(result.body) >= WEB_FETCH_MIN_CONTENT_CHARS
 }
@@ -285,7 +285,7 @@ function decodeHtmlEntities(text: string): string {
 }
 
 /** Visible page text with tags, comments, and non-content elements removed. */
-function fetchBodyVisibleText(body: WebFetchBody): string {
+export function fetchBodyVisibleText(body: WebFetchBody): string {
   return body.kind === 'html' ? decodeHtmlEntities(body.content
     .replace(NON_CONTENT_HTML, ' ')
     .replace(HTML_COMMENT, ' ')

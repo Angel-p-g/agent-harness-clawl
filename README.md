@@ -10,7 +10,7 @@
 
 - 一个 agent loop（turn / step 生命周期）
 - DeepSeek、豆包 Seed 与智谱 GLM 三个模型路由（后两者复用 OpenAI 兼容适配器）
-- 模型可见工具：`read`、`write`、`edit`、`web-search`、`web-fetch`、`web-browser`
+- 模型可见工具：`read`、`write`、`edit`、`web-search`、`web-evidence`、`web-fetch`、`web-browser`
 - 会话内工具经验：结构化计数、限量 prompt 提示与同轮失败纠偏
 - 所有能力都是 Cordis 插件，可由 YAML 替换或摘除
 - profile + bundle 分层 composition，和 deepseek-harness 一样从空插件树开始装配
@@ -100,7 +100,7 @@ dsh-mini/
 │   ├── web/web-search-serper/   # Serper（Google）Search API provider（第二级）
 │   ├── web/web-search-quality/  # 质量自适应搜索排序（EWMA + 检索命中归因）
 │   ├── web/web-browser-playwright/ # 真实 Chromium provider（Playwright，持久化登录 profile）
-│   └── web/tool-web/            # web-search + web-fetch + web-browser 工具
+│   └── web/tool-web/            # web-search + web-evidence + web-fetch + web-browser 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
 ├── docs/tool-catalog.md         # 模型可见工具契约
 └── docs/roadmap.md              # 分期实现计划
@@ -123,7 +123,7 @@ task-memory
 fs-local             sandbox-policy, working-directory
 web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-browser-playwright
 tool-fs              → read, write, edit
-tool-web             → web-search, web-fetch, web-browser
+tool-web             → web-search, web-evidence, web-fetch, web-browser
 agent
 agent-loop
 ```
@@ -231,11 +231,12 @@ source ./scripts/env.sh
 | `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
 | `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要；Tavily（Google 侧为 Serper）双后端 + 质量自适应排序 |
+| `web-evidence` | `@dsh-mini/tool-web` | `ctx.web.search` + `ctx.web.fetch` | 一次调用完成定向搜索与页面读取，只返回围绕查询词的有限摘录和引用 |
 | `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Firecrawl Scrape 优先、Tavily Extract 其次、本机 HTTP 兜底，返回 Markdown/纯文本 |
 | `web-browser` | `@dsh-mini/tool-web` | `ctx.web.browser` | 真实浏览器打开动态页面；按元素编号点击/输入/滚动，登录由用户亲自完成并保存 session |
 
 模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用
-`web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-fetch`、`web-browser`
+`web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-evidence`、`web-fetch`、`web-browser`
 按同一规则管理。
 
 搜索支持显式的有序后端降级。默认不启用；需要时在 profile 或用户 patch 中设置
@@ -276,6 +277,15 @@ source ./scripts/env.sh
 返回同一正文（镜像页、AMP 版、重定向到同一落地页）也会被正文指纹拦截，避免模型把
 同一篇内容读两遍。
 
+`web-evidence` 把“搜索 → 挑页 → 读正文 → 摘录”合成一次调用，面向只缺一段具体证据的
+查询。它并发执行 1–3 条定向 query，按轮转顺序合并、按 URL 去重，取前 3 个来源并发
+抓取；每页用确定性规则提取围绕最早命中的查询词的有限窗口（默认 800 字符），不以
+模型摘要替代原文。单页抓取失败时回退到搜索摘要/snippet，某个来源被墙不会丢掉其余
+证据。输出带 URL 引用与“摘录是提取式、可能缺上下文”的提示；模型需要更多上下文时仍可
+再用 `web-fetch` 读取全文，`web-evidence` 不写入 `web-fetch` 的会话去重状态。它要求搜索
+与抓取 provider 同时就绪，否则在该步隐藏。实现见
+[docs/tool-catalog.md](docs/tool-catalog.md#web-evidence)。
+
 `web-search` 同样支持显式的有序 provider 降级。基础 bundle 配置为
 `searchProvider: tavily` + `searchFallbacks: [serper]` + `searchOrder: quality`：
 冷启动由 `@dsh-mini/web-search-tavily`（Tavily Search，需 `TAVILY_API_KEY`）承担，
@@ -304,7 +314,8 @@ adapter 内执行：默认最多重试 5 次、指数退避（500ms 起步、10s
 尚未向会话输出任何内容时重试，绝不重复推送已产生的流式内容；策略可用 `retryPolicy`
 配置按 provider 覆盖。
 
-基础 bundle 的 persona 要求复杂实体查询至少执行 2–3 次不同关键词的 `web-search`；
+基础 bundle 的 persona 要求复杂实体查询至少执行 2–3 次不同关键词的 `web-search` 或
+`web-evidence`；
 agent-loop 还会拦截只含“建议调用 / 需要进一步验证”等推诿措辞的最终回答：该回答只记为
 `assistant/attempt`，不进入会话正文；系统向模型注入同一轮的纠偏消息，要求它立即执行工具。
 “未能获取 / 无法获取”这类失败汇报只在整轮没有执行过任何工具调用时才拦截——已经调用过工具

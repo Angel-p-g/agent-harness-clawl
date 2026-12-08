@@ -1,10 +1,11 @@
 /**
- * Model-facing `web-search`, `web-fetch`, and `web-browser` tools over `ctx.web`. This package owns schemas,
+ * Model-facing `web-search`, `web-evidence`, `web-fetch`, and `web-browser` tools over `ctx.web`. This package owns schemas,
  * validation, prompt guidance, limits, and presentation, never concrete providers. Enablement
  * controls tool registration; an enabled tool remains visible when its provider is unavailable
  * and fails with a structured error at execution time. A model step does not admit
  * `web-search` or `web-fetch` while `ctx.web.searchReady()` or `ctx.web.fetchReady()`
- * reports that the selected provider cannot authenticate for that step's chat route, and
+ * reports that the selected provider cannot authenticate for that step's chat route,
+ * does not admit `web-evidence` unless both are ready, and
  * does not admit `web-browser` while `ctx.web.browserReady()` is false.
  * @module @dsh-mini/tool-web
  */
@@ -14,6 +15,12 @@ import z from '@dsh-mini/schemastery'
 import type {} from '@dsh-mini/web'
 import { applyWebSearchTool, WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, WEB_SEARCH_SUMMARY_MAX_CHARS } from './search.ts'
 import { applyWebFetchTool } from './fetch.ts'
+import {
+  applyWebEvidenceTool,
+  WEB_EVIDENCE_EXCERPT_CHARS,
+  WEB_EVIDENCE_MAX_QUERIES,
+  WEB_EVIDENCE_MAX_SOURCES,
+} from './evidence.ts'
 import {
   applyWebBrowserTool,
   DEFAULT_BROWSER_LOGIN_TIMEOUT_MS,
@@ -44,6 +51,16 @@ export {
   WEB_FETCH_MIN_CONTENT_CHARS,
 } from './fetch.ts'
 export type { WebFetchArgs, WebFetchMeta, WebFetchPageKind } from './fetch.ts'
+export {
+  applyWebEvidenceTool,
+  extractEvidenceExcerpt,
+  formatEvidenceOutput,
+  presentEvidenceCall,
+  WEB_EVIDENCE_EXCERPT_CHARS,
+  WEB_EVIDENCE_MAX_QUERIES,
+  WEB_EVIDENCE_MAX_SOURCES,
+} from './evidence.ts'
+export type { WebEvidenceItem, WebEvidenceOutput } from './evidence.ts'
 export {
   applyWebBrowserTool,
   DEFAULT_BROWSER_LOGIN_TIMEOUT_MS,
@@ -79,6 +96,8 @@ export interface Config {
   search?: boolean
   /** Register `web-fetch`. Defaults to true. */
   fetch?: boolean
+  /** Register `web-evidence`. Defaults to true. */
+  evidence?: boolean
   /** Register `web-browser`. Defaults to true; the tool stays hidden while no browser provider is usable. */
   browser?: boolean
   /** Upper bound on sources returned by one `web-search` call. Defaults to 10. */
@@ -87,6 +106,12 @@ export interface Config {
   searchMaxQueries?: number
   /** Cap on each source summary in `web-search` output, in characters. Defaults to 800. */
   searchSummaryMaxChars?: number
+  /** Upper bound on targeted queries in one `web-evidence` call. Defaults to 3. */
+  evidenceMaxQueries?: number
+  /** Upper bound on pages read and returned by one `web-evidence` call. Defaults to 3. */
+  evidenceMaxSources?: number
+  /** Cap on each cited excerpt in `web-evidence` output, in characters. Defaults to 800. */
+  evidenceExcerptChars?: number
   /** Cooperative timeout budget (ms) for `web-fetch`. Defaults to 30000. */
   fetchTimeoutMs?: number
   /** Cooperative timeout budget (ms) for `web-search`. Defaults to 30000. */
@@ -108,10 +133,14 @@ export interface Config {
 export const Config: z<Config> = z.object({
   search: z.boolean().default(true),
   fetch: z.boolean().default(true),
+  evidence: z.boolean().default(true),
   browser: z.boolean().default(true),
   searchMaxResults: z.number().default(WEB_SEARCH_MAX_RESULTS),
   searchMaxQueries: z.number().default(WEB_SEARCH_MAX_QUERIES),
   searchSummaryMaxChars: z.number().default(WEB_SEARCH_SUMMARY_MAX_CHARS),
+  evidenceMaxQueries: z.number().default(WEB_EVIDENCE_MAX_QUERIES),
+  evidenceMaxSources: z.number().default(WEB_EVIDENCE_MAX_SOURCES),
+  evidenceExcerptChars: z.number().default(WEB_EVIDENCE_EXCERPT_CHARS),
   fetchTimeoutMs: z.number().default(DEFAULT_WEB_TOOL_TIMEOUT_MS),
   searchTimeoutMs: z.number().default(DEFAULT_WEB_TOOL_TIMEOUT_MS),
   fetchMaxOutputChars: z.number().default(DEFAULT_FETCH_MAX_OUTPUT_CHARS),
@@ -148,6 +177,9 @@ export function apply(ctx: Context, config: Config): void {
   assertPositiveInteger('searchMaxResults', resolved.searchMaxResults)
   assertPositiveInteger('searchMaxQueries', resolved.searchMaxQueries)
   assertPositiveInteger('searchSummaryMaxChars', resolved.searchSummaryMaxChars)
+  assertPositiveInteger('evidenceMaxQueries', resolved.evidenceMaxQueries)
+  assertPositiveInteger('evidenceMaxSources', resolved.evidenceMaxSources)
+  assertPositiveInteger('evidenceExcerptChars', resolved.evidenceExcerptChars)
   assertPositiveInteger('fetchTimeoutMs', resolved.fetchTimeoutMs)
   assertPositiveInteger('searchTimeoutMs', resolved.searchTimeoutMs)
   assertPositiveInteger('fetchMaxOutputChars', resolved.fetchMaxOutputChars)
@@ -162,6 +194,15 @@ export function apply(ctx: Context, config: Config): void {
     )
   }
   if (resolved.fetch) applyWebFetchTool(ctx, resolved.fetchTimeoutMs, resolved.fetchMaxOutputChars)
+  if (resolved.evidence) {
+    applyWebEvidenceTool(
+      ctx,
+      resolved.evidenceMaxQueries,
+      resolved.evidenceMaxSources,
+      resolved.evidenceExcerptChars,
+      resolved.fetchTimeoutMs,
+    )
+  }
   if (resolved.browser) {
     applyWebBrowserTool(
       ctx,

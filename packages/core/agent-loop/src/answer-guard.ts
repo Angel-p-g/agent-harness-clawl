@@ -22,7 +22,7 @@ export const MAX_ANSWER_GUARD_RETRIES = 2
 export const ANSWER_GUARD_EXHAUSTED_MESSAGE = '模型多次只给出“建议调用/需要进一步验证”之类的回答，却没有实际执行工具调用；已停止本轮，请重试或更换模型。'
 
 /** Exact instruction sent back when an answer punts to the user. */
-export const ANSWER_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你上一段回答只是建议或计划，并没有真正解决问题。请立刻执行你刚才提到的工具调用，不要直接回答用户，也不要把这条提醒当成用户反馈来回应或道歉。需要信息时重新执行 web-search（换用不同关键词、加引号、换同义词或拆分词语），或调用 web-fetch 查看正文，至少尝试两种不同来源后再给出结论。'
+export const ANSWER_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你上一段回答只是建议或计划，并没有真正解决问题。请立刻执行你刚才提到的工具调用，不要直接回答用户，也不要把这条提醒当成用户反馈来回应或道歉。需要信息时重新执行 web-search 或 web-evidence（换用不同关键词、加引号、换同义词或拆分词语），或调用 web-fetch 查看正文，至少尝试两种不同来源后再给出结论。'
 
 /** The one honest disclosure the prompt explicitly sanctions after failed fetches. */
 const SANCTIONED_DISCLOSURE = '由于网站限制，无法获取该网页正文'

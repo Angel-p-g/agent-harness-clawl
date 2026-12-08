@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { Context } from '@dsh-mini/cordis'
+import type { ToolDefinition, ToolRegistrationOptions, ToolRunContext } from '@dsh-mini/tools'
+import type { WebFetchResult, WebSearchResult, WebSearchSource } from '@dsh-mini/web'
+import {
+  applyWebEvidenceTool,
+  extractEvidenceExcerpt,
+  formatEvidenceOutput,
+} from '../packages/web/tool-web/src/index.ts'
+import type { WebEvidenceOutput } from '../packages/web/tool-web/src/index.ts'
+
+function searchResult(sources: readonly WebSearchSource[]): WebSearchResult {
+  return { sources, truncated: false }
+}
+
+function page(url: string, content: string): WebFetchResult {
+  return { url, statusCode: 200, body: { kind: 'text', content }, truncated: false }
+}
+
+function setup(options: {
+  readonly search: (query: string) => Promise<WebSearchResult>
+  readonly fetch: (url: string) => Promise<WebFetchResult>
+  readonly searchReady?: () => Promise<boolean>
+  readonly fetchReady?: () => Promise<boolean>
+}): { tool: ToolDefinition; when: ToolRegistrationOptions['when'] } {
+  const tools: ToolDefinition[] = []
+  let when: ToolRegistrationOptions['when']
+  const ctx = {
+    systemPrompt: {
+      getSectionOrder: () => 0,
+      section: () => () => {},
+    },
+    tools: {
+      get: () => undefined,
+      register: (tool: ToolDefinition, options?: ToolRegistrationOptions) => {
+        tools.push(tool)
+        when = options?.when
+        return () => {}
+      },
+    },
+    web: {
+      search: (request: { query: string }) => options.search(request.query),
+      fetch: (request: { url: string }) => options.fetch(request.url),
+      searchReady: options.searchReady ?? (async () => true),
+      fetchReady: options.fetchReady ?? (async () => true),
+    },
+  } as unknown as Context
+  applyWebEvidenceTool(ctx, 3, 3, 800, 30_000)
+  const [tool] = tools
+  assert.ok(tool !== undefined)
+  return { tool, when }
+}
+
+function exec(): ToolRunContext {
+  return { signal: new AbortController().signal } as unknown as ToolRunContext
+}
+
+const SOURCES: WebSearchSource[] = [
+  { url: 'https://a.example/one', title: 'A', summary: 'alpha summary' },
+  { url: 'https://b.example/two', title: 'B', summary: 'beta summary' },
+]
+
+test('searches, reads top pages, and returns query-focused cited excerpts', async () => {
+  const fetched: string[] = []
+  const { tool } = setup({
+    search: async () => searchResult(SOURCES),
+    fetch: async (url) => {
+      fetched.push(url)
+      const content = url.includes('/one')
+        ? `${'intro '.repeat(80)}the alpha beta evidence is here ${'tail '.repeat(80)}`
+        : `${'lead '.repeat(80)}beta and alpha appear later ${'end '.repeat(80)}`
+      return page(url, content)
+    },
+  })
+
+  const result = await tool.execute({ queries: ['alpha', 'beta'] }, exec()) as WebEvidenceOutput
+
+  assert.deepEqual(fetched, ['https://a.example/one', 'https://b.example/two'])
+  assert.equal(result.items.length, 2)
+  assert.match(result.items[0]?.excerpt ?? '', /alpha beta/u)
+  assert.ok((result.items[0]?.excerpt.length ?? 0) <= 800)
+
+  const text = formatEvidenceOutput(result)
+  assert.match(text, /\[A\]\(https:\/\/a\.example\/one\)/u)
+  assert.match(text, /Evidence for: alpha; beta/u)
+})
+
+test('falls back to the search summary when a page cannot be fetched', async () => {
+  const { tool } = setup({
+    search: async () => searchResult([SOURCES[0] as WebSearchSource]),
+    fetch: async () => { throw new Error('blocked') },
+  })
+
+  const result = await tool.execute({ queries: ['alpha'] }, exec()) as WebEvidenceOutput
+
+  assert.equal(result.items.length, 1)
+  assert.equal(result.items[0]?.url, 'https://a.example/one')
+  assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
+})
+
+test('falls back to the search summary when a page is a login wall', async () => {
+  const { tool } = setup({
+    search: async () => searchResult([SOURCES[0] as WebSearchSource]),
+    fetch: async url => page(url, '请先登录，登录后查看完整内容。'.repeat(40)),
+  })
+
+  const result = await tool.execute({ queries: ['alpha'] }, exec()) as WebEvidenceOutput
+
+  assert.equal(result.items.length, 1)
+  assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
+})
+
+test('rethrows the first search failure when every query fails', async () => {
+  const { tool } = setup({
+    search: async () => { throw new Error('search exploded') },
+    fetch: async url => page(url, 'unused'),
+  })
+
+  await assert.rejects(tool.execute({ queries: ['alpha'] }, exec()), /search exploded/u)
+})
+
+test('is admitted only when both search and fetch are ready', async () => {
+  const activation = { modelSelection: { provider: 'tavily' }, signal: new AbortController().signal }
+  const { when: ready } = setup({
+    search: async () => searchResult([]),
+    fetch: async url => page(url, 'unused'),
+  })
+  const { when: searchOnly } = setup({
+    search: async () => searchResult([]),
+    fetch: async url => page(url, 'unused'),
+    fetchReady: async () => false,
+  })
+
+  assert.equal(await ready?.(activation as never), true)
+  assert.equal(await searchOnly?.(activation as never), false)
+})
+
+test('centers excerpts on the earliest query term and bounds their length', () => {
+  const text = `${'filler '.repeat(200)}NEEDLE in the middle ${'padding '.repeat(200)}`
+  const excerpt = extractEvidenceExcerpt(text, ['needle'], 200)
+
+  assert.ok(excerpt.includes('NEEDLE'))
+  assert.ok(excerpt.length <= 200)
+  assert.ok(excerpt.startsWith('…') || excerpt.endsWith('…'))
+
+  const cjk = `${'前言'.repeat(200)}目标信息出现在这里${'结尾'.repeat(200)}`
+  assert.match(extractEvidenceExcerpt(cjk, ['目标信息'], 120), /目标信息/u)
+  assert.match(extractEvidenceExcerpt('short page', ['missing'], 800), /^short page$/u)
+})
