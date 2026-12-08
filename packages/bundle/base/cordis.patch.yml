@@ -207,6 +207,11 @@
     - id: task-memory
       name: '@dsh-mini/task-memory'
 
+    # Main-agent task planning: one ordered checklist per session, injected
+    # into every step and persisted under ~/.dsh/plans/<session>.json.
+    - id: plan
+      name: '@dsh-mini/plan'
+
     # --- filesystem seam ----------------------------------------------------
     # Basic file sandbox: reads are bounded to the launch cwd and writes to the
     # session workspace. `sandbox-policy` supplies the per-session mode; keep

@@ -140,6 +140,9 @@ importers:
       '@dsh-mini/llm-seed':
         specifier: workspace:*
         version: link:../../llm/llm-seed
+      '@dsh-mini/plan':
+        specifier: workspace:*
+        version: link:../../memory/plan
       '@dsh-mini/sandbox-policy':
         specifier: workspace:*
         version: link:../../sandbox/sandbox-policy
@@ -533,6 +536,30 @@ importers:
       '@dsh-mini/util-values':
         specifier: workspace:*
         version: link:../../utils/values
+
+  packages/memory/plan:
+    devDependencies:
+      '@dsh-mini/agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@dsh-mini/cordis':
+        specifier: workspace:*
+        version: link:../../../vendor/cordis
+      '@dsh-mini/home-paths':
+        specifier: workspace:*
+        version: link:../../utils/home-paths
+      '@dsh-mini/schemastery':
+        specifier: workspace:*
+        version: link:../../../vendor/schemastery
+      '@dsh-mini/session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@dsh-mini/system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@dsh-mini/tools':
+        specifier: workspace:*
+        version: link:../../core/tools
 
   packages/memory/task-memory:
     devDependencies:

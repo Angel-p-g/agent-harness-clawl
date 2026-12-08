@@ -38,6 +38,7 @@
     "@dsh-mini/llm-deepseek": "workspace:*",
     "@dsh-mini/llm-openai-responses": "workspace:*",
     "@dsh-mini/llm-seed": "workspace:*",
+    "@dsh-mini/plan": "workspace:*",
     "@dsh-mini/sandbox-policy": "workspace:*",
     "@dsh-mini/scope": "workspace:*",
     "@dsh-mini/session": "workspace:*",

@@ -1,0 +1,39 @@
+{
+  "name": "@dsh-mini/plan",
+  "version": "0.1.0-alpha.0",
+  "description": "Model-facing task plan with per-session persistence and prompt guidance",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src"
+  ],
+  "peerDependencies": {
+    "@dsh-mini/agent": "workspace:*",
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/home-paths": "workspace:*",
+    "@dsh-mini/schemastery": "workspace:*",
+    "@dsh-mini/session": "workspace:*",
+    "@dsh-mini/system-prompt": "workspace:*",
+    "@dsh-mini/tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@dsh-mini/agent": "workspace:*",
+    "@dsh-mini/cordis": "workspace:*",
+    "@dsh-mini/home-paths": "workspace:*",
+    "@dsh-mini/schemastery": "workspace:*",
+    "@dsh-mini/session": "workspace:*",
+    "@dsh-mini/system-prompt": "workspace:*",
+    "@dsh-mini/tools": "workspace:*"
+  }
+}

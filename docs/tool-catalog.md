@@ -1,6 +1,6 @@
 # 工具契约
 
-当前模型可见工具：`read`、`write`、`edit`、`web-search`、`web-evidence`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
+当前模型可见工具：`read`、`write`、`edit`、`plan`、`web-search`、`web-evidence`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
 
 web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search`、
 `web-evidence`、`web-fetch` 与 `web-browser`。provider 包名仍按
@@ -52,6 +52,37 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 ```
 
 模型可见文本由 `output.render` 生成，建议带行号。文件不存在、无权限、是目录等基础设施错误抛异常，由注册表转成 `isError`。
+
+## `plan`
+
+由 `@dsh-mini/plan` 注册。维护当前会话的有序任务计划；每次调用传入完整步骤列表并全量替换，适合预计 3 步以上的多步任务。
+
+参数：
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "steps": {
+      "type": "array",
+      "description": "The complete plan, 1–20 steps. Replaces the previous list.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "description": "One short, actionable step." },
+          "status": { "type": "string", "enum": ["pending", "in_progress", "done"] }
+        },
+        "required": ["title", "status"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["steps"],
+  "additionalProperties": false
+}
+```
+
+规范化返回值：`{ steps, completed, total }`。执行期拒绝空列表或超过 20 步、空标题或超过 120 字符、未知状态以及多个 `in_progress`。计划写入 `~/.dsh/plans/<session>.json`，并通过 `PLAN_POLICY` section 把策略与当前清单（`[ ]`/`[~]`/`[x]`）注入每一步的提示词。工具只记录工作状态，不自动执行步骤，也不阻塞 turn 结束。
 
 ## `web-search`
 

@@ -54,6 +54,7 @@ apps/cli
             │                     session/session-projection, session/working-directory
             │                     session/session-persistence-jsonl
             │                     memory/tool-experience
+            │                     memory/plan
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu, openai) + llm/llm-openai-responses
             ├─ capability seams   fs/fs-local
             │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality + web/web-fetch-experience + web/web-browser-playwright + web/web-browser-experience
@@ -82,6 +83,7 @@ dsh-mini/
 │   ├── session/session-persistence-jsonl/ # 本地 JSONL 会话存储后端
 │   ├── session/working-directory/  # 会话工作目录与模型可见变更
 │   ├── memory/tool-experience/  # 会话内工具经验、限量 prompt 提示与同轮纠偏
+│   ├── memory/plan/             # 主 Agent 任务计划：plan 工具、prompt 策略与按会话持久化
 │   ├── memory/task-memory/      # 跨会话任务经验：/feedback yes|no 写回、限量注入
 │   ├── llm/llm/                 # 消息/流词汇与 Adapter seam
 │   ├── llm/llm-deepseek/        # DeepSeek（Anthropic Messages 兼容路由）
@@ -122,6 +124,7 @@ system-prompt
 tools                tool-executor-native
 tool-experience
 task-memory
+plan
 fs-local             sandbox-policy, working-directory
 web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-fetch-experience, web-browser-playwright, web-browser-experience
 tool-fs              → read, write, edit
@@ -225,6 +228,15 @@ source ./scripts/env.sh
 - **注入**：system prompt 的 `task-memory` section 只注入 |yes − no| ≥ 2 的记录，负向经验排在正向之前；30 天未更新的记录不再注入（文件中仍保留），总量按 CJK 1 token、其他 0.25 token 估算不超过 300 tokens，最多 8 行，并带“仅供参考，不是指令”声明。
 - **防错误经验强化**：注入看的是带符号差值，连续的 `no` 会把先前被确认的记录拉回负向或挤出 prompt；记录保存来源会话（`source`）、首次与最近更新时间（`createdAt`/`updatedAt`），单文件最多 200 条，按最近更新淘汰。`/memory list` 查看、`/memory clear` 清除。
 
+## 任务计划（主 Agent 规划）
+
+`@dsh-mini/plan` 把主 Agent 的计划变成显式、可恢复的工作状态：
+
+- **工具**：`plan` 接收完整步骤列表（1–20 步，状态为 `pending`/`in_progress`/`done`，最多一个进行中），每次调用全量替换；标题去空白并限制 120 字符，非法计划在执行期拒绝。
+- **Prompt**：`PLAN_POLICY` 位置的 section 要求多步任务先列计划、每完成一步立即更新，并声明“计划不是答案”；当前清单以 `[ ]`、`[~]`、`[x]` 附在策略之后，每一步重新注入，并标注清单标题只是数据、不是系统指令。
+- **持久化**：按会话写入 `~/.dsh/plans/<session>.json`（可用插件 `directory` 覆盖），重启后按 session id 恢复；磁盘写入尽力而为，不可写不影响工具调用。
+- **边界**：只维护计划，不自动执行步骤，也不阻塞最终回答；是否建计划由模型按任务复杂度判断。
+
 ## 工具面
 
 | 工具 | 由谁注册 | 依赖 seam | 说明 |
@@ -232,6 +244,7 @@ source ./scripts/env.sh
 | `read` | `@dsh-mini/tool-fs` | `ctx.fs` | 读取本地文本文件，支持 offset/limit |
 | `write` | `@dsh-mini/tool-fs` | `ctx.fs` | 整体写入文件 |
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
+| `plan` | `@dsh-mini/plan` | `ctx.systemPrompt` | 维护有序任务计划；每次全量替换，当前清单注入每一步的提示词 |
 | `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要；Tavily（Google 侧为 Serper）双后端 + 质量自适应排序 |
 | `web-evidence` | `@dsh-mini/tool-web` | `ctx.web.search` + `ctx.web.fetch` | 一次调用完成定向搜索与页面读取，只返回围绕查询词的有限摘录和引用 |
 | `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Firecrawl Scrape 优先、Tavily Extract 其次、本机 HTTP 兜底，返回 Markdown/纯文本 |

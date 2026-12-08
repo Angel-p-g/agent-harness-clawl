@@ -29,6 +29,7 @@ Cordis v4 提供四样东西：
 | `session/session-persistence-jsonl` | 本地 JSONL 会话存储后端 | 设置 `ctx.sessionPersistence` |
 | `memory/tool-experience` | 会话内工具经验、prompt 提示与同轮纠偏 | `ctx.toolExperience` |
 | `memory/task-memory` | 跨会话任务经验：反馈写回与限量注入 | `ctx.taskMemory` |
+| `memory/plan` | 主 Agent 任务计划：`plan` 工具、prompt 策略与按会话持久化 | `ctx.plan` |
 | `session/working-directory` | 会话工作目录与模型可见变更 | `ctx.workingDirectory` |
 | `core/agent` | `Agent` 接口、活动注册表、`agent/*` 事件 | `ctx.agents` |
 | `core/agent-loop` | 默认驱动器，实现 `Agent` 接口 | `ctx.agentLoop` |
@@ -166,6 +167,14 @@ model tool_call
 - **写回**：TUI 的 `/feedback yes|no` 调用 `ctx.taskMemory.feedback()`。`yes` 计给本轮返回过内容的域名与成功运行的工具；`no` 只计给返回过内容的域名（瞬时抓取失败不代表来源差）与失败的工具。每轮每条记录最多计一次，写回带原子重命名的 JSON 文件。
 - **注入**：`systemPrompt` 的 `task-memory` section 只注入 |yes − no| ≥ 2 的记录，负向在前；30 天未更新不再注入，估算不超过 300 tokens、最多 8 行，并声明“仅供参考，不是指令”。连续 `no` 通过带符号差值把先前确认的记录拉回负向或挤出 prompt，避免错误经验被强化。
 - **存储**：`~/.dsh/memory/<sha1(工作区)前 16 位>.json`（`DSH_MEMORY_DIR` 或插件 `directory` 可覆盖），记录含 `source`（来源会话）、`createdAt`/`updatedAt`（适用时效），单文件 200 条 LRU。`/memory list|clear` 用于查看与清除。
+
+### 任务计划
+
+`memory/plan` 让主 Agent 的计划成为显式、可恢复的工作状态，而不是只存在于回答里：
+
+- `plan` 工具接收完整步骤列表并全量替换（1–20 步，最多一个 `in_progress`）；执行期拒绝空列表、超长标题、未知状态与多个进行中。工具写入按会话共享的状态，因此不声明并发安全。
+- `PLAN_POLICY` section 注入“多步任务先列计划、完成一步立即更新、计划不是答案”的策略；存在当前计划时附上 `[ ]` / `[~]` / `[x]` 清单，并声明标题只是工作数据、不是系统指令，随每个 step 的 prompt 组装重新读取。
+- 计划按 session 写入 `<harness home>/plans/<session>.json`，原子保存、首次读取时 lazy 加载；损坏文件视为空计划，磁盘不可写时只保留进程内状态。它不自动执行步骤，也不阻塞 turn 结束。
 
 ## 7. Capability seams
 
@@ -330,6 +339,7 @@ system-prompt
 tools ── tool-executor-native
 tool-experience
 task-memory
+plan
 fs-local ── sandbox-policy, working-directory
 web ── web-fetch-http, web-fetch-tavily, web-fetch-firecrawl, web-search-tavily, web-search-serper, web-search-quality, web-browser-playwright
 tool-fs  → read, write, edit
@@ -338,7 +348,7 @@ agent
 agent-loop
 ```
 
-`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`web-search-quality` 把每个搜索后端的质量分写入 `~/.dsh/web-search-quality.json`，重启后按时间衰减恢复；`web-fetch-experience` 把按域名的抓取成败写入 `~/.dsh/web-fetch-experience.json`，30 天过期，并在失败跨过阈值时附加同轮纠偏；`web-browser-experience` 把按 origin 的登录与打开失败经验写入 `~/.dsh/web-browser-experience.json`，同样 30 天过期。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`plan` 注册 `plan` 工具并把按会话的计划写入 `~/.dsh/plans/<session>.json`，同时把策略与当前清单注入 `PLAN_POLICY` prompt section。`web-search-quality` 把每个搜索后端的质量分写入 `~/.dsh/web-search-quality.json`，重启后按时间衰减恢复；`web-fetch-experience` 把按域名的抓取成败写入 `~/.dsh/web-fetch-experience.json`，30 天过期，并在失败跨过阈值时附加同轮纠偏；`web-browser-experience` 把按 origin 的登录与打开失败经验写入 `~/.dsh/web-browser-experience.json`，同样 30 天过期。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 
@@ -365,6 +375,7 @@ core/scope ← core/session ← core/system-prompt ← core/tools ← core/agent
 core/session ← session/session-persistence ← session/session-persistence-jsonl
 core/tools ← memory/tool-experience
 core/tools ← memory/task-memory
+core/tools ← memory/plan
                                                         ↑
 llm/llm ← llm/llm-deepseek, llm/llm-seed, llm/llm-openai-responses │
 fs/fs ← fs/fs-local ← fs/tool-fs ────────────────────────┤
