@@ -550,6 +550,7 @@ node --import tsx/esm --input-type=module -e "await import('@dsh-mini/llm')"
 ## 文档
 
 - [架构设计](docs/architecture.md)
+- [插件作者指南：新增一个工具](docs/plugin-authoring.md)
 - [Cordis 教程：持续并发爬取 Agent](docs/cordis-tutorial.md)
 - [产品需求：深度信息爬取与事件归因](docs/product-requirements.md)
 - [工具契约](docs/tool-catalog.md)

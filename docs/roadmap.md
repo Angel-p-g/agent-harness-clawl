@@ -94,9 +94,9 @@
 - `web-fetch` 处理非 HTML 内容。
 - 搜索结果与抓取结果都能回填到下一轮模型请求。
 
-## Phase 6 — 打磨（进行中）
+## Phase 6 — 打磨（已完成）
 
-状态：统一错误格式与超时/取消测试已落地（各 provider 自带 deadline 预算，`tests/` 覆盖超时、取消、重试路径）；TUI REPL 与 `--once` 输出已实现；任务记忆已落地（`memory/task-memory`：`/feedback yes|no` 把带来源与更新时间的经验写回 `~/.dsh/memory`，带符号阈值与 30 天 TTL 防止错误经验被强化，`/memory list|clear` 管控）；跨会话 web 经验已落地（搜索后端的质量分持久化并按时间衰减恢复；`web-fetch-experience` 按域名记住抓取失败并在 30 天窗口内注入提示、跨过阈值时同轮纠偏；`web-browser-experience` 按 origin 记住登录态与打开失败）。主 Agent 任务计划已落地（`memory/plan`：`plan` 工具全量维护 1–20 步清单，`PLAN_POLICY` section 注入策略与当前进度，按会话持久化到 `~/.dsh/plans/<session>.json`；本轮更新过的计划若在结束前仍有未完成步骤，经 `agent/turn-stopping` 提醒一次，每轮最多一次）。端到端 smoke test 已覆盖 mock LLM 的三个层面：plan 的“规划—提醒—完成”链路（`tests/plan.spec.ts`）、子 Agent 派发与证据回传（`tests/subagent.spec.ts`），以及真实 CLI 进程的 `--once → 持久化 → --list-sessions → --continue` 链路（`tests/cli-e2e.spec.ts`）。剩余：文档补齐：插件作者指南、加一个 tool 的 cookbook（`docs/cordis-tutorial.md` 覆盖了 Cordis 机制，但还不是面向本仓库的插件作者指南）。
+状态：统一错误格式与超时/取消测试已落地（各 provider 自带 deadline 预算，`tests/` 覆盖超时、取消、重试路径）；TUI REPL 与 `--once` 输出已实现；任务记忆已落地（`memory/task-memory`：`/feedback yes|no` 把带来源与更新时间的经验写回 `~/.dsh/memory`，带符号阈值与 30 天 TTL 防止错误经验被强化，`/memory list|clear` 管控）；跨会话 web 经验已落地（搜索后端的质量分持久化并按时间衰减恢复；`web-fetch-experience` 按域名记住抓取失败并在 30 天窗口内注入提示、跨过阈值时同轮纠偏；`web-browser-experience` 按 origin 记住登录态与打开失败）。主 Agent 任务计划已落地（`memory/plan`：`plan` 工具全量维护 1–20 步清单，`PLAN_POLICY` section 注入策略与当前进度，按会话持久化到 `~/.dsh/plans/<session>.json`；本轮更新过的计划若在结束前仍有未完成步骤，经 `agent/turn-stopping` 提醒一次，每轮最多一次）。端到端 smoke test 已覆盖 mock LLM 的三个层面：plan 的“规划—提醒—完成”链路（`tests/plan.spec.ts`）、子 Agent 派发与证据回传（`tests/subagent.spec.ts`），以及真实 CLI 进程的 `--once → 持久化 → --list-sessions → --continue` 链路（`tests/cli-e2e.spec.ts`）。文档补齐已完成：`docs/plugin-authoring.md` 提供面向本仓库的包骨架、插件契约、工具装配与测试流程，并以新增 `text-stats` 工具作为 cookbook（`docs/cordis-tutorial.md` 继续覆盖 Cordis 机制）。
 
 ## Phase 7 — 子 Agent 定向取证（已完成）
 
