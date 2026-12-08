@@ -82,7 +82,7 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 }
 ```
 
-规范化返回值：`{ steps, completed, total }`。执行期拒绝空列表或超过 20 步、空标题或超过 120 字符、未知状态以及多个 `in_progress`。计划写入 `~/.dsh/plans/<session>.json`，并通过 `PLAN_POLICY` section 把策略与当前清单（`[ ]`/`[~]`/`[x]`）注入每一步的提示词。工具只记录工作状态，不自动执行步骤，也不阻塞 turn 结束。
+规范化返回值：`{ steps, completed, total }`。执行期拒绝空列表或超过 20 步、空标题或超过 120 字符、未知状态以及多个 `in_progress`。计划写入 `~/.dsh/plans/<session>.json`，并通过 `PLAN_POLICY` section 把策略与当前清单（`[ ]`/`[~]`/`[x]`）注入每一步的提示词。工具只记录工作状态，不自动执行步骤；若本轮更新过计划却带着未完成步骤结束，插件会经 `agent/turn-stopping` 提醒一次（每轮最多一次）。
 
 ## `web-search`
 

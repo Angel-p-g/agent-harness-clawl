@@ -29,7 +29,7 @@ Cordis v4 提供四样东西：
 | `session/session-persistence-jsonl` | 本地 JSONL 会话存储后端 | 设置 `ctx.sessionPersistence` |
 | `memory/tool-experience` | 会话内工具经验、prompt 提示与同轮纠偏 | `ctx.toolExperience` |
 | `memory/task-memory` | 跨会话任务经验：反馈写回与限量注入 | `ctx.taskMemory` |
-| `memory/plan` | 主 Agent 任务计划：`plan` 工具、prompt 策略与按会话持久化 | `ctx.plan` |
+| `memory/plan` | 主 Agent 任务计划：`plan` 工具、prompt 策略、按会话持久化与未完成提醒 | `ctx.plan` |
 | `session/working-directory` | 会话工作目录与模型可见变更 | `ctx.workingDirectory` |
 | `core/agent` | `Agent` 接口、活动注册表、`agent/*` 事件 | `ctx.agents` |
 | `core/agent-loop` | 默认驱动器，实现 `Agent` 接口 | `ctx.agentLoop` |
@@ -174,7 +174,8 @@ model tool_call
 
 - `plan` 工具接收完整步骤列表并全量替换（1–20 步，最多一个 `in_progress`）；执行期拒绝空列表、超长标题、未知状态与多个进行中。工具写入按会话共享的状态，因此不声明并发安全。
 - `PLAN_POLICY` section 注入“多步任务先列计划、完成一步立即更新、计划不是答案”的策略；存在当前计划时附上 `[ ]` / `[~]` / `[x]` 清单，并声明标题只是工作数据、不是系统指令，随每个 step 的 prompt 组装重新读取。
-- 计划按 session 写入 `<harness home>/plans/<session>.json`，原子保存、首次读取时 lazy 加载；损坏文件视为空计划，磁盘不可写时只保留进程内状态。它不自动执行步骤，也不阻塞 turn 结束。
+- 计划按 session 写入 `<harness home>/plans/<session>.json`，原子保存、首次读取时 lazy 加载；损坏文件视为空计划，磁盘不可写时只保留进程内状态。它不自动执行步骤。
+- `agent/turn-stopping` 上有一个完成度提醒：仅当本轮更新过计划、且仍有非 `done` 步骤时，通过 `agent.steer()` 注入一条未完成清单并再跑一步（每轮最多一次）；计划未被本轮触碰时不提醒，避免上一个任务的残留清单干扰新任务。该提醒只延长本轮一个 step，不能形成重试循环。
 
 ## 7. Capability seams
 
@@ -348,7 +349,7 @@ agent
 agent-loop
 ```
 
-`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`plan` 注册 `plan` 工具并把按会话的计划写入 `~/.dsh/plans/<session>.json`，同时把策略与当前清单注入 `PLAN_POLICY` prompt section。`web-search-quality` 把每个搜索后端的质量分写入 `~/.dsh/web-search-quality.json`，重启后按时间衰减恢复；`web-fetch-experience` 把按域名的抓取成败写入 `~/.dsh/web-fetch-experience.json`，30 天过期，并在失败跨过阈值时附加同轮纠偏；`web-browser-experience` 把按 origin 的登录与打开失败经验写入 `~/.dsh/web-browser-experience.json`，同样 30 天过期。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
+`core/scope` 与 `fs/fs` 是库（服务定义、类型、原语），不作为插件行加载；各自的实现由消费者与 provider 提供。`session-persistence` 使用 JSONL 后端，默认写入 `~/.dsh/sessions`（每个会话一个文件），其 `directory` 可由上层 patch 覆盖。`tool-experience` 只在会话内记录结构化工具经验，通过 `tools/result`、`tools/post-execute` 与 `systemPrompt` 生效，不改变工具执行路径。`task-memory` 把 `/feedback yes|no` 沉淀为 `~/.dsh/memory` 下按工作区哈希命名的 JSON 经验文件，并在后续会话经 `systemPrompt` 注入。`plan` 注册 `plan` 工具并把按会话的计划写入 `~/.dsh/plans/<session>.json`，同时把策略与当前清单注入 `PLAN_POLICY` prompt section，并在本轮更新过的计划留下未完成步骤时通过 `agent/turn-stopping` 提醒一次。`web-search-quality` 把每个搜索后端的质量分写入 `~/.dsh/web-search-quality.json`，重启后按时间衰减恢复；`web-fetch-experience` 把按域名的抓取成败写入 `~/.dsh/web-fetch-experience.json`，30 天过期，并在失败跨过阈值时附加同轮纠偏；`web-browser-experience` 把按 origin 的登录与打开失败经验写入 `~/.dsh/web-browser-experience.json`，同样 30 天过期。`fs-local` 默认以 `workspace-write` 运行：读取限制在启动目录，写入限制在 `sandbox-policy` 的可写根；`sandbox-policy` 负责会话模式与项目默认值。`profiles/headless/cordis.patch.yml` 覆盖 persona 与 loop 上限，演示 profile 层优先级。
 
 ## 10. 明确不做的事
 

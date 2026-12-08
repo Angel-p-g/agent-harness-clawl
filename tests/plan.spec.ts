@@ -5,9 +5,12 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { assembleContextFor } from '@dsh-mini/agent'
+import type { Agent } from '@dsh-mini/agent'
 import { Context } from '@dsh-mini/cordis'
 import { ToolCallId } from '@dsh-mini/llm'
+import type { UserMessage } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
+import type { Session, SessionEvent } from '@dsh-mini/session'
 import { SystemPrompt } from '@dsh-mini/system-prompt'
 import ToolsService from '@dsh-mini/tools'
 import type { ToolExecutionResult } from '@dsh-mini/tools'
@@ -159,4 +162,58 @@ test('persists the plan per session and restores it after a restart', async (t) 
   assert.match(restored, /\[~\] 整理证据/u, 'a new process reads the persisted checklist')
   assert.match(restored, /计划（已完成 1\/3）/u)
   await restarted.fiber.dispose()
+})
+
+test('reminds once per turn when the model leaves plan steps open', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-plan-nudge-'))
+  const ctx = new Context()
+  await ctx.plugin(SystemPrompt, {})
+  await ctx.plugin(ToolsService, {})
+  await ctx.plugin(PlanService, { directory: home })
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  const session = { id: SessionId(`dsh-plan-${randomUUID()}`) } as unknown as Session
+  const steered: UserMessage[] = []
+  const agent = {
+    session,
+    steer: (message: UserMessage) => { steered.push(message) },
+  } as unknown as Agent
+  const turn = (type: 'turn/start' | 'turn/end'): void => {
+    ctx.emit('session/event', session, {
+      type,
+      seq: 1,
+      time: 0,
+      data: type === 'turn/start' ? { turn: 1 } : { turn: 1, reason: { kind: 'completed' } },
+    } as unknown as SessionEvent)
+  }
+  const stop = (): Promise<void> => ctx.serial('agent/turn-stopping', {
+    agent,
+    turn: 1,
+    signal: new AbortController().signal,
+  })
+
+  await stop()
+  assert.equal(steered.length, 0, 'no plan means no reminder')
+
+  turn('turn/start')
+  ctx.plan.update(session, STEPS)
+  await stop()
+  assert.equal(steered.length, 1)
+  const text = steered[0]?.content.map(block => block.type === 'text' ? block.text : '').join('') ?? ''
+  assert.match(text, /\[~\] 整理证据/u)
+  assert.doesNotMatch(text, /调研来源/u, 'completed steps are omitted')
+  await stop()
+  assert.equal(steered.length, 1, 'at most one reminder per turn')
+
+  turn('turn/end')
+  turn('turn/start')
+  await stop()
+  assert.equal(steered.length, 1, 'a plan untouched in the new turn does not nag')
+
+  ctx.plan.update(session, STEPS.map(step => ({ ...step, status: 'done' as const })))
+  await stop()
+  assert.equal(steered.length, 1, 'an all-done plan needs no reminder')
 })
