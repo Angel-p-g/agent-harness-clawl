@@ -66,17 +66,32 @@ test('answer guard correction carries the exact order and its source', () => {
 })
 
 test('research guard detects cited answers with no page read behind them', () => {
-  const read = { searchSucceeded: true, pageReadSucceeded: false }
+  const read = { searchSucceeded: true, readUrls: new Set<string>() }
   assert.equal(needsWebPageRead('见[来源](https://example.com/article)。', read), true)
   assert.equal(needsWebPageRead('见 https://example.com/article 。', read), true)
   assert.equal(needsWebPageRead('这是基于搜索摘要的结论。', read), false)
   assert.equal(needsWebPageRead('见 `https://example.com/article`。', read), false)
   assert.equal(needsWebPageRead('见 https://example.com/article 。', {
-    ...read, pageReadSucceeded: true,
+    ...read, readUrls: new Set(['https://example.com/article']),
   }), false)
   assert.equal(needsWebPageRead('见 https://example.com/article 。', {
     ...read, searchSucceeded: false,
   }), false)
+})
+
+test('research guard checks every cited URL, not just whether any page was read', () => {
+  const progress = {
+    searchSucceeded: true,
+    readUrls: new Set(['https://example.com/read']),
+  }
+  assert.equal(needsWebPageRead(
+    '[已读](https://example.com/read) 与 [摘要](https://example.com/snippet)',
+    progress,
+  ), true)
+  assert.equal(needsWebPageRead(
+    '见 https://example.com/read#section 。',
+    progress,
+  ), false)
 })
 
 test('research guard correction carries the exact order and its source', () => {
@@ -85,7 +100,7 @@ test('research guard correction carries the exact order and its source', () => {
     .filter(block => block.type === 'text')
     .map(block => block.text)
     .join('')
-  assert.ok(text.includes('没有任何成功的 web-evidence 或 web-fetch 读取正文'))
+  assert.ok(text.includes('当前会话中没有成功读取这些链接的正文'))
   assert.equal(message.source.kind, 'research-guard')
   assert.match(RESEARCH_GUARD_MESSAGE, /不要仅凭搜索摘要引用页面/u)
 })
@@ -251,6 +266,7 @@ test('a cited answer without a page read is withheld until evidence is gathered'
           properties: { ok: { type: 'boolean', required: true } },
         },
         render: () => [{ type: 'text', text: 'fake web result' }],
+        presentationMeta: () => ({ pageUrls: ['https://example.com/article'] }),
       },
       execute: async () => ({ ok: true }),
     })
@@ -272,6 +288,60 @@ test('a cited answer without a page read is withheld until evidence is gathered'
   )
   assert.deepEqual(calls.map(call => call.data.name), ['web-search', 'web-evidence'])
   assert.match(assistantTexts(events).at(-1) ?? '', /已读取正文后的正式回答/u)
+})
+
+test('a fetched error page does not count as reading the cited URL', async (t) => {
+  const model = await startFakeModel([
+    toolReply('web-search', JSON.stringify({ queries: ['alpha'] })),
+    toolReply('web-fetch', JSON.stringify({ url: 'https://example.com/missing' })),
+    textReply('见[来源](https://example.com/missing)。'),
+    textReply('该来源不可用，无法确认相关内容。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t, (ctx) => {
+    ctx.tools.register(defineTool({
+      name: 'web-search',
+      description: 'fake web-search',
+      parameters: { queries: { type: 'array', required: true, items: { type: 'string' } } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'fake search result' }],
+      },
+      execute: async () => ({ ok: true }),
+    }))
+    ctx.tools.register(defineTool({
+      name: 'web-fetch',
+      description: 'fake web-fetch',
+      parameters: { url: { type: 'string', required: true } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'fake 404 page' }],
+        presentationMeta: args => ({
+          url: (args as { url: string }).url,
+          statusCode: 404,
+          truncated: false,
+          pageKind: 'error',
+        }),
+      },
+      execute: async () => ({ ok: true }),
+    }))
+  })
+
+  assert.equal(model.requests.length, 4, 'the 404-backed answer must be sent back once')
+  assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 1)
+  assert.equal(events.filter(
+    event => event.type === 'user/message' && event.data.source.kind === 'research-guard',
+  ).length, 1)
+  assert.match(assistantTexts(events).at(-1) ?? '', /该来源不可用/u)
 })
 
 test('a deferred answer is withheld and the model is forced to act', async (t) => {

@@ -324,10 +324,12 @@ agent-loop 还会拦截只含“建议调用 / 需要进一步验证”等推诿
 “需进一步验证”这类附注措辞同样放行，只拦截“我将调用/接下来调用”式从未兑现的空头承诺，
 避免把带着链接的实质回答扔回去重新搜索。每轮最多纠偏 2 次，
 仍然只说不做时本轮以 `ANSWER_GUARD_EXHAUSTED` 失败，不会把推诿内容展示给用户。
-另有一道取证 guard：本轮 `web-search` 成功、最终回答含 `http(s)` URL，但没有任何成功的
-`web-evidence`、`web-fetch` 或 `web-browser` 读取时，回答同样只记为 `assistant/attempt`，
-系统要求模型先读取正文再引用；每轮最多纠偏 1 次，仍只搜不读时以
-`RESEARCH_GUARD_EXHAUSTED` 结束。persona
+另有一道取证 guard：本轮 `web-search` 成功、最终回答引用了 `http(s)` URL，但该 URL 在当前
+会话中没有对应的成功正文读取时，回答同样只记为 `assistant/attempt`，系统要求模型先读取
+正文再引用。
+“读取”要求 `web-fetch` 返回 2xx 且页面类型不是登录、验证码或错误页；`web-evidence` 的
+摘要回退不计入。每个被引用的 URL 都会单独核对，读过一页不能为其他未读链接背书。每轮最多
+纠偏 1 次，仍坚持引用未读页面时以 `RESEARCH_GUARD_EXHAUSTED` 结束。persona
 同时带“认输机制”（Escape Hatch）：换过至少 2 组关键词、抓过至少 2 个不同网页仍找不到
 目标信息时，必须立即停止调用工具并如实回答“抱歉，经过网络搜索，未能找到该信息的明确来源”，
 附上参考链接，绝不陷入无限重试。

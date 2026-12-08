@@ -41,6 +41,14 @@ export interface WebEvidenceItem {
 export interface WebEvidenceOutput {
   queries: string[]
   items: WebEvidenceItem[]
+  /** URLs whose body was actually read; snippet-only fallbacks are excluded. */
+  pageUrls: string[]
+}
+
+/** Collected items plus the URLs backed by a real page body. */
+interface CollectedEvidence {
+  items: WebEvidenceItem[]
+  pageUrls: string[]
 }
 
 /** English words too common to identify a passage. */
@@ -187,12 +195,13 @@ async function collectEvidence(
   excerptChars: number,
   signal: AbortSignal,
   agent: object | undefined,
-): Promise<WebEvidenceItem[]> {
+): Promise<CollectedEvidence> {
   const settled = await Promise.allSettled(
     sources.map(source => ctx.web.fetch({ url: source.url }, signal, hasSufficientContent)),
   )
   if (signal.aborted) throw new WebError('web evidence aborted', 'WEB_ABORTED', { cause: signal.reason })
   const items: WebEvidenceItem[] = []
+  const pageUrls = new Set<string>()
   for (let index = 0; index < sources.length; index += 1) {
     const source = sources[index] as WebSearchSource
     const outcome = settled[index]
@@ -200,11 +209,9 @@ async function collectEvidence(
     if (outcome?.status === 'fulfilled') {
       const pageKind = classifyFetchPage(outcome.value)
       if (pageKind !== 'login' && pageKind !== 'captcha' && pageKind !== 'error') {
-        recordExcerptedPage(
-          agent,
-          outcome.value.url === source.url ? [source.url] : [source.url, outcome.value.url],
-          outcome.value.body,
-        )
+        const urls = outcome.value.url === source.url ? [source.url] : [source.url, outcome.value.url]
+        recordExcerptedPage(agent, urls, outcome.value.body)
+        for (const url of urls) pageUrls.add(url)
         items.push({
           url: outcome.value.url,
           ...title,
@@ -218,7 +225,7 @@ async function collectEvidence(
       items.push({ url: source.url, ...title, excerpt: extractEvidenceExcerpt(fallback, queries, excerptChars) })
     }
   }
-  return items
+  return { items, pageUrls: [...pageUrls] }
 }
 
 /**
@@ -312,9 +319,15 @@ export function applyWebEvidenceTool(
               },
             },
           },
+          pageUrls: {
+            type: 'array',
+            required: true,
+            items: { type: 'string' },
+          },
         },
       },
       render: (_args, value) => [{ type: 'text', text: formatEvidenceOutput(value) }],
+      presentationMeta: (_args, value) => ({ pageUrls: value.pageUrls }),
     },
     timeoutMs,
     // Provider reads do not mutate parent-agent state.
@@ -322,9 +335,11 @@ export function applyWebEvidenceTool(
     async execute(args, exec) {
       const queries = parseSearchArgs(args as WebEvidenceArgs, maxQueries)
       const sources = await searchSources(ctx, queries, maxSources, exec.signal)
-      const items = await collectEvidence(ctx, sources, queries, excerptChars, exec.signal, exec.agent)
+      const { items, pageUrls } = await collectEvidence(
+        ctx, sources, queries, excerptChars, exec.signal, exec.agent,
+      )
       if (items.length === 0) throw new Error('未能获取可用的网页正文证据，请更换查询词或直接告知用户。')
-      return { queries, items }
+      return { queries, items, pageUrls }
     },
     presentCall: presentEvidenceCall,
   }), {

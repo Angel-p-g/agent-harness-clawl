@@ -29,11 +29,11 @@ export const ANSWER_GUARD_EXHAUSTED_MESSAGE = '模型多次只给出“建议调
 /** Exact instruction sent back when an answer punts to the user. */
 export const ANSWER_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你上一段回答只是建议或计划，并没有真正解决问题。请立刻执行你刚才提到的工具调用，不要直接回答用户，也不要把这条提醒当成用户反馈来回应或道歉。需要信息时重新执行 web-search 或 web-evidence（换用不同关键词、加引号、换同义词或拆分词语），或调用 web-fetch 查看正文，至少尝试两种不同来源后再给出结论。'
 
-/** Turn failure reported when the model keeps citing search snippets without reading a page. */
-export const RESEARCH_GUARD_EXHAUSTED_MESSAGE = '模型只取得搜索摘要、未读取任何网页正文，却仍坚持引用来源作答；已停止本轮，请重试或更换模型。'
+/** Turn failure reported when the model keeps citing pages it never read. */
+export const RESEARCH_GUARD_EXHAUSTED_MESSAGE = '模型坚持引用当前会话中未读取正文的网页链接；已停止本轮，请重试或更换模型。'
 
 /** Exact instruction sent back when a cited answer has no page read behind it. */
-export const RESEARCH_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你本轮只调用了搜索，最终回答却引用了网页链接，没有任何成功的 web-evidence 或 web-fetch 读取正文。请立即调用 web-evidence（推荐，1–3 个定向 query）或 web-fetch 读取至少一个来源，再基于正文作答；不要仅凭搜索摘要引用页面。不要把这提醒当成用户反馈来回应或道歉。'
+export const RESEARCH_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你的回答引用了网页链接，但当前会话中没有成功读取这些链接的正文。请立即调用 web-evidence（推荐，1–3 个定向 query）或 web-fetch 读取被引用的来源，再基于正文作答；不要仅凭搜索摘要引用页面。不要把这提醒当成用户反馈来回应或道歉。'
 
 /** The one honest disclosure the prompt explicitly sanctions after failed fetches. */
 const SANCTIONED_DISCLOSURE = '由于网站限制，无法获取该网页正文'
@@ -121,22 +121,58 @@ export function findDeferredAnswer(text: string, options: DeferredAnswerOptions 
 export interface WebResearchProgress {
   /** At least one `web-search` call succeeded. */
   readonly searchSucceeded: boolean
-  /** At least one `web-evidence`, `web-fetch`, or `web-browser` call succeeded. */
-  readonly pageReadSucceeded: boolean
+  /** Normalized URLs whose page body was actually read in this session. */
+  readonly readUrls: ReadonlySet<string>
+}
+
+const URL_PATTERN = /https?:\/\/[^\s)\]"'<>]+/gu
+const URL_TRAILING = /[\s.,;:!?，。；：！？、]+$/u
+
+/**
+ * Normalize a cited or read URL for comparison: drop trailing prose
+ * punctuation and the fragment, which never changes the page body.
+ *
+ * @param raw - URL text as it appeared in an answer or tool argument/result.
+ * @returns the normalized URL, or the trimmed input when it does not parse.
+ */
+export function normalizeResearchUrl(raw: string): string {
+  const trimmed = raw.replace(URL_TRAILING, '')
+  try {
+    const url = new URL(trimmed)
+    url.hash = ''
+    return url.href
+  } catch {
+    return trimmed
+  }
 }
 
 /**
- * Detect a final answer that cites a URL after search succeeded but before any
- * page body was read. Such an answer can only restate snippets, so it is sent
- * back once to obtain real page evidence.
+ * Detect a final answer that cites a URL after search succeeded but before
+ * that URL's page body was read. An answer may legitimately mix read and
+ * snippet sources, so every cited URL must have been read.
  *
  * @param text - visible assistant answer text.
- * @param progress - successful web tool calls in the current turn.
- * @returns whether the answer cites a page it never read.
+ * @param progress - successful web search and page URLs read in the session.
+ * @returns the first cited URL without a page read, or undefined.
+ */
+export function findUnreadCitedUrl(text: string, progress: WebResearchProgress): string | undefined {
+  if (!progress.searchSucceeded) return undefined
+  for (const match of proseOnly(text).matchAll(URL_PATTERN)) {
+    const url = normalizeResearchUrl(match[0])
+    if (!progress.readUrls.has(url)) return match[0]
+  }
+  return undefined
+}
+
+/**
+ * Whether a final answer cites a URL whose page body was not read.
+ *
+ * @param text - visible assistant answer text.
+ * @param progress - successful web search and page URLs read in the session.
+ * @returns whether the answer cites an unread page.
  */
 export function needsWebPageRead(text: string, progress: WebResearchProgress): boolean {
-  if (!progress.searchSucceeded || progress.pageReadSucceeded) return false
-  return /https?:\/\//u.test(proseOnly(text))
+  return findUnreadCitedUrl(text, progress) !== undefined
 }
 
 /**
@@ -151,7 +187,7 @@ export function createResearchGuardCorrection(): UserMessage {
     source: {
       kind: 'research-guard',
       form: 'notice',
-      summary: boundContextSummary('模型只搜索未读正文就引用来源，已要求其先取证'),
+      summary: boundContextSummary('模型引用了未读取正文的来源，已要求其先取证'),
     },
   })
 }

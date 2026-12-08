@@ -128,11 +128,13 @@ snippet；文本开头有外部不可信内容提示，结尾要求模型引用 
 “抱歉，经过网络搜索，未能找到该信息的明确来源”，并附上最相关的参考链接——绝不陷入
 无限重试。
 
-agent-loop 还有一道取证 guard：本轮 `web-search` 成功、最终回答含 `http(s)` URL，但
-没有任何成功的 `web-evidence`、`web-fetch` 或 `web-browser` 时，该回答只记为
-`assistant/attempt`，并向模型注入纠偏消息要求先读正文；每轮最多纠偏 1 次，仍坚持
-只搜不读时以 `RESEARCH_GUARD_EXHAUSTED` 结束。它拦截的是“引用未读页面”，不是
-“没有引用网页的普通回答”。
+agent-loop 还有一道取证 guard：本轮 `web-search` 成功，最终回答却引用了当前会话中没有成功
+读取正文的 `http(s)` URL 时，该回答只记为 `assistant/attempt`，并向模型注入纠偏消息要求先
+读正文。
+`web-fetch` 只有在返回 2xx 且页面类型不是 `login`、`captcha`、`error` 时才算读取；
+`web-evidence` 只有实际取得正文的来源才计入，摘要回退不计入。guard 逐个核对回答中的 URL，
+读过一页不会为其他未读链接背书。每轮最多纠偏 1 次，仍坚持引用未读页面时以
+`RESEARCH_GUARD_EXHAUSTED` 结束。它拦截的是“引用未读页面”，不是“没有引用网页的普通回答”。
 
 ## `web-fetch`
 
@@ -314,9 +316,13 @@ Firecrawl Scrape（`firecrawl`）优先、Tavily Extract（`tavily`）其次、�
       "title": "Example",
       "excerpt": "…围绕查询词的原文摘录…"
     }
-  ]
+  ],
+  "pageUrls": ["https://example.com/article"]
 }
 ```
+
+`pageUrls` 只包含实际读到正文的来源，供 agent-loop 的取证 guard 判断引用是否已有正文
+支撑；搜索摘要回退项不会出现在这里。它不进入模型可见渲染文本。
 
 `excerpt` 是确定性的提取式文本，不做模型摘要：先压缩空白，再在查询词的所有命中点
 中选择覆盖不同查询词最多的窗口（中文按二元组、英文按非停用词），同分取最早位置；

@@ -46,6 +46,7 @@ import {
   createResearchGuardCorrection,
   findDeferredAnswer,
   needsWebPageRead,
+  normalizeResearchUrl,
 } from './answer-guard.ts'
 import { ReactLoopInbox } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
@@ -91,6 +92,20 @@ function requestProposal(header: EpochHeader): LlmCallConfig {
   if (header.adapterDefaults.reasoningEffort === true) delete proposal.reasoningEffort
   if (header.adapterDefaults.maxTokens === true) delete proposal.maxTokens
   return proposal
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined
+}
+
+function parseToolArguments(raw: string): Record<string, unknown> | undefined {
+  try {
+    return asRecord(JSON.parse(raw))
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -146,7 +161,7 @@ export class ReactLoopAgent implements Agent {
   /** Page-read corrections already injected in the current turn. */
   private researchGuardRetries = 0
   private webSearchSucceeded = false
-  private webPageReadSucceeded = false
+  private readonly webReadUrls = new Set<string>()
   private readonly systemPrompt: SystemPromptProjection
   /** Identities fully frozen by this loop; weak references do not retain replaced history. */
   private readonly frozenMessages = new WeakSet<Message>()
@@ -359,7 +374,6 @@ export class ReactLoopAgent implements Agent {
     this.answerGuardToolsUsed = false
     this.researchGuardRetries = 0
     this.webSearchSucceeded = false
-    this.webPageReadSucceeded = false
     let turnEnds: TurnEndReason | null = null
     let target: InboxTarget = 'next-turn'
     try {
@@ -613,7 +627,7 @@ export class ReactLoopAgent implements Agent {
           }
           if (needsWebPageRead(answerText, {
             searchSucceeded: this.webSearchSucceeded,
-            pageReadSucceeded: this.webPageReadSucceeded,
+            readUrls: this.webReadUrls,
           })) {
             live.settle(
               'assistant/attempt',
@@ -671,17 +685,42 @@ export class ReactLoopAgent implements Agent {
     }
   }
 
-  /** Record which successful web tools the turn used, for the research guard. */
+  /** Record which web URLs the session actually read, for the research guard. */
   private recordWebProgress(
-    calls: readonly { readonly id: string; readonly name: string }[],
-    results: readonly { readonly callId: string; readonly result: { readonly isError: boolean } }[],
+    calls: readonly { readonly id: string; readonly name: string; readonly arguments: string }[],
+    results: readonly { readonly callId: string; readonly result: { readonly isError: boolean; readonly meta?: unknown } }[],
   ): void {
     for (const { callId, result } of results) {
       if (result.isError) continue
-      const name = calls.find(call => call.id === callId)?.name
-      if (name === 'web-search') this.webSearchSucceeded = true
-      else if (name === 'web-evidence' || name === 'web-fetch' || name === 'web-browser') {
-        this.webPageReadSucceeded = true
+      const call = calls.find(call => call.id === callId)
+      if (call === undefined) continue
+      const args = parseToolArguments(call.arguments)
+      if (call.name === 'web-search') {
+        this.webSearchSucceeded = true
+        continue
+      }
+      if (call.name === 'web-fetch') {
+        const meta = asRecord(result.meta)
+        const statusCode = typeof meta?.statusCode === 'number' ? meta.statusCode : undefined
+        const pageKind = typeof meta?.pageKind === 'string' ? meta.pageKind : undefined
+        if (statusCode !== undefined && (statusCode < 200 || statusCode >= 300)) continue
+        if (pageKind === 'login' || pageKind === 'captcha' || pageKind === 'error') continue
+        if (typeof args?.url === 'string') this.webReadUrls.add(normalizeResearchUrl(args.url))
+        if (typeof meta?.url === 'string') this.webReadUrls.add(normalizeResearchUrl(meta.url))
+        continue
+      }
+      if (call.name === 'web-evidence') {
+        const meta = asRecord(result.meta)
+        if (Array.isArray(meta?.pageUrls)) {
+          for (const url of meta.pageUrls) {
+            if (typeof url === 'string') this.webReadUrls.add(normalizeResearchUrl(url))
+          }
+        }
+        continue
+      }
+      if (call.name === 'web-browser' && (args?.action === 'open' || args?.action === 'login')
+        && typeof args.url === 'string') {
+        this.webReadUrls.add(normalizeResearchUrl(args.url))
       }
     }
   }
