@@ -97,6 +97,7 @@ test('normalizes URLs and extracts unique links from text', () => {
 
 test('classifies the failure messages models actually receive', () => {
   assert.equal(classifyError('Error: 该网页你已经抓取过，请勿重复抓取'), 'DUPLICATE_FETCH')
+  assert.equal(classifyError('Error: 该网页已抓取失败 2 次，已停止重试'), 'RETRY_EXHAUSTED')
   assert.equal(classifyError('Error: unsupported content type "application/pdf"'), 'UNSUPPORTED_CONTENT_TYPE')
   assert.equal(classifyError('{"status":"error","message":"正文抓取失败，可能遇到反爬"}'), 'EXTRACTION_FAILED')
   assert.equal(classifyError('Error: web fetch failed: TypeError: fetch failed'), 'FETCH_FAILED')

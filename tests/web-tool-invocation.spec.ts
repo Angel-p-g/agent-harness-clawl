@@ -5,7 +5,10 @@ import { createServer } from 'node:http'
 import { ToolCallId } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
 import { bootProfile } from '../apps/cli/src/boot.ts'
-import { WEB_FETCH_DUPLICATE_MESSAGE } from '../packages/web/tool-web/src/fetch.ts'
+import {
+  WEB_FETCH_DUPLICATE_MESSAGE,
+  WEB_FETCH_RETRY_EXHAUSTED_MESSAGE,
+} from '../packages/web/tool-web/src/fetch.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
 
 interface CapturedRequest {
@@ -451,6 +454,91 @@ test('rejects a second fetch of the same URL within one session', async () => {
         }
       } finally {
         await other.dispose()
+      }
+    } finally {
+      await handle.dispose()
+    }
+  } finally {
+    await ctx.fiber.dispose()
+    restoreSessionDir()
+    await new Promise<void>((resolve) => {
+      server.closeAllConnections()
+      server.close(() => resolve())
+    })
+  }
+})
+
+test('retries a failed URL once and then refuses further attempts', async () => {
+  const requests = new Map<string, number>()
+  const shell = '<!doctype html><html><head><title>App shell</title>'
+    + `<script>${'x'.repeat(5000)}</script></head><body><div id="app"></div></body></html>`
+  const article = '<!doctype html><html><body><h1>Recovered article</h1>'
+    + `<p>${'recovered padding '.repeat(400)}</p></body></html>`
+  const server = createServer((request, response) => {
+    const path = request.url ?? '/'
+    const count = (requests.get(path) ?? 0) + 1
+    requests.set(path, count)
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    response.end(path === '/flaky' && count > 1 ? article : shell)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  assert.ok(address !== null && typeof address === 'object')
+  const base = `http://127.0.0.1:${address.port}`
+
+  const restoreSessionDir = isolateSessionDir()
+  const { ctx } = await bootProfile({ profile: 'headless', home: false })
+  try {
+    const handle = await ctx.agents.create({
+      sessionId: SessionId(`dsh-${randomUUID()}`),
+      agentOptions: { provider: 'deepseek', model: 'deepseek-flash' },
+      meta: { cwd: process.cwd() },
+    })
+    try {
+      const signal = new AbortController().signal
+      const toolSet = await ctx.tools.resolve({
+        agent: handle.agent,
+        modelSelection: { provider: 'deepseek', model: 'deepseek-flash' },
+        signal,
+      })
+      try {
+        let calls = 0
+        const fetchOnce = async (url: string) => {
+          calls += 1
+          const batch = await ctx.tools.execute({
+            calls: [{
+              type: 'tool-call',
+              id: ToolCallId(`call_web_fetch_retry_${calls}`),
+              name: 'web-fetch',
+              arguments: JSON.stringify({ url, max_chars: 500 }),
+            }],
+            signal,
+            agent: handle.agent,
+            toolSet,
+          })
+          const outcome = batch.results[0]?.result
+          assert.ok(outcome !== undefined)
+          return {
+            isError: outcome.isError,
+            text: outcome.content.filter(block => block.type === 'text').map(block => block.text).join('\n'),
+          }
+        }
+
+        const flaky = `${base}/flaky`
+        assert.equal((await fetchOnce(flaky)).isError, true, 'the first thin page fails')
+        assert.equal((await fetchOnce(flaky)).isError, false, 'one retry is allowed after a failure')
+        assert.equal((await fetchOnce(flaky)).text, `Error: ${WEB_FETCH_DUPLICATE_MESSAGE}`)
+
+        const down = `${base}/down`
+        assert.equal((await fetchOnce(down)).isError, true)
+        assert.equal((await fetchOnce(down)).isError, true)
+        assert.equal((await fetchOnce(down)).text, `Error: ${WEB_FETCH_RETRY_EXHAUSTED_MESSAGE}`)
+        assert.equal(requests.get('/down'), 2, 'the exhausted URL is not requested again')
+      } finally {
+        toolSet.dispose()
       }
     } finally {
       await handle.dispose()

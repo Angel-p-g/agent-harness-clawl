@@ -79,6 +79,26 @@ test('research guard detects cited answers with no page read behind them', () =>
   }), false)
 })
 
+test('research guard allows citing a URL whose fetch failed', () => {
+  const progress = {
+    searchSucceeded: true,
+    readUrls: new Set(['https://example.com/read']),
+    failedUrls: new Set(['https://example.com/failed']),
+  }
+  assert.equal(needsWebPageRead(
+    '见 https://example.com/failed ，正文不可用。',
+    progress,
+  ), false)
+  assert.equal(needsWebPageRead(
+    '[已读](https://example.com/read) 与 [失败](https://example.com/failed)',
+    progress,
+  ), false)
+  assert.equal(needsWebPageRead(
+    '[失败](https://example.com/failed) 与 [未尝试](https://example.com/untried)',
+    progress,
+  ), true)
+})
+
 test('research guard checks every cited URL, not just whether any page was read', () => {
   const progress = {
     searchSucceeded: true,
@@ -342,6 +362,53 @@ test('a fetched error page does not count as reading the cited URL', async (t) =
     event => event.type === 'user/message' && event.data.source.kind === 'research-guard',
   ).length, 1)
   assert.match(assistantTexts(events).at(-1) ?? '', /该来源不可用/u)
+})
+
+test('a failed fetch lets the answer name the unreadable source', async (t) => {
+  const model = await startFakeModel([
+    toolReply('web-search', JSON.stringify({ queries: ['alpha'] })),
+    toolReply('web-fetch', JSON.stringify({ url: 'https://example.com/blocked' })),
+    textReply('由于网站限制，无法获取该网页正文，来源：https://example.com/blocked 。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t, (ctx) => {
+    ctx.tools.register(defineTool({
+      name: 'web-search',
+      description: 'fake web-search',
+      parameters: { queries: { type: 'array', required: true, items: { type: 'string' } } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'fake search result' }],
+      },
+      execute: async () => ({ ok: true }),
+    }))
+    ctx.tools.register(defineTool({
+      name: 'web-fetch',
+      description: 'fake web-fetch',
+      parameters: { url: { type: 'string', required: true } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'unreachable' }],
+      },
+      execute: async () => { throw new Error('fake fetch failure') },
+    }))
+  })
+
+  assert.equal(model.requests.length, 3, 'the disclosed failed source must not trigger a correction')
+  assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 0)
+  assert.equal(events.filter(
+    event => event.type === 'user/message' && event.data.source.kind === 'research-guard',
+  ).length, 0)
+  assert.match(assistantTexts(events).at(-1) ?? '', /https:\/\/example\.com\/blocked/u)
 })
 
 test('a deferred answer is withheld and the model is forced to act', async (t) => {

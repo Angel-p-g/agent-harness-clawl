@@ -105,6 +105,7 @@ export function classifyError(text: string): string {
   const code = text.match(/WEB_[A-Z_]+/u)?.[0]
   if (code !== undefined) return code
   if (/请勿重复抓取/u.test(text)) return 'DUPLICATE_FETCH'
+  if (/已抓取失败 \d+ 次/u.test(text)) return 'RETRY_EXHAUSTED'
   if (/unsupported content type/u.test(text)) return 'UNSUPPORTED_CONTENT_TYPE'
   if (/正文抓取失败/u.test(text)) return 'EXTRACTION_FAILED'
   if (/invalid URL/u.test(text)) return 'INVALID_URL'

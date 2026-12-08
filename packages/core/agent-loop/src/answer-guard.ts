@@ -123,6 +123,11 @@ export interface WebResearchProgress {
   readonly searchSucceeded: boolean
   /** Normalized URLs whose page body was actually read in this session. */
   readonly readUrls: ReadonlySet<string>
+  /**
+   * Normalized URLs whose fetch attempts failed. Citing these is allowed: the
+   * model cannot read the body, and the prompt sanctions disclosing that.
+   */
+  readonly failedUrls?: ReadonlySet<string>
 }
 
 const URL_PATTERN = /https?:\/\/[^\s)\]"'<>]+/gu
@@ -149,17 +154,20 @@ export function normalizeResearchUrl(raw: string): string {
 /**
  * Detect a final answer that cites a URL after search succeeded but before
  * that URL's page body was read. An answer may legitimately mix read and
- * snippet sources, so every cited URL must have been read.
+ * snippet sources, so every cited URL must have been read or must have failed;
+ * a failed URL is citable only as an unavailable source, which the prompt
+ * requires the model to disclose.
  *
  * @param text - visible assistant answer text.
- * @param progress - successful web search and page URLs read in the session.
- * @returns the first cited URL without a page read, or undefined.
+ * @param progress - successful web search, page URLs read, and URLs that failed.
+ * @returns the first cited URL without a page read or failure, or undefined.
  */
 export function findUnreadCitedUrl(text: string, progress: WebResearchProgress): string | undefined {
   if (!progress.searchSucceeded) return undefined
   for (const match of proseOnly(text).matchAll(URL_PATTERN)) {
     const url = normalizeResearchUrl(match[0])
-    if (!progress.readUrls.has(url)) return match[0]
+    if (progress.readUrls.has(url) || progress.failedUrls?.has(url) === true) continue
+    return match[0]
   }
   return undefined
 }

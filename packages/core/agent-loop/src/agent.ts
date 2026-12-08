@@ -162,6 +162,7 @@ export class ReactLoopAgent implements Agent {
   private researchGuardRetries = 0
   private webSearchSucceeded = false
   private readonly webReadUrls = new Set<string>()
+  private readonly webFailedUrls = new Set<string>()
   private readonly systemPrompt: SystemPromptProjection
   /** Identities fully frozen by this loop; weak references do not retain replaced history. */
   private readonly frozenMessages = new WeakSet<Message>()
@@ -628,6 +629,7 @@ export class ReactLoopAgent implements Agent {
           if (needsWebPageRead(answerText, {
             searchSucceeded: this.webSearchSucceeded,
             readUrls: this.webReadUrls,
+            failedUrls: this.webFailedUrls,
           })) {
             live.settle(
               'assistant/attempt',
@@ -685,16 +687,21 @@ export class ReactLoopAgent implements Agent {
     }
   }
 
-  /** Record which web URLs the session actually read, for the research guard. */
+  /** Record which web URLs the session actually read or failed to read, for the research guard. */
   private recordWebProgress(
     calls: readonly { readonly id: string; readonly name: string; readonly arguments: string }[],
     results: readonly { readonly callId: string; readonly result: { readonly isError: boolean; readonly meta?: unknown } }[],
   ): void {
     for (const { callId, result } of results) {
-      if (result.isError) continue
       const call = calls.find(call => call.id === callId)
       if (call === undefined) continue
       const args = parseToolArguments(call.arguments)
+      if (result.isError) {
+        if (call.name === 'web-fetch' && typeof args?.url === 'string') {
+          this.webFailedUrls.add(normalizeResearchUrl(args.url))
+        }
+        continue
+      }
       if (call.name === 'web-search') {
         this.webSearchSucceeded = true
         continue
