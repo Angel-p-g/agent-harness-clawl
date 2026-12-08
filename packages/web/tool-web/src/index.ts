@@ -27,6 +27,7 @@ export { WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, applyWebSearchTool, for
 export type { WebSearchMeta } from './search.ts'
 export {
   applyWebFetchTool,
+  classifyFetchPage,
   fetchBodyTextLength,
   fetchCharLimit,
   formatFetchOutput,
@@ -36,11 +37,13 @@ export {
   fetchMetaFromValue,
   fetchMetaFromResult,
   WEB_FETCH_DEFAULT_MAX_CHARS,
+  WEB_FETCH_DUPLICATE_CONTENT_MESSAGE,
+  WEB_FETCH_DUPLICATE_MESSAGE,
   WEB_FETCH_EMPTY_CONTENT_MESSAGE,
   WEB_FETCH_MAX_CHARS,
   WEB_FETCH_MIN_CONTENT_CHARS,
 } from './fetch.ts'
-export type { WebFetchArgs, WebFetchMeta } from './fetch.ts'
+export type { WebFetchArgs, WebFetchMeta, WebFetchPageKind } from './fetch.ts'
 export {
   applyWebBrowserTool,
   DEFAULT_BROWSER_LOGIN_TIMEOUT_MS,

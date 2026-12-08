@@ -184,6 +184,7 @@ test('executes web-fetch through the model-facing tool pipeline', async () => {
     response.end(
       '<!doctype html><html><body><h1>Example article</h1>'
       + '<p>Fetched by the local HTTP provider.</p>'
+      + `<p>Requested path: ${request.url}</p>`
       + `<p>${'padding '.repeat(1000)}</p>`
       + '</body></html>',
     )
