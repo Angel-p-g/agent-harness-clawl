@@ -502,6 +502,9 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
   `llm-seed`，不写入轨迹、输出或日志；`DSH_BENCH_MODEL` 可覆盖线路上的 model 名
   （默认 `default`，实际模型由平台决定）。
 - 本轮工具所需的 `TAVILY_API_KEY` 等仍从仓库 `.env` 读取。
+- 提示词里的图片附件先用本地 OCR（`tesseract.js`，中英文）转成文字再交给模型；
+  模型线路只声明文本输入，不能直接看附件。识别数据缓存在
+  `~/.cache/dsh-mini/tesseract/`，首次使用需要下载约 67 MB。
 - 非交互跑完一轮后，在标准输出打印唯一一组 `<hb_result>…</hb_result>`，内含
   `answer`、`outputs`（本轮新建或改写的文件及文字简介）与 `trace` 的绝对路径；
   其余日志只写 stderr。轨迹逐行记录 user / assistant / tool，格式见

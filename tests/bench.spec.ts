@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { collectOutputs, parseBenchArgs, redact, snapshotTree } from '../apps/cli/src/bench.ts'
+import { attachmentImageUrls } from '../apps/cli/src/attachment-ocr.ts'
 
 const projectRoot = resolve(import.meta.dirname, '..')
 const tsxCli = join(projectRoot, 'node_modules/tsx/dist/cli.mjs')
@@ -20,6 +21,15 @@ test('parseBenchArgs accepts the runner invocation and keeps the prompt verbatim
     prompt,
     model: process.env.DSH_BENCH_MODEL ?? 'default',
   })
+})
+
+test('attachmentImageUrls lists markdown image attachments in prompt order', () => {
+  const prompt = '找线索\n![附件 1](https://host/a.png?ticket=x)\n![附件 2](https://host/b.png?ticket=y)\n'
+  assert.deepEqual(attachmentImageUrls(prompt), [
+    'https://host/a.png?ticket=x',
+    'https://host/b.png?ticket=y',
+  ])
+  assert.deepEqual(attachmentImageUrls('没有附件'), [])
 })
 
 test('parseBenchArgs leaves ordinary CLI runs alone', () => {

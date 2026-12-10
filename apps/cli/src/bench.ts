@@ -16,6 +16,7 @@ import path from 'node:path'
 import { createUserMessage } from '@dsh-mini/llm'
 import type { AssistantMessage, ToolResultMessage, UserMessage } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
+import { attachedImageText } from './attachment-ocr.ts'
 import { bootProfile, projectRoot } from './boot.ts'
 import { loadDotEnv } from './env.ts'
 import { splitThink } from './present.ts'
@@ -216,6 +217,12 @@ export async function runBench(options: BenchOptions): Promise<number> {
   // The runner's credential is authoritative for this process; never sourced from a file.
   process.env.OPENAI_API_KEY = key
 
+  // Start OCR while the runtime boots; the runner's clock is already running.
+  const attachmentText = attachedImageText(options.prompt, line => {
+    process.stderr.write(`[bench] ${line}\n`)
+  }).catch(() => undefined)
+  let prompt = options.prompt
+
   const patchDir = await mkdtemp(path.join(tmpdir(), 'dsh-bench-'))
   const patchFile = path.join(patchDir, 'bench.cordis.yml')
   await writeFile(patchFile, benchPatch(options), 'utf8')
@@ -233,6 +240,9 @@ export async function runBench(options: BenchOptions): Promise<number> {
     const pending = new Map<string, TraceRecord>()
     let failure: unknown
     const replies: string[] = []
+    let tokensIn = 0
+    let tokensOut = 0
+    let cacheRead = 0
     const offEvent = ctx.on('session/event', (session, event) => {
       if (session !== handle.agent.session) return
       switch (event.type) {
@@ -243,6 +253,11 @@ export async function runBench(options: BenchOptions): Promise<number> {
           return
         case 'assistant/message': {
           const content = textOf(event.data.message)
+          if (event.data.usage !== undefined) {
+            tokensIn += event.data.usage.inputTokens
+            tokensOut += event.data.usage.outputTokens
+            cacheRead += event.data.usage.cacheReadTokens ?? 0
+          }
           replies.push(content)
           push({ role: 'assistant', content })
           return
@@ -284,20 +299,25 @@ export async function runBench(options: BenchOptions): Promise<number> {
       if (payload.agent === handle.agent) failure = payload.error
     })
     try {
+      const ocrText = await attachmentText
+      if (ocrText !== undefined) {
+        prompt += `\n\n【附件图片的文字识别结果（自动 OCR，可能有个别字符误差）】\n${ocrText}`
+      }
       handle.agent.followup(createUserMessage({
-        content: [{ type: 'text', text: options.prompt }],
+        content: [{ type: 'text', text: prompt }],
         source: { kind: 'user' },
       }))
+      const elapsed = Date.now() - start
       const hardStop = setTimeout(() => {
         if (handle.agent.status !== 'idle') handle.agent.cancel({ kind: 'hook', reason: 'bench deadline' })
-      }, HARD_STOP_AFTER_MS)
+      }, Math.max(10_000, HARD_STOP_AFTER_MS - elapsed))
       const wrapUp = setTimeout(() => {
         if (handle.agent.status === 'idle') return
         handle.agent.steer(createUserMessage({
           content: [{ type: 'text', text: WRAPUP_MESSAGE }],
           source: { kind: 'user' },
         }))
-      }, WRAPUP_AFTER_MS)
+      }, Math.max(10_000, WRAPUP_AFTER_MS - elapsed))
       try {
         await handle.agent.whenIdle()
       } finally {
@@ -320,7 +340,7 @@ export async function runBench(options: BenchOptions): Promise<number> {
     const outputs = await collectOutputs(workdir, before, key)
     const result: BenchResult = { answer, outputs, trace: tracePath }
     process.stdout.write(`<hb_result>\n${JSON.stringify(result, null, 2)}\n</hb_result>\n`)
-    process.stderr.write(`dsh-mini bench: ${((Date.now() - start) / 1000).toFixed(1)}s, ${records.length} trace records\n`)
+    process.stderr.write(`dsh-mini bench: ${((Date.now() - start) / 1000).toFixed(1)}s, ${records.length} trace records, tokens in=${tokensIn} out=${tokensOut} cache=${cacheRead}\n`)
     return 0
   } catch (error) {
     const message = redact(error instanceof Error ? error.message : String(error), key)
