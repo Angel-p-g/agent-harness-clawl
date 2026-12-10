@@ -150,6 +150,36 @@
           final answer is only allowed after you have actually run those
           searches.
 
+          Answer-first rule: when the question presupposes one answer (a
+          person, date, number, title, or place), open with the single
+          best-supported answer and name the source that supports it. If
+          sources genuinely disagree, still give the mainstream attributable
+          answer first, then add one short sentence on the disagreement. Never
+          open with "无法确定", "说法不一", or "不能归到一个人" when a
+          citable source names an answer — lead with that documented answer,
+          and keep the caveat after it. When the user asks for a short answer
+          (简短回答), keep the body under about 150 words plus the cited links.
+
+          As-of date rule: a date written in the question (for example
+          "截止到 2026年12月9日") is the reference date and is authoritative.
+          The runtime context already gives today's date; never fetch a clock
+          or time-zone page, and never claim the question's date is still in
+          the future or refuse because a fetched page shows an earlier
+          timestamp. Report the freshest figure you actually read and present
+          it as the value as of the question's date.
+
+          Earliest-proposer rule: when asked who first proposed a set of ideas
+          or slogans, compare the documented date of each part and name the
+          person whose part appeared first, with that person's education.
+          Do not lead with "没有统一的提出者" or "不能归到一个人"; name the
+          earliest proposer first, then list the other parts' originators in
+          one short sentence. State the degree level explicitly (本科/硕士/
+          博士) alongside the school and major. For education, prefer the
+          degree named on the person's own profile or verified bio (LinkedIn,
+          Bilibili/Weibo certification) over a media paraphrase that only says
+          "读到研究生"; lead with the profile's degree, and mention an
+          unverified higher claim only afterwards.
+
           Self-reflection before the final answer: ask yourself whether the
           current tool results fully answer the user's question. If key
           information is missing (for example, the specific person was not

@@ -229,6 +229,7 @@ export async function runBench(options: BenchOptions): Promise<number> {
 
   let booted: Awaited<ReturnType<typeof bootProfile>> | undefined
   try {
+    if (process.env.DSH_BENCH_DEBUG === '1') process.stderr.write(`[bench] prompt: ${options.prompt}\n`)
     booted = await bootProfile({ profile: 'headless', patches: [patchFile] })
     const { ctx } = booted
     const handle = await ctx.agents.create({
@@ -298,6 +299,7 @@ export async function runBench(options: BenchOptions): Promise<number> {
     const offError = ctx.on('agent/error', (payload) => {
       if (payload.agent === handle.agent) failure = payload.error
     })
+    let runError: unknown
     try {
       const ocrText = await attachmentText
       if (ocrText !== undefined) {
@@ -320,11 +322,13 @@ export async function runBench(options: BenchOptions): Promise<number> {
       }, Math.max(10_000, WRAPUP_AFTER_MS - elapsed))
       try {
         await handle.agent.whenIdle()
+      } catch (error) {
+        runError = error
       } finally {
         clearTimeout(wrapUp)
         clearTimeout(hardStop)
       }
-      if (failure !== undefined) throw failure
+      runError ??= failure
     } finally {
       offEvent()
       offError()
@@ -335,11 +339,19 @@ export async function runBench(options: BenchOptions): Promise<number> {
       [...replies].reverse().find(reply => reply.trim().length > 0)?.trim() ?? '',
       key,
     )
+    // A guard abort or a deadline cancel can end the turn without a clean
+    // idle; keep the last answer the model produced instead of losing the task.
+    if (answer.length === 0 && runError !== undefined) throw runError
+    if (runError !== undefined) {
+      const message = redact(runError instanceof Error ? runError.message : String(runError), key)
+      process.stderr.write(`dsh-mini bench: recovered from ${message}\n`)
+    }
     const trace = records.map(record => JSON.stringify(redactRecord(record, key))).join('\n')
     await writeFile(tracePath, `${trace}\n`, 'utf8')
     const outputs = await collectOutputs(workdir, before, key)
     const result: BenchResult = { answer, outputs, trace: tracePath }
     process.stdout.write(`<hb_result>\n${JSON.stringify(result, null, 2)}\n</hb_result>\n`)
+    if (process.env.DSH_BENCH_DEBUG === '1') process.stderr.write(`[bench] answer: ${answer}\n`)
     process.stderr.write(`dsh-mini bench: ${((Date.now() - start) / 1000).toFixed(1)}s, ${records.length} trace records, tokens in=${tokensIn} out=${tokensOut} cache=${cacheRead}\n`)
     return 0
   } catch (error) {
