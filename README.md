@@ -484,6 +484,39 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 就选 `seed`；否则存在 `OPENAI_API_KEY` 就选 `openai-responses` + `gpt-5.1`；
 否则选 `deepseek`。
 
+## harness-bench 接入
+
+仓库根的 `./dsh` 是给 harness-bench Runner 的可执行入口。Runner 在本题自己的临时
+目录中启动它，固定传入：
+
+```sh
+/path/to/dsh-mini/dsh \
+    --baseurl "<模型服务地址>" \
+    --key     "<临时凭据>" \
+    prompt    "<完整提示词>"
+```
+
+`dsh` 会：
+
+- 把 `--baseurl` 指向 `openai`（Chat Completions）路由，`--key` 只经进程环境传给
+  `llm-seed`，不写入轨迹、输出或日志；`DSH_BENCH_MODEL` 可覆盖线路上的 model 名
+  （默认 `default`，实际模型由平台决定）。
+- 本轮工具所需的 `TAVILY_API_KEY` 等仍从仓库 `.env` 读取。
+- 非交互跑完一轮后，在标准输出打印唯一一组 `<hb_result>…</hb_result>`，内含
+  `answer`、`outputs`（本轮新建或改写的文件及文字简介）与 `trace` 的绝对路径；
+  其余日志只写 stderr。轨迹逐行记录 user / assistant / tool，格式见
+  [harness-bench](https://bench.ainami.tech) 的接入文档。
+- 失败时以非零状态码退出，凭证同样会被替换为 `***`。
+
+入口显式传入 `--tsconfig`，因为 `tsx` 默认从当前目录查找 `tsconfig.json`；
+Runner 的临时目录里没有该文件，`@dsh-mini/*` 源码路径映射会丢失，导致 agent
+插件静默加载失败。接入前先在 Runner 侧完成登录（`harness-bench login`，以教师
+发放的方式为准），然后运行：
+
+```sh
+harness-bench run --data-id websearch-bench@v1 -- /home/ubuntu/dsh-mini/dsh
+```
+
 ## Source-first 开发
 
 所有 workspace 包的 `main` / `types` 都指向 `src/index.ts`，由 `tsx` 直接加载 TypeScript，因此 **Phase 1 写跨包 import 不需要先构建**。生产构建（输出 `lib/` 并让 `bin` 可用）留到 Phase 6；`apps/cli` 的 `bin` 字段仍指向未来的 `lib/bin.js`。

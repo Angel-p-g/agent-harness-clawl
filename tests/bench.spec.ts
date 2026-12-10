@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import test from 'node:test'
+import { collectOutputs, parseBenchArgs, redact, snapshotTree } from '../apps/cli/src/bench.ts'
+
+const projectRoot = resolve(import.meta.dirname, '..')
+const tsxCli = join(projectRoot, 'node_modules/tsx/dist/cli.mjs')
+const cliBin = join(projectRoot, 'apps/cli/src/bin.ts')
+
+test('parseBenchArgs accepts the runner invocation and keeps the prompt verbatim', () => {
+  const prompt = '第一行\n第二行 "引号"  空格'
+  const options = parseBenchArgs(['--baseurl', 'http://127.0.0.1:1/v1', '--key', 'k', 'prompt', prompt])
+  assert.deepEqual(options, {
+    baseurl: 'http://127.0.0.1:1/v1',
+    key: 'k',
+    prompt,
+    model: process.env.DSH_BENCH_MODEL ?? 'default',
+  })
+})
+
+test('parseBenchArgs leaves ordinary CLI runs alone', () => {
+  assert.equal(parseBenchArgs([]), undefined)
+  assert.equal(parseBenchArgs(['--once', 'hi']), undefined)
+  assert.equal(parseBenchArgs(['--baseurl', 'http://x/v1']), undefined)
+  assert.throws(
+    () => parseBenchArgs(['--baseurl', 'http://x/v1', '--key', 'k', 'prompt', 'q', '--verbose']),
+    /does not accept/u,
+  )
+})
+
+test('redact removes the per-task credential from every artifact', () => {
+  assert.equal(redact('header: Bearer secret-123 end', 'secret-123'), 'header: Bearer *** end')
+  assert.equal(redact('nothing to hide', ''), 'nothing to hide')
+})
+
+test('collectOutputs describes created files and reports changes relative to the task directory', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-bench-outputs-'))
+  try {
+    await writeFile(join(root, 'existing.txt'), 'before')
+    const before = await snapshotTree(root)
+    await writeFile(join(root, 'answer.txt'), '19 与 23 的求和结果是 42。')
+    await writeFile(join(root, 'existing.txt'), 'after')
+    const outputs = await collectOutputs(root, before, 'secret')
+    assert.deepEqual(outputs.map(output => output.path), ['answer.txt', 'existing.txt'])
+    assert.match(outputs[0]!.content, /求和结果是 42/u)
+    assert.match(outputs[1]!.content, /after/u)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+interface FakeModel {
+  readonly port: number
+  close(): Promise<void>
+}
+
+function startFakeModel(): Promise<FakeModel> {
+  const server = createServer((request, response) => {
+    request.resume()
+    request.on('end', () => {
+      const reply = [
+        `data: ${JSON.stringify({ choices: [{ delta: { content: '42' } }] })}`,
+        '',
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}`,
+        '',
+        'data: [DONE]',
+        '',
+      ].join('\n')
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      response.end(reply)
+    })
+  })
+  return new Promise<FakeModel>((resolvePort, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      resolvePort({
+        port: (server.address() as { port: number }).port,
+        close: () => new Promise<void>(done => { server.close(() => done()) }),
+      })
+    })
+  })
+}
+
+function runNode(args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolveRun, reject) => {
+    const child = spawn(process.execPath, args, { cwd, env })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', chunk => { stdout += String(chunk) })
+    child.stderr.on('data', chunk => { stderr += String(chunk) })
+    child.once('error', reject)
+    child.once('close', code => resolveRun({ code: code ?? -1, stdout, stderr }))
+  })
+}
+
+test('the bench entry completes one prompt and emits a tagged, credential-free result', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'dsh-bench-home-'))
+  const cwd = await mkdtemp(join(tmpdir(), 'dsh-bench-task-'))
+  const model = await startFakeModel()
+  t.after(async () => {
+    await model.close()
+    await rm(home, { recursive: true, force: true })
+    await rm(cwd, { recursive: true, force: true })
+  })
+  const key = 'test-key-never-print'
+  const { code, stdout, stderr } = await runNode([
+    tsxCli, '--tsconfig', join(projectRoot, 'tsconfig.json'), cliBin,
+    '--baseurl', `http://127.0.0.1:${model.port}/v1`,
+    '--key', key,
+    'prompt', '求 19 与 23 的和。',
+  ], cwd, { ...process.env, HOME: home, NO_COLOR: '1' })
+
+  assert.equal(code, 0, stderr)
+  assert.ok(!stdout.includes(key))
+  assert.ok(!stderr.includes(key))
+  const match = /<hb_result>\n([\s\S]*?)\n<\/hb_result>/u.exec(stdout)
+  assert.ok(match !== null, `missing tagged result in: ${stdout}`)
+  const result = JSON.parse(match[1]!) as { answer: string; outputs: unknown[]; trace: string }
+  assert.equal(result.answer, '42')
+  assert.deepEqual(result.outputs, [])
+  assert.ok(result.trace.startsWith('/'), 'trace path must be absolute')
+  assert.equal(result.trace, join(cwd, 'dsh_trace.jsonl'))
+  const lines = (await readFile(result.trace, 'utf8')).trim().split('\n')
+  assert.ok(lines.length >= 2)
+  const trace = lines.map(line => JSON.parse(line) as { seq: number; turn: number; role: string })
+  assert.deepEqual(trace.map(record => record.seq), trace.map((_record, index) => index))
+  assert.equal(trace[0]!.role, 'user')
+  assert.ok(trace.some(record => record.role === 'assistant'))
+  assert.ok(!(await readFile(result.trace, 'utf8')).includes(key))
+})

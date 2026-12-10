@@ -1,0 +1,8 @@
+#!/bin/sh
+# harness-bench 入口：固定参数 --baseurl/--key/prompt，工作目录由 Runner 决定。
+# tsx 默认从当前目录找 tsconfig；Runner 的临时目录里找不到，必须显式指定，
+# 否则 @dsh-mini/* 的源码路径映射丢失，agent 插件会静默加载失败。
+exec /home/ubuntu/dsh-mini/.local/node/bin/node \
+  /home/ubuntu/dsh-mini/node_modules/tsx/dist/cli.mjs \
+  --tsconfig /home/ubuntu/dsh-mini/tsconfig.json \
+  /home/ubuntu/dsh-mini/apps/cli/src/bin.ts "$@"

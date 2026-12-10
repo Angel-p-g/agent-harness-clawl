@@ -1,0 +1,324 @@
+/**
+ * harness-bench entry: one prompt in, one `<hb_result>` block out.
+ *
+ * The runner launches an executable as
+ * `<program> --baseurl <url> --key <key> prompt "<text>"`, reads the tagged
+ * JSON from stdout, then validates the trace file and any submitted outputs.
+ * The key is applied through the launch environment and never written to the
+ * trace or the result.
+ * @module @dsh-mini/cli/bench
+ */
+
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { createUserMessage } from '@dsh-mini/llm'
+import type { AssistantMessage, ToolResultMessage, UserMessage } from '@dsh-mini/llm'
+import { SessionId } from '@dsh-mini/session'
+import { bootProfile, projectRoot } from './boot.ts'
+import { loadDotEnv } from './env.ts'
+import { splitThink } from './present.ts'
+
+/** One parsed bench invocation. */
+export interface BenchOptions {
+  /** Model endpoint; requests go to `<baseurl>/chat/completions`. */
+  baseurl: string
+  /** Per-task credential; kept in memory and redacted from every artifact. */
+  key: string
+  /** The complete task prompt, preserved verbatim. */
+  prompt: string
+  /** Wire model id; the platform gateway decides the actual model. */
+  model: string
+}
+
+/** Result JSON written between the `<hb_result>` tags. */
+export interface BenchResult {
+  answer: string
+  outputs: { path: string; content: string }[]
+  trace: string
+}
+
+const TRACE_FILE = 'dsh_trace.jsonl'
+const DEFAULT_BENCH_MODEL = 'default'
+const OUTPUT_PREVIEW_CHARS = 120
+
+/**
+ * Parse the runner's fixed invocation, or `undefined` for the ordinary CLI.
+ * The prompt string is preserved exactly: spaces, quotes, and newlines stay.
+ * @param argv - arguments without the executable and script path.
+ */
+export function parseBenchArgs(argv: readonly string[]): BenchOptions | undefined {
+  if (!argv.includes('--baseurl') || !argv.includes('--key') || !argv.includes('prompt')) return undefined
+  let baseurl: string | undefined
+  let key: string | undefined
+  let prompt: string | undefined
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index]!
+    if (arg === '--baseurl') {
+      baseurl = argv[++index]
+      continue
+    }
+    if (arg === '--key') {
+      key = argv[++index]
+      continue
+    }
+    if (arg === 'prompt') {
+      prompt = argv[++index]
+      continue
+    }
+    throw new Error(`bench mode does not accept the argument "${arg}"`)
+  }
+  if (baseurl === undefined || key === undefined || prompt === undefined) return undefined
+  return { baseurl, key, prompt, model: process.env.DSH_BENCH_MODEL ?? DEFAULT_BENCH_MODEL }
+}
+
+/** Remove the per-task credential from text bound for logs, traces, or stdout. */
+export function redact(text: string, key: string): string {
+  return key.length === 0 ? text : text.split(key).join('***')
+}
+
+/**
+ * Record one file's mtime so later runs can spot files the agent created or
+ * rewrote. Hidden VCS and dependency trees are skipped.
+ * @param root - the task working directory.
+ * @returns relative path → mtime in milliseconds.
+ */
+export async function snapshotTree(root: string): Promise<Map<string, number>> {
+  const seen = new Map<string, number>()
+  const walk = async (dir: string): Promise<void> => {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.dsh') continue
+        await walk(full)
+      } else if (entry.isFile()) {
+        const info = await stat(full).catch(() => undefined)
+        if (info !== undefined) seen.set(path.relative(root, full), info.mtimeMs)
+      }
+    }
+  }
+  await walk(root)
+  return seen
+}
+
+async function describeFile(file: string, relative: string): Promise<string> {
+  let handle
+  try {
+    handle = await open(file, 'r')
+  } catch {
+    return `${relative}（文件不可读）`
+  }
+  const buffer = Buffer.alloc(4096)
+  let read = 0
+  try {
+    read = (await handle.read(buffer, 0, buffer.length, 0)).bytesRead
+  } finally {
+    await handle.close()
+  }
+  const head = buffer.subarray(0, read)
+  if (head.includes(0)) return `${relative}（二进制文件，${(await stat(file)).size} 字节）`
+  const text = head.toString('utf8').replace(/\s+/gu, ' ').trim()
+  return text.length === 0 ? `${relative}（空文件）` : text.slice(0, OUTPUT_PREVIEW_CHARS)
+}
+
+/**
+ * Files the run created or rewrote, described briefly for the runner.
+ * @param root - the task working directory.
+ * @param before - snapshot taken before the agent ran.
+ * @param key - credential to redact from file previews.
+ */
+export async function collectOutputs(
+  root: string,
+  before: ReadonlyMap<string, number>,
+  key: string,
+): Promise<BenchResult['outputs']> {
+  const after = await snapshotTree(root)
+  const outputs: BenchResult['outputs'] = []
+  for (const [relative, mtime] of [...after].sort(([a], [b]) => a.localeCompare(b))) {
+    if (relative === TRACE_FILE) continue
+    if (before.get(relative) === mtime) continue
+    outputs.push({ path: relative, content: redact(await describeFile(path.join(root, relative), relative), key) })
+  }
+  return outputs
+}
+
+function textOf(message: AssistantMessage | UserMessage): string {
+  return splitThink(message.content
+    .map(block => block.type === 'text' ? block.text : '')
+    .filter(text => text.length > 0)
+    .join('\n')).text
+}
+
+function toolResultText(message: ToolResultMessage): string {
+  return message.content
+    .map(block => block.type === 'text' ? block.text : '')
+    .filter(text => text.length > 0)
+    .join('\n')
+}
+
+interface TraceRecord {
+  seq: number
+  turn: number
+  time: number
+  role: 'user' | 'assistant' | 'tool'
+  content?: string
+  name?: string
+  arguments?: unknown
+  result?: string
+}
+
+/** Build the patch that points the `openai` Chat Completions route at the runner's gateway. */
+function benchPatch(options: BenchOptions): string {
+  const patch = [{
+    id: 'llm-openai',
+    config: {
+      provider: 'openai',
+      providerName: 'harness-bench',
+      apiKeyEnv: 'OPENAI_API_KEY',
+      baseURL: options.baseurl,
+      maxTokens: 8192,
+      models: [{ id: options.model, name: options.model, contextWindow: 128_000 }],
+    },
+  }]
+  return JSON.stringify(patch)
+}
+
+/**
+ * Run one benchmark task and emit the result block.
+ * @returns the process exit code: 0 when the result was printed, 1 on failure.
+ */
+export async function runBench(options: BenchOptions): Promise<number> {
+  const workdir = process.cwd()
+  const tracePath = path.join(workdir, TRACE_FILE)
+  const { key } = options
+  const start = Date.now()
+  const records: TraceRecord[] = []
+  let turn = 1
+  const push = (record: Omit<TraceRecord, 'seq' | 'time' | 'turn'>): void => {
+    records.push({ seq: records.length, turn, time: Date.now(), ...record })
+  }
+  push({ role: 'user', content: options.prompt })
+
+  const before = await snapshotTree(workdir)
+  await loadDotEnv({ cwd: projectRoot })
+  await loadDotEnv()
+  // The runner's credential is authoritative for this process; never sourced from a file.
+  process.env.OPENAI_API_KEY = key
+
+  const patchDir = await mkdtemp(path.join(tmpdir(), 'dsh-bench-'))
+  const patchFile = path.join(patchDir, 'bench.cordis.yml')
+  await writeFile(patchFile, benchPatch(options), 'utf8')
+
+  let booted: Awaited<ReturnType<typeof bootProfile>> | undefined
+  try {
+    booted = await bootProfile({ profile: 'headless', patches: [patchFile] })
+    const { ctx } = booted
+    const handle = await ctx.agents.create({
+      sessionId: SessionId(`dsh-${randomUUID()}`),
+      agentOptions: { provider: 'openai', model: options.model },
+      meta: { cwd: workdir },
+    })
+
+    const pending = new Map<string, TraceRecord>()
+    let failure: unknown
+    const replies: string[] = []
+    const offEvent = ctx.on('session/event', (session, event) => {
+      if (session !== handle.agent.session) return
+      switch (event.type) {
+        case 'turn/start':
+          turn = event.data.turn
+          return
+        case 'user/message':
+          return
+        case 'assistant/message': {
+          const content = textOf(event.data.message)
+          replies.push(content)
+          push({ role: 'assistant', content })
+          return
+        }
+        case 'tool/call': {
+          let args: unknown = event.data.arguments
+          try {
+            args = JSON.parse(event.data.arguments)
+          } catch (_rawArguments) {
+            // Invalid JSON is preserved verbatim; the runner validates the line shape, not the JSON.
+          }
+          const record: TraceRecord = {
+            seq: records.length,
+            turn,
+            time: Date.now(),
+            role: 'tool',
+            name: event.data.name,
+            arguments: args,
+            result: '',
+          }
+          records.push(record)
+          pending.set(event.data.callId, record)
+          return
+        }
+        case 'tool/result': {
+          const callId = event.data.message.toolCallId
+          const record = pending.get(callId)
+          if (record !== undefined) {
+            record.result = toolResultText(event.data.message)
+            pending.delete(callId)
+          } else {
+            push({ role: 'tool', name: 'tool', arguments: {}, result: toolResultText(event.data.message) })
+          }
+          return
+        }
+      }
+    })
+    const offError = ctx.on('agent/error', (payload) => {
+      if (payload.agent === handle.agent) failure = payload.error
+    })
+    try {
+      handle.agent.followup(createUserMessage({
+        content: [{ type: 'text', text: options.prompt }],
+        source: { kind: 'user' },
+      }))
+      await handle.agent.whenIdle()
+      if (failure !== undefined) throw failure
+    } finally {
+      offEvent()
+      offError()
+      await handle.dispose()
+    }
+
+    const answer = redact(
+      [...replies].reverse().find(reply => reply.trim().length > 0)?.trim() ?? '',
+      key,
+    )
+    const trace = records.map(record => JSON.stringify(redactRecord(record, key))).join('\n')
+    await writeFile(tracePath, `${trace}\n`, 'utf8')
+    const outputs = await collectOutputs(workdir, before, key)
+    const result: BenchResult = { answer, outputs, trace: tracePath }
+    process.stdout.write(`<hb_result>\n${JSON.stringify(result, null, 2)}\n</hb_result>\n`)
+    process.stderr.write(`dsh-mini bench: ${((Date.now() - start) / 1000).toFixed(1)}s, ${records.length} trace records\n`)
+    return 0
+  } catch (error) {
+    const message = redact(error instanceof Error ? error.message : String(error), key)
+    process.stderr.write(`dsh-mini bench: ${message}\n`)
+    return 1
+  } finally {
+    await rm(patchDir, { recursive: true, force: true })
+    if (booted !== undefined) await booted.ctx.fiber.dispose()
+  }
+}
+
+function redactRecord(record: TraceRecord, key: string): TraceRecord {
+  const redacted = { ...record }
+  if (typeof record.content === 'string') redacted.content = redact(record.content, key)
+  if (typeof record.result === 'string') redacted.result = redact(record.result, key)
+  if (record.arguments !== undefined) {
+    redacted.arguments = JSON.parse(redact(JSON.stringify(record.arguments), key)) as unknown
+  }
+  return redacted
+}

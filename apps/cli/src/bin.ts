@@ -14,6 +14,7 @@ import { createUserMessage } from '@dsh-mini/llm'
 import type { AssistantMessage } from '@dsh-mini/llm'
 import { USAGE, parseArgs } from './args.ts'
 import type { CliOptions } from './args.ts'
+import { parseBenchArgs, runBench } from './bench.ts'
 import { bootProfile, composeEntries, formatEntries } from './boot.ts'
 import { loadDotEnv } from './env.ts'
 import { createPalette } from './theme.ts'
@@ -85,6 +86,11 @@ function selectModel(options: CliOptions): ModelSelection {
 }
 
 async function main(): Promise<void> {
+  const bench = parseBenchArgs(process.argv.slice(2))
+  if (bench !== undefined) {
+    process.exitCode = await runBench(bench)
+    return
+  }
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {
     process.stdout.write(USAGE)
