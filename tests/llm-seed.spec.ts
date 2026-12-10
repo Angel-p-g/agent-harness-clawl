@@ -177,6 +177,35 @@ test('translate assembles streamed tool arguments', async () => {
   ])
 })
 
+test('translate ignores empty id and name repeated on continuation deltas', async () => {
+  const chunks = await collect(eventStream([
+    {
+      choices: [{
+        delta: {
+          tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'web-search', arguments: '' } }],
+        },
+      }],
+    },
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: '', function: { name: '', arguments: '{"queries":' } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, function: { name: '', arguments: '["x"]}' } }] } }] },
+    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+    DONE,
+  ]))
+
+  assert.deepEqual(chunks, [
+    { type: 'block-start', index: 0, blockType: 'tool-call' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', name: 'web-search', argumentsDelta: '' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', argumentsDelta: '{"queries":' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', argumentsDelta: '["x"]}' },
+    {
+      type: 'block-end',
+      index: 0,
+      block: { type: 'tool-call', id: 'call_1', name: 'web-search', arguments: '{"queries":["x"]}' },
+    },
+    { type: 'finish', reason: { kind: 'tool-calls' } },
+  ])
+})
+
 test('translate recovers tool calls embedded in content', async () => {
   const embedded = JSON.stringify({
     index: 0,
@@ -332,6 +361,23 @@ test('translate accepts a repeated finish reason on the usage chunk', async () =
     usage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
   })
   assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'tool-calls' } })
+})
+
+test('translate ignores empty finish reasons on intermediate chunks', async () => {
+  const chunks = await collect(eventStream([
+    { choices: [{ delta: { content: '你' }, finish_reason: '' }] },
+    { choices: [{ delta: { content: '好' }, finish_reason: '' }] },
+    { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    DONE,
+  ]))
+
+  assert.deepEqual(chunks, [
+    { type: 'block-start', index: 0, blockType: 'text' },
+    { type: 'text-delta', index: 0, text: '你' },
+    { type: 'text-delta', index: 0, text: '好' },
+    { type: 'block-end', index: 0, block: { type: 'text', text: '你好' } },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ])
 })
 
 test('providerInfo reports the configured provider label', () => {

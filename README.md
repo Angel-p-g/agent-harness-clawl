@@ -507,6 +507,8 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
   其余日志只写 stderr。轨迹逐行记录 user / assistant / tool，格式见
   [harness-bench](https://bench.ainami.tech) 的接入文档。
 - 失败时以非零状态码退出，凭证同样会被替换为 `***`。
+- Runner 对单题约 180 秒超时；入口在 100 秒时注入一次“停止工具调用、立即作答”的
+  提醒，165 秒仍未结束时取消本轮并用已有内容作答，避免整题被判超时。
 
 入口显式传入 `--tsconfig`，因为 `tsx` 默认从当前目录查找 `tsconfig.json`；
 Runner 的临时目录里没有该文件，`@dsh-mini/*` 源码路径映射会丢失，导致 agent

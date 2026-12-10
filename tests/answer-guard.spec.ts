@@ -411,6 +411,58 @@ test('a failed fetch lets the answer name the unreadable source', async (t) => {
   assert.match(assistantTexts(events).at(-1) ?? '', /https:\/\/example\.com\/blocked/u)
 })
 
+test('a sign-in wall lets the answer name the unreadable source', async (t) => {
+  const model = await startFakeModel([
+    toolReply('web-search', JSON.stringify({ queries: ['alpha'] })),
+    toolReply('web-fetch', JSON.stringify({ url: 'https://example.com/walled' })),
+    textReply('由于网站限制，无法获取该网页正文，来源：https://example.com/walled 。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t, (ctx) => {
+    ctx.tools.register(defineTool({
+      name: 'web-search',
+      description: 'fake web-search',
+      parameters: { queries: { type: 'array', required: true, items: { type: 'string' } } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'fake search result' }],
+      },
+      execute: async () => ({ ok: true }),
+    }))
+    ctx.tools.register(defineTool({
+      name: 'web-fetch',
+      description: 'fake web-fetch',
+      parameters: { url: { type: 'string', required: true } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'please sign in' }],
+        presentationMeta: args => ({
+          url: (args as { url: string }).url,
+          statusCode: 200,
+          truncated: false,
+          pageKind: 'login',
+        }),
+      },
+      execute: async () => ({ ok: true }),
+    }))
+  })
+
+  assert.equal(model.requests.length, 3, 'the disclosed sign-in wall must not trigger a correction')
+  assert.equal(events.filter(
+    event => event.type === 'user/message' && event.data.source.kind === 'research-guard',
+  ).length, 0)
+  assert.match(assistantTexts(events).at(-1) ?? '', /https:\/\/example\.com\/walled/u)
+})
+
 test('inline reasoning is not scanned as the final answer', async (t) => {
   const model = await startFakeModel([
     textReply('<think>我将调用 web-search 重新查询。</think>基于已有信息，答案是 42。'),

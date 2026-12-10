@@ -305,8 +305,8 @@ export async function* translate(
         chunks.push({ type: 'block-start', index: block.index, blockType: 'tool-call' })
         chunks.push({ type: 'tool-call-delta', index: block.index, id: block.content.id, name: block.content.name, argumentsDelta: '' })
       } else {
-        if (call.id !== block.content.id) return malformed('tool call id changed mid-stream')
-        if (call.name !== block.content.name) return malformed('tool name changed mid-stream')
+        if (call.id !== block.content.id) return malformed(`tool call id changed mid-stream (${block.content.id} -> ${call.id})`)
+        if (call.name !== block.content.name) return malformed(`tool name changed mid-stream (${block.content.name} -> ${call.name})`)
       }
       if (call.arguments.length > 0) {
         block.json += call.arguments
@@ -366,8 +366,9 @@ export async function* translate(
             yield { type: 'block-start', index: block.index, blockType: 'tool-call' }
             yield { type: 'tool-call-delta', index: block.index, id: block.content.id, name, argumentsDelta: '' }
           } else {
-            if (id !== undefined && id !== block.content.id) return malformed('tool call id changed mid-stream')
-            if (name !== undefined && name !== block.content.name) return malformed('tool name changed mid-stream')
+            // Compatible gateways repeat empty id/name fields on continuation deltas.
+            if (id !== undefined && id !== '' && id !== block.content.id) return malformed(`tool call id changed mid-stream (${block.content.id} -> ${id})`)
+            if (name !== undefined && name !== '' && name !== block.content.name) return malformed(`tool name changed mid-stream (${block.content.name} -> ${name})`)
           }
           if (args !== undefined && args.length > 0) {
             block.json += args
@@ -376,13 +377,13 @@ export async function* translate(
         }
       }
     }
-    if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
+    if (choice.finish_reason !== undefined && choice.finish_reason !== null && choice.finish_reason !== '') {
       // Some OpenAI-compatible providers repeat the same finish reason on the usage chunk.
       if (finish === undefined) {
         finish = stopReason(choice.finish_reason, label)
         finishReason = choice.finish_reason
       } else if (choice.finish_reason !== finishReason) {
-        return malformed('duplicate finish reason')
+        return malformed(`duplicate finish reason (${String(finishReason)} -> ${String(choice.finish_reason)})`)
       }
     }
   }

@@ -42,6 +42,10 @@ export interface BenchResult {
 const TRACE_FILE = 'dsh_trace.jsonl'
 const DEFAULT_BENCH_MODEL = 'default'
 const OUTPUT_PREVIEW_CHARS = 120
+/** The runner kills a task at about 180 s; wrap up early enough to write the result. */
+const WRAPUP_AFTER_MS = 100_000
+const HARD_STOP_AFTER_MS = 165_000
+const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有回复你】评测时限即将耗尽：请立即停止调用工具，基于你已经读取到正文的来源给出最终答案。只引用你实际读取过的链接，未读取正文的链接不要写进答案。即使信息不完整也请直接作答，不要再搜索，不要再调用任何工具。'
 
 /**
  * Parse the runner's fixed invocation, or `undefined` for the ordinary CLI.
@@ -284,7 +288,22 @@ export async function runBench(options: BenchOptions): Promise<number> {
         content: [{ type: 'text', text: options.prompt }],
         source: { kind: 'user' },
       }))
-      await handle.agent.whenIdle()
+      const hardStop = setTimeout(() => {
+        if (handle.agent.status !== 'idle') handle.agent.cancel({ kind: 'hook', reason: 'bench deadline' })
+      }, HARD_STOP_AFTER_MS)
+      const wrapUp = setTimeout(() => {
+        if (handle.agent.status === 'idle') return
+        handle.agent.steer(createUserMessage({
+          content: [{ type: 'text', text: WRAPUP_MESSAGE }],
+          source: { kind: 'user' },
+        }))
+      }, WRAPUP_AFTER_MS)
+      try {
+        await handle.agent.whenIdle()
+      } finally {
+        clearTimeout(wrapUp)
+        clearTimeout(hardStop)
+      }
       if (failure !== undefined) throw failure
     } finally {
       offEvent()

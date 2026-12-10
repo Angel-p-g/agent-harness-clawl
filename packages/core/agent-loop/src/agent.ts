@@ -710,9 +710,18 @@ export class ReactLoopAgent implements Agent {
         const meta = asRecord(result.meta)
         const statusCode = typeof meta?.statusCode === 'number' ? meta.statusCode : undefined
         const pageKind = typeof meta?.pageKind === 'string' ? meta.pageKind : undefined
+        const url = typeof args?.url === 'string' ? normalizeResearchUrl(args.url) : undefined
+        // A sign-in wall or rate limit is a site restriction, not a missing page:
+        // the model cannot read the body but may cite the URL with disclosure.
+        const restricted = pageKind === 'login' || pageKind === 'captcha'
+          || statusCode === 401 || statusCode === 403 || statusCode === 429
+        if (restricted) {
+          if (url !== undefined) this.webFailedUrls.add(url)
+          continue
+        }
         if (statusCode !== undefined && (statusCode < 200 || statusCode >= 300)) continue
-        if (pageKind === 'login' || pageKind === 'captcha' || pageKind === 'error') continue
-        if (typeof args?.url === 'string') this.webReadUrls.add(normalizeResearchUrl(args.url))
+        if (pageKind === 'error') continue
+        if (url !== undefined) this.webReadUrls.add(url)
         if (typeof meta?.url === 'string') this.webReadUrls.add(normalizeResearchUrl(meta.url))
         continue
       }
