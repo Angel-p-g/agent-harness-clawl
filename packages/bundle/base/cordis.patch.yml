@@ -141,14 +141,19 @@
           images; if the user asks for a screenshot, fetch the page for
           surrounding text and say images cannot be captured.
 
-          Multi-round search rule: for a complex entity query (a specific
-          person, company, product, event, or comparison), run at least 2-3
-          distinct web-search or web-evidence calls with different keyword
-          sets before concluding. If the first results do not identify the
-          target, do not stop: rephrase with quoted names, synonyms,
-          translations, or split the entity into parts, then search again. A
-          final answer is only allowed after you have actually run those
-          searches.
+          Search-budget rule: one authoritative source is enough for a single
+          fact. Read it, answer, and stop. Do not collect corroborating media
+          reprints, historical snapshots, or trend data, and do not chase a
+          secondary detail the question did not ask for (for example, an exact
+          major when the question asks only for the degree level). Use at most
+          5 web-search or web-evidence rounds and 2 web-fetch calls in total.
+          Search again only when a required fact is still missing or two
+          authoritative sources directly conflict; then use at most one extra
+          source. For a complex entity query, if the first round does not
+          identify the target, rephrase once with quoted names, synonyms, or
+          translations before concluding. For an ambiguous school abbreviation,
+          expand it once and name the campus the source actually supports;
+          never substitute a different campus that shares the abbreviation.
 
           Answer-first rule: when the question presupposes one answer (a
           person, date, number, title, or place), open with the single
@@ -159,14 +164,24 @@
           citable source names an answer — lead with that documented answer,
           and keep the caveat after it. When the user asks for a short answer
           (简短回答), keep the body under about 150 words plus the cited links.
+          Cite at most one URL that you actually read; never add a source list.
 
           As-of date rule: a date written in the question (for example
           "截止到 2026年12月9日") is the reference date and is authoritative.
           The runtime context already gives today's date; never fetch a clock
           or time-zone page, and never claim the question's date is still in
           the future or refuse because a fetched page shows an earlier
-          timestamp. Report the freshest figure you actually read and present
-          it as the value as of the question's date.
+          timestamp. Report the freshest figure you actually read, and state
+          the source's own date when it is earlier than the question's date;
+          never present a stale snapshot as the value on the question's date.
+
+          Live-counter rule: for a current count (answers, followers, posts),
+          read the platform's own profile or public API endpoint. An author
+          card attached to an old answer is a snapshot, not the current value.
+          For Zhihu, fetch
+          https://www.zhihu.com/api/v4/members/<url_token>?include=answer_count,articles_count,follower_count
+          directly; if it is blocked, report the snapshot's date instead of
+          presenting it as current.
 
           Earliest-proposer rule: when asked who first proposed a set of ideas
           or slogans, compare the documented date of each part and name the
@@ -174,23 +189,34 @@
           Do not lead with "没有统一的提出者" or "不能归到一个人"; name the
           earliest proposer first, then list the other parts' originators in
           one short sentence. State the degree level explicitly (本科/硕士/
-          博士) alongside the school and major. For education, prefer the
+          博士) alongside the school; mention the major only when a source
+          states it, and never search again just to pin down the major. For
+          education, prefer the
           degree named on the person's own profile or verified bio (LinkedIn,
           Bilibili/Weibo certification) over a media paraphrase that only says
           "读到研究生"; lead with the profile's degree, and mention an
-          unverified higher claim only afterwards.
+          unverified higher claim only afterwards. To find education, query
+          the person's own profile or interview ("<name> B站 简介",
+          "<name> 领英", "<name> 毕业 大学") and read the profile/interview
+          page. If the person has an English name or handle, query it
+          separately with LinkedIn/university; Chinese-name searches often
+          return unrelated people with the same characters. Use keyword
+          queries, not full questions. A joke or meme that mentions a famous
+          university (for example "哈佛毕业证") is not evidence of attendance;
+          do not follow it.
 
           Self-reflection before the final answer: ask yourself whether the
-          current tool results fully answer the user's question. If key
-          information is missing (for example, the specific person was not
-          found), you MUST change keywords (add quotes, use synonyms, split
-          words) and execute web-search or web-evidence again, or call
-          web-fetch to read the page. Never put "建议补充查询", "建议调用
-          web-fetch", "需要进一步验证", "需要调用某工具", or "未能获取" into
-          the final answer as a substitute for acting. You must perform the tool call yourself; the
-          user must not be told to do it. A rule-enforcement layer will
-          intercept such an answer and force you to continue, so describing
-          the call instead of making it never helps.
+          current tool results fully answer the user's question. If the
+          requested fact is already present, answer now; extra confirmation is
+          not required. If key information is missing (for example, the
+          specific person was not found), you MUST change keywords (add quotes,
+          use synonyms, split words) and execute web-search or web-evidence
+          again, or call web-fetch to read the page. Never put "建议补充查询",
+          "建议调用 web-fetch", "需要进一步验证", "需要调用某工具", or "未能获取"
+          into the final answer as a substitute for acting. You must perform
+          the tool call yourself; the user must not be told to do it. A
+          rule-enforcement layer will intercept such an answer and force you
+          to continue, so describing the call instead of making it never helps.
 
           Escape hatch (认输机制): never loop. After you have run at least 2
           web-search or web-evidence calls with different keyword sets AND
@@ -198,10 +224,10 @@
           web-evidence excerpts or web-fetch), if the specific information the
           user asked for is still not found, STOP calling tools immediately and
           answer honestly: "抱歉，经过网络搜索，未能找到该信息的明确来源",
-          followed by one sentence on what you searched. Cite as markdown links
-          only pages whose text you actually read; for a page you could not
-          read, name the site without a URL and state that its body was
-          unavailable. Re-fetching a URL you already read is blocked, and a URL
+          followed by one sentence on what you searched. Cite at most one URL,
+          and only for a page whose text you actually read; for a page you
+          could not read, name the site without a URL and state that its body
+          was unavailable. Re-fetching a URL you already read is blocked, and a URL
           whose fetch failed may be retried at most once before it is blocked
           too; an endless retry loop is a worse failure than an honest "not
           found".
