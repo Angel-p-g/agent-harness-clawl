@@ -12,8 +12,8 @@ import type {} from '@dsh-mini/web'
 import { PlaywrightBrowserProvider } from './provider.ts'
 import type { PlaywrightBrowserConfig } from './provider.ts'
 
-export { PLAYWRIGHT_BROWSER_PROVIDER_ID, PlaywrightBrowserProvider } from './provider.ts'
-export type { PlaywrightBrowserConfig, ResolvedPlaywrightBrowserConfig } from './provider.ts'
+export { PLAYWRIGHT_BROWSER_PROVIDER_ID, PlaywrightBrowserProvider, resolvePlaywrightProxy } from './provider.ts'
+export type { PlaywrightBrowserConfig, PlaywrightProxy, ResolvedPlaywrightBrowserConfig } from './provider.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'web-browser-playwright'
@@ -39,6 +39,8 @@ export interface Config {
   loginTimeoutMs: Volatile<number | undefined>
   /** Login detection poll interval, in milliseconds. Defaults to 2000. */
   loginPollIntervalMs: Volatile<number | undefined>
+  /** Proxy URL for Chromium; omitted = HTTPS_PROXY/HTTP_PROXY/ALL_PROXY from the environment. */
+  proxy: Volatile<string | undefined>
 }
 
 export const Config = z.object({
@@ -50,6 +52,7 @@ export const Config = z.object({
   maxSnapshotElements: z.number().volatile(),
   loginTimeoutMs: z.number().volatile(),
   loginPollIntervalMs: z.number().volatile(),
+  proxy: z.string().volatile(),
 })
 
 /** Register the provider; effect-scoped, unregistered on plugin dispose. */
@@ -63,6 +66,7 @@ export function apply(ctx: Context, config: Config): void {
     maxSnapshotElements: config.maxSnapshotElements.get(),
     loginTimeoutMs: config.loginTimeoutMs.get(),
     loginPollIntervalMs: config.loginPollIntervalMs.get(),
+    proxy: config.proxy.get(),
   })
   ctx.web.registerBrowserProvider(new PlaywrightBrowserProvider(current))
 }

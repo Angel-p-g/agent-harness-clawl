@@ -30,6 +30,8 @@ export interface PlaywrightBrowserConfig {
   readonly loginTimeoutMs?: number | undefined
   /** Login detection poll interval, in milliseconds. Defaults to 2000. */
   readonly loginPollIntervalMs?: number | undefined
+  /** Proxy URL for Chromium; defaults to HTTPS_PROXY/HTTP_PROXY/ALL_PROXY. */
+  readonly proxy?: string | undefined
 }
 
 const DEFAULT_PROFILE_DIR = path.join(homedir(), '.dsh', 'browser')
@@ -60,6 +62,15 @@ interface LaunchOptions {
   readonly dir: string
   readonly headless: boolean
   readonly executablePath?: string
+  readonly proxy?: PlaywrightProxy
+}
+
+/** Chromium proxy launch options, with credentials kept out of the server URL. */
+export interface PlaywrightProxy {
+  readonly server: string
+  readonly username?: string
+  readonly password?: string
+  readonly bypass?: string
 }
 
 /** Config after defaults resolve; every read may see a different snapshot. */
@@ -72,9 +83,38 @@ export interface ResolvedPlaywrightBrowserConfig {
   readonly maxSnapshotElements: number
   readonly loginTimeoutMs: number
   readonly loginPollIntervalMs: number
+  readonly proxy?: PlaywrightProxy
+}
+
+/**
+ * Resolve a Chromium proxy from explicit config or the runner's proxy
+ * environment. An explicit setting wins; credentials stay separate fields so
+ * Playwright never echoes them in `server`.
+ */
+export function resolvePlaywrightProxy(
+  configured: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): PlaywrightProxy | undefined {
+  const raw = configured?.trim()
+    || env.HTTPS_PROXY?.trim() || env.https_proxy?.trim()
+    || env.HTTP_PROXY?.trim() || env.http_proxy?.trim()
+    || env.ALL_PROXY?.trim() || env.all_proxy?.trim()
+  if (raw === undefined || raw === '') return undefined
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//iu.test(raw) ? raw : `http://${raw}`
+  let url: URL
+  try { url = new URL(withScheme) } catch { return undefined }
+  if (url.host === '') return undefined
+  const bypass = env.NO_PROXY?.trim() || env.no_proxy?.trim()
+  return {
+    server: `${url.protocol}//${url.host}`,
+    ...url.username === '' ? {} : { username: decodeURIComponent(url.username) },
+    ...url.password === '' ? {} : { password: decodeURIComponent(url.password) },
+    ...bypass === undefined || bypass === '' ? {} : { bypass },
+  }
 }
 
 function resolveConfig(config: PlaywrightBrowserConfig): ResolvedPlaywrightBrowserConfig {
+  const proxy = resolvePlaywrightProxy(config.proxy)
   return {
     profileDir: config.profileDir ?? DEFAULT_PROFILE_DIR,
     ...config.executablePath !== undefined ? { executablePath: config.executablePath } : {},
@@ -84,6 +124,7 @@ function resolveConfig(config: PlaywrightBrowserConfig): ResolvedPlaywrightBrows
     maxSnapshotElements: config.maxSnapshotElements ?? DEFAULT_MAX_SNAPSHOT_ELEMENTS,
     loginTimeoutMs: config.loginTimeoutMs ?? DEFAULT_LOGIN_TIMEOUT_MS,
     loginPollIntervalMs: config.loginPollIntervalMs ?? DEFAULT_LOGIN_POLL_INTERVAL_MS,
+    ...proxy === undefined ? {} : { proxy },
   }
 }
 
@@ -188,6 +229,7 @@ class PlaywrightBrowserSession implements BrowserSession {
     const context = await core.chromium.launchPersistentContext(launch.dir, {
       headless: launch.headless,
       ...launch.executablePath !== undefined ? { executablePath: launch.executablePath } : {},
+      ...launch.proxy !== undefined ? { proxy: launch.proxy } : {},
       viewport: { width: 1280, height: 800 },
     })
     const page = context.pages()[0] ?? await context.newPage()
@@ -207,6 +249,7 @@ class PlaywrightBrowserSession implements BrowserSession {
     this.context = await core.chromium.launchPersistentContext(this.launch.dir, {
       headless: this.launch.headless,
       ...this.launch.executablePath !== undefined ? { executablePath: this.launch.executablePath } : {},
+      ...this.launch.proxy !== undefined ? { proxy: this.launch.proxy } : {},
       viewport: { width: 1280, height: 800 },
     })
     this.page = this.context.pages()[0] ?? await this.context.newPage()
@@ -443,6 +486,7 @@ export class PlaywrightBrowserProvider implements BrowserProvider {
       dir,
       headless: options?.headed === true ? false : config.headless,
       ...config.executablePath !== undefined ? { executablePath: config.executablePath } : {},
+      ...config.proxy !== undefined ? { proxy: config.proxy } : {},
     }
     const session = await PlaywrightBrowserSession.open(this, core, launch)
     this.activeProfiles.add(dir)

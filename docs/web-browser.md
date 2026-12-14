@@ -114,7 +114,7 @@ interface BrowserSession {
 | `@dsh-mini/web-browser-cloud` | 官方云端浏览器服务 | 无本地显示环境、需要稳定出口 IP | 额度有限，成本按量计 | 规划 |
 | `@dsh-mini/web-browser-playwright` | 自建 Playwright/CDP + Chromium，持久化 profile 目录 | 本地 TUI 桌面环境（登录窗口直接可见） | 出口 IP 可能被目标平台限制；高频抓取始终有风险 | 已实现 |
 
-两者都实现 §2 的 `BrowserProvider`；`headless`、`profileDir`、各超时为插件配置，模型不可见。Playwright provider 的 `ready()` 检查 `playwright-core` 可加载且 Chromium 可执行文件存在：未安装浏览器时返回 false，工具隐藏。抖音场景：优先检查是否可走官方开放平台/授权接口（另行以 provider 或 MCP 形式接入），浏览器自动化只访问公开视频页面，遵守 §5 限速。
+两者都实现 §2 的 `BrowserProvider`；`headless`、`profileDir`、各超时为插件配置，模型不可见。Playwright provider 的 `ready()` 检查 `playwright-core` 可加载且 Chromium 可执行文件存在：未安装浏览器时返回 false，工具隐藏。Chromium 不会自己读取 `HTTP_PROXY`，因此 provider 在启动持久化上下文时把 `proxy` 配置或环境代理显式传给 Playwright；凭据从 URL 中拆到 `username`/`password` 字段，不会出现在 `server` 或日志里。`NO_PROXY` 作为 `bypass` 列表传入。抖音场景：优先检查是否可走官方开放平台/授权接口（另行以 provider 或 MCP 形式接入），浏览器自动化只访问公开视频页面，遵守 §5 限速。
 
 ## 7. 组合配置（bundle 预期形态）
 
@@ -131,6 +131,7 @@ interface BrowserSession {
     maxSnapshotElements: 80
     loginTimeoutMs: 300000        # 单次登录等待上限（工具侧还可再收紧）
     loginPollIntervalMs: 2000
+    proxy: http://127.0.0.1:7890      # 可选；缺省读取 HTTPS_PROXY/HTTP_PROXY/ALL_PROXY
 - id: tool-web
   config:
     browser: true

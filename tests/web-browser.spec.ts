@@ -3,7 +3,7 @@ import test from 'node:test'
 import { Context } from '@dsh-mini/cordis'
 import type { ToolDefinition } from '@dsh-mini/tools'
 import { WebError, WebRuntime, browserProtectedFieldReason } from '@dsh-mini/web'
-import { PlaywrightBrowserProvider } from '@dsh-mini/web-browser-playwright'
+import { PlaywrightBrowserProvider, resolvePlaywrightProxy } from '@dsh-mini/web-browser-playwright'
 import type {
   BrowserLoginResult,
   BrowserProvider,
@@ -396,4 +396,24 @@ test('the seam rejects a second provider with the same id', async () => {
   ctx.web.registerBrowserProvider(seamProvider())
   assert.throws(() => ctx.web.registerBrowserProvider(seamProvider()), (error: unknown) => error instanceof WebError
     && error.code === 'WEB_DUPLICATE_PROVIDER')
+})
+
+test('resolves the runner proxy for Chromium without exposing credentials', () => {
+  const proxy = resolvePlaywrightProxy(undefined, {
+    HTTPS_PROXY: 'http://user:p%40ss@proxy.internal:8443',
+    NO_PROXY: 'localhost,127.0.0.1',
+  })
+  assert.deepEqual(proxy, {
+    server: 'http://proxy.internal:8443',
+    username: 'user',
+    password: 'p@ss',
+    bypass: 'localhost,127.0.0.1',
+  })
+  assert.deepEqual(resolvePlaywrightProxy('socks5://127.0.0.1:1080', {}), { server: 'socks5://127.0.0.1:1080' })
+  assert.deepEqual(
+    resolvePlaywrightProxy('http://explicit:3128', { HTTPS_PROXY: 'http://env:8080' }),
+    { server: 'http://explicit:3128' },
+  )
+  assert.equal(resolvePlaywrightProxy(undefined, {}), undefined)
+  assert.equal(resolvePlaywrightProxy('http://', {}), undefined)
 })
