@@ -142,9 +142,6 @@ export const WEB_FETCH_RETRY_EXHAUSTED_MESSAGE =
 /** Model-facing message when a different URL returns an already-read body. */
 export const WEB_FETCH_DUPLICATE_CONTENT_MESSAGE = '该网页正文与本次会话此前抓取的页面重复，请勿重复阅读，请基于现有信息作答或放弃。'
 
-/** Model-facing message when `web-fetch` targets a page already excerpted by `web-evidence`. */
-export const WEB_FETCH_EXCERPTED_MESSAGE = '该网页已由 web-evidence 读取并返回摘录，请直接使用摘录回答；如摘录缺少某个具体细节，请换用其他来源或如实告知用户。'
-
 /**
  * Coarse page classification for presentation and model guidance. Advisory
  * only: a classified page is never discarded, because pattern heuristics
@@ -263,7 +260,6 @@ interface FetchedPageState {
   /** URLs whose bodies were read successfully. */
   readonly urls: Set<string>
   readonly fingerprints: Set<string>
-  readonly excerptedUrls: Set<string>
   /** Failed or in-flight attempts, keyed by requested URL. */
   readonly attempts: Map<string, FetchAttempt>
 }
@@ -278,26 +274,10 @@ const fetchedPagesByAgent = new WeakMap<object, FetchedPageState>()
 function fetchedPageState(agent: object): FetchedPageState {
   let state = fetchedPagesByAgent.get(agent)
   if (state === undefined) {
-    state = { urls: new Set(), fingerprints: new Set(), excerptedUrls: new Set(), attempts: new Map() }
+    state = { urls: new Set(), fingerprints: new Set(), attempts: new Map() }
     fetchedPagesByAgent.set(agent, state)
   }
   return state
-}
-
-/**
- * Record pages already read by `web-evidence`. A later `web-fetch` on the same
- * URL is rejected: the excerpt is the evidence this session paid for, and
- * re-reading the full page only duplicates context.
- *
- * @param agent - the owning agent, or undefined outside an agent session.
- * @param urls - requested and final URLs of the excerpted page.
- * @param body - the accepted page body, used for cross-URL duplicate detection.
- */
-export function recordExcerptedPage(agent: object | undefined, urls: readonly string[], body: WebFetchBody): void {
-  if (agent === undefined) return
-  const state = fetchedPageState(agent)
-  for (const url of urls) state.excerptedUrls.add(url)
-  state.fingerprints.add(fetchBodyFingerprint(body))
 }
 
 /** Exact JSON the model receives for an insufficient-content failure. */
@@ -836,7 +816,6 @@ export function applyWebFetchTool(ctx: Context, timeoutMs: number, maxOutputChar
       let state: FetchedPageState | undefined
       if (exec.agent !== undefined) {
         state = fetchedPageState(exec.agent)
-        if (state.excerptedUrls.has(requested)) throw new Error(WEB_FETCH_EXCERPTED_MESSAGE)
         if (state.urls.has(requested)) throw new Error(WEB_FETCH_DUPLICATE_MESSAGE)
         const attempt = state.attempts.get(requested)
         if (attempt?.status === 'in-flight') throw new Error(WEB_FETCH_DUPLICATE_MESSAGE)

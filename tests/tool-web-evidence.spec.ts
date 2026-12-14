@@ -8,7 +8,6 @@ import {
   applyWebFetchTool,
   extractEvidenceExcerpt,
   formatEvidenceOutput,
-  WEB_FETCH_EXCERPTED_MESSAGE,
 } from '../packages/web/tool-web/src/index.ts'
 import type { WebEvidenceOutput } from '../packages/web/tool-web/src/index.ts'
 
@@ -113,7 +112,7 @@ test('falls back to the search summary when a page is a login wall', async () =>
   assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
 })
 
-test('rejects web-fetch for a URL web-evidence already read', async () => {
+test('allows web-fetch to re-read a URL web-evidence already read', async () => {
   const tools: ToolDefinition[] = []
   const ctx = {
     systemPrompt: {
@@ -144,10 +143,9 @@ test('rejects web-fetch for a URL web-evidence already read', async () => {
   assert.ok(evidence !== undefined && fetch !== undefined)
 
   await evidence.execute({ queries: ['alpha'] }, exec(agent))
-  await assert.rejects(
-    fetch.execute({ url: 'https://a.example/one' }, exec(agent)),
-    new RegExp(WEB_FETCH_EXCERPTED_MESSAGE, 'u'),
-  )
+  const result = await fetch.execute({ url: 'https://a.example/one' }, exec(agent)) as WebFetchResult
+  assert.equal(result.url, 'https://a.example/one')
+  assert.equal(result.statusCode, 200)
 })
 
 test('rethrows the first search failure when every query fails', async () => {

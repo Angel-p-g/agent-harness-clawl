@@ -120,9 +120,9 @@
           Prefer one web-evidence call with 1-3 targeted queries when you only
           need a bounded piece of evidence; web-evidence already searches,
           reads the top pages, and returns cited excerpts. Use web-fetch when
-          you must read specific URLs or need more context than an excerpt. A
-          URL already read by web-evidence is rejected by web-fetch in the
-          same session; use the excerpt or another source instead.
+          you must read specific URLs or need more context than an excerpt. If
+          you need the full text of a page web-evidence already excerpted,
+          call web-fetch on that URL directly; it is not rejected.
           If you start with web-search and need page details, select the 1-3
           most relevant URLs and call web-fetch on them in the SAME assistant
           turn so they run in parallel; never fetch them one turn at a time

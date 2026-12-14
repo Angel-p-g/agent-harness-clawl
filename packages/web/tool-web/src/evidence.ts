@@ -12,7 +12,7 @@ import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retentio
 import { WebError } from '@dsh-mini/web'
 import type { WebSearchSource } from '@dsh-mini/web'
 import type {} from '@dsh-mini/web'
-import { classifyFetchPage, fetchBodyVisibleText, hasSufficientContent, recordExcerptedPage } from './fetch.ts'
+import { classifyFetchPage, fetchBodyVisibleText, hasSufficientContent } from './fetch.ts'
 import { parseSearchArgs } from './search.ts'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
@@ -194,7 +194,6 @@ async function collectEvidence(
   queries: readonly string[],
   excerptChars: number,
   signal: AbortSignal,
-  agent: object | undefined,
 ): Promise<CollectedEvidence> {
   const settled = await Promise.allSettled(
     sources.map(source => ctx.web.fetch({ url: source.url }, signal, hasSufficientContent)),
@@ -210,7 +209,6 @@ async function collectEvidence(
       const pageKind = classifyFetchPage(outcome.value)
       if (pageKind !== 'login' && pageKind !== 'captcha' && pageKind !== 'error') {
         const urls = outcome.value.url === source.url ? [source.url] : [source.url, outcome.value.url]
-        recordExcerptedPage(agent, urls, outcome.value.body)
         for (const url of urls) pageUrls.add(url)
         items.push({
           url: outcome.value.url,
@@ -336,7 +334,7 @@ export function applyWebEvidenceTool(
       const queries = parseSearchArgs(args as WebEvidenceArgs, maxQueries)
       const sources = await searchSources(ctx, queries, maxSources, exec.signal)
       const { items, pageUrls } = await collectEvidence(
-        ctx, sources, queries, excerptChars, exec.signal, exec.agent,
+        ctx, sources, queries, excerptChars, exec.signal,
       )
       if (items.length === 0) throw new Error('未能获取可用的网页正文证据，请更换查询词或直接告知用户。')
       return { queries, items, pageUrls }
