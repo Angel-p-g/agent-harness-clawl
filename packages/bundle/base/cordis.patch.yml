@@ -145,6 +145,12 @@
           result alone is not enough. When the question names a site or the
           answer lives on an official page, fetch that page directly first,
           then widen with web-evidence only if a required fact is missing.
+          PDF rule: when a search result is a PDF or a file-CDN link (the URL
+          ends with .pdf, or the host starts with filecdn., download., or
+          static.), do not fetch it directly; find the same announcement on an
+          HTML page such as the company newsroom or a finance site and fetch
+          that page instead. PDF and file-CDN links frequently fail transport
+          verification and waste the fetch budget.
 
           Search-budget rule: one authoritative source is enough for a single
           fact. Read it, answer, and stop. Do not collect corroborating media
