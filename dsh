@@ -3,8 +3,12 @@
 # tsx 默认从当前目录找 tsconfig；Runner 的临时目录里找不到，必须显式指定，
 # 否则 @dsh-mini/* 的源码路径映射丢失，agent 插件会静默加载失败。
 # 新版 Runner 的启动预检要求模型请求走它注入的代理；Node 24 需要显式开启，
-# 该开关同样作用于 agent 派生的 Node 子进程。
+# 该开关同样作用于 agent 派生的 Node 子进程。Runner 若只提供 SSL_CERT_FILE，
+# 转成 Node 启动时读取的 NODE_EXTRA_CA_CERTS。
 export NODE_OPTIONS="--use-env-proxy${NODE_OPTIONS:+ $NODE_OPTIONS}"
+if [ -n "${SSL_CERT_FILE:-}" ] && [ -z "${NODE_EXTRA_CA_CERTS:-}" ]; then
+  export NODE_EXTRA_CA_CERTS="$SSL_CERT_FILE"
+fi
 exec /home/ubuntu/dsh-mini/.local/node/bin/node \
   /home/ubuntu/dsh-mini/node_modules/tsx/dist/cli.mjs \
   --tsconfig /home/ubuntu/dsh-mini/tsconfig.json \
