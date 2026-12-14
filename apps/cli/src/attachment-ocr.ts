@@ -124,6 +124,10 @@ async function visionImageText(
         ],
       }],
       max_tokens: VISION_MAX_TOKENS,
+      // The gateway's thinking channel can consume the whole budget and leave
+      // the answer empty, or run past the runner's deadline; this task is
+      // transcription and counting, so answer directly.
+      thinking: { type: 'disabled' },
     }),
     signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
   })
