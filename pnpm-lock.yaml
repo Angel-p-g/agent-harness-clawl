@@ -837,6 +837,9 @@ importers:
       '@dsh-mini/cordis':
         specifier: workspace:*
         version: link:../../../vendor/cordis
+      '@dsh-mini/llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
       '@dsh-mini/system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt

@@ -29,6 +29,7 @@ import {
   DEFAULT_BROWSER_MIN_ACTION_INTERVAL_MS,
   DEFAULT_BROWSER_TOOL_TIMEOUT_MS,
 } from './browser.ts'
+import { SearchProgressMonitor } from './progress.ts'
 
 export { WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, applyWebSearchTool, formatSearchOutput, presentSearchCall, presentSearchResult, searchMetaFromValue, searchMetaFromResult } from './search.ts'
 export type { WebSearchMeta } from './search.ts'
@@ -74,6 +75,15 @@ export {
   presentBrowserCall,
 } from './browser.ts'
 export type { BrowserArgs, BrowserOutput } from './browser.ts'
+export {
+  MAX_PROGRESS_NUDGES,
+  PROGRESS_ANGLE_MESSAGE,
+  PROGRESS_NUDGE_AFTER_SEARCHES,
+  PROGRESS_STOP_AFTER_WEB_CALLS,
+  PROGRESS_STOP_MESSAGE,
+  SearchProgressMonitor,
+  normalizeProgressQuery,
+} from './progress.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-web'
@@ -214,4 +224,20 @@ export function apply(ctx: Context, config: Config): void {
       resolved.browserTimeoutMs,
     )
   }
+
+  const progress = new SearchProgressMonitor()
+  ctx.on('session/event', (session, event) => {
+    if (event.type === 'turn/start') progress.startTurn(String(session.id))
+    else if (event.type === 'turn/end') progress.endTurn(String(session.id))
+  })
+  ctx.on('tools/post-execute', async (exec, result, next) => {
+    const decision = await next()
+    if (decision.kind !== 'accept') return decision
+    const notice = progress.observe(exec, result)
+    if (notice === undefined) return decision
+    return {
+      ...decision,
+      additionalContexts: [...decision.additionalContexts ?? [], notice],
+    }
+  })
 }
