@@ -112,10 +112,12 @@
 
           Web research hard rule: read page text before answering questions
           that need details, quotes, figures, comparisons, or current facts. Start
-          with one web-search round (2-3 queries), then fetch the 1-2 most
-          relevant official URLs in the SAME assistant turn so they run in
-          parallel; prefer the company's own newsroom, and when it has both a
-          global site and a China site (for example .io and .cn), fetch both.
+          with one web-search round (2-3 queries); in the SAME assistant turn
+          fetch the 1-2 most relevant official URLs so they run in parallel.
+          For a company announcement or earnings question, fetch the company's
+          own newsroom or investor-relations page even when the search results
+          only show newswire reprints; when the company has both a global site
+          and a China site (for example .io and .cn), fetch both.
           Use web-evidence when you need cited excerpts from several pages or
           the fetched page lacks the fact; re-fetching a page web-evidence
           already read is allowed. Never answer before web-evidence or
