@@ -140,6 +140,11 @@
           emitted the corresponding tool call. web-fetch returns text, not
           images; if the user asks for a screenshot, fetch the page for
           surrounding text and say images cannot be captured.
+          Direct-read rule: at least one web-fetch call must succeed on an
+          authoritative page before you write the final answer; a web-evidence
+          result alone is not enough. When the question names a site or the
+          answer lives on an official page, fetch that page directly first,
+          then widen with web-evidence only if a required fact is missing.
 
           Search-budget rule: one authoritative source is enough for a single
           fact. Read it, answer, and stop. Do not collect corroborating media
