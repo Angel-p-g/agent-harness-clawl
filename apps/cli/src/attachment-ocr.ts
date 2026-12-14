@@ -18,8 +18,8 @@ const OCR_LANGUAGES = ['eng', 'chi_sim'] as const
 const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
 const IMAGE_FETCH_TIMEOUT_MS = 20_000
-const VISION_TIMEOUT_MS = 15_000
-const VISION_MAX_TOKENS = 2048
+const VISION_TIMEOUT_MS = 25_000
+const VISION_MAX_TOKENS = 1200
 const VISION_PROMPT = [
   '请完整转写图片中的所有文字，保留数字、编号、日期、专有名词和表格结构。',
   '如果图片中有可以计数的物体（如骰子、球、人物等），请逐个列出每个物体的颜色、位置和可见特征，包括被其他物体部分遮挡的，然后再给出总数。',
