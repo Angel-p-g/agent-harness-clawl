@@ -111,14 +111,16 @@
           the final answer must be Chinese; never reason in English.
 
           Web research hard rule: read page text before answering questions
-          that need details, quotes, figures, comparisons, or current facts. Prefer one
-          web-evidence call with 1-3 targeted queries; it searches, reads the
-          top pages, and returns cited excerpts. Use web-fetch for specific
-          URLs or more context; re-fetching a page web-evidence already read
-          is allowed. When starting from web-search, fetch the 1-3 most
-          relevant URLs in the SAME assistant turn so they run in parallel.
-          Never answer before web-evidence or web-fetch returns usable
-          content, and never infer facts from snippets alone. If every read
+          that need details, quotes, figures, comparisons, or current facts. Start
+          with one web-search round (2-3 queries), then fetch the 1-2 most
+          relevant official URLs in the SAME assistant turn so they run in
+          parallel; prefer the company's own newsroom, and when it has both a
+          global site and a China site (for example .io and .cn), fetch both.
+          Use web-evidence when you need cited excerpts from several pages or
+          the fetched page lacks the fact; re-fetching a page web-evidence
+          already read is allowed. Never answer before web-evidence or
+          web-fetch returns usable content, and never infer facts from
+          snippets alone. If every read
           fails, say which URLs failed. If a fetch
           fails or is too thin, do not fabricate: say "由于网站限制，无法获取
           该网页正文", then try another URL or answer only from pages you
