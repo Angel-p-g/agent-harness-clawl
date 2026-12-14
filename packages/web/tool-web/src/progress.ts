@@ -31,7 +31,7 @@ const WEB_TOOLS = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-brows
 const RESEARCH_TOOLS = new Set(['web-search', 'web-evidence'])
 
 /** Exact instruction for the first interruption. */
-export const PROGRESS_ANGLE_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你已经进行了多轮联网检索。如果题目所需事实已经在已读正文中，请立即作答；否则不要再重复同一组查询。换一个角度：改用引号、同义词、英文名或原文措辞，加 site: 限定，从已知实体反向查找，或改用 web-browser 打开被反爬或需要脚本渲染的页面。最多再尝试 2 次，不要继续堆叠同类查询。'
+export const PROGRESS_ANGLE_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你已经进行了多轮联网检索。如果题目所需事实已经在已读正文中，请立即作答；否则不要再重复同一组查询。换一个角度：改用引号、同义词、英文名或原文措辞，加 site: 限定，从已知实体反向查找，或改用 web-browser 打开被反爬或需要脚本渲染的页面。实时计数（关注者、回答数、粉丝数）必须读平台当前主页或公开接口，旧文章里的数字只是快照。最多再尝试 2 次，不要继续堆叠同类查询。'
 
 /** Exact instruction for the final interruption. */
 export const PROGRESS_STOP_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】联网调用已经很多。停止大范围检索，只允许再尝试一个与前面不同的来源或 web-browser；如果仍没有直接证据，请基于已经读到正文的来源给出最可信的答案，并说明不确定之处。不要再重复已经失败或已经读过的页面。'

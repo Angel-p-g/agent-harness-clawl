@@ -7,7 +7,7 @@ import { idleWatchdog, timeoutOf } from '@dsh-mini/timeout'
 import { modelInfo } from './model-info.ts'
 import { PROVIDER_NAME } from './defaults.ts'
 import { serialize } from './serialize.ts'
-import { parseSse, providerError } from './sse.ts'
+import { parseSse, providerError, completionEvents } from './sse.ts'
 import { translate } from './translate.ts'
 import type { SeedAdapterOptions, SeedConnectionOptions } from './types.ts'
 
@@ -134,6 +134,11 @@ export class SeedAdapter extends LlmAdapter {
     }
     if (response.body === null) throw new LlmError(`${this.label()} returned no response body`, 'EMPTY_RESPONSE')
     const label = this.label()
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase()
+    if (!contentType.includes('text/event-stream')) {
+      yield* translate(completionEvents(await response.json(), label), label)
+      return
+    }
     yield* translate(parseSse(response.body, activity, label), label)
   }
 }

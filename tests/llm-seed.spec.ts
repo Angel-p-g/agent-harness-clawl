@@ -435,6 +435,40 @@ test('adapter streams from the Ark endpoint with bearer auth', async () => {
   }
 })
 
+test('adapter accepts a complete JSON completion when the gateway ignores stream', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    id: 'chatcmpl-1',
+    object: 'chat.completion',
+    model: 'doubao-seed',
+    choices: [{
+      index: 0,
+      message: { role: 'assistant', content: 'full response' },
+      finish_reason: 'stop',
+    }],
+    usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
+  }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch
+  try {
+    const adapter = new SeedAdapter({ options: () => connection, resolveApiKey: async () => 'test-key' })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({
+      provider: 'seed',
+      model: 'doubao-seed',
+      messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+    })) chunks.push(chunk)
+
+    assert.deepEqual(chunks, [
+      { type: 'block-start', index: 0, blockType: 'text' },
+      { type: 'text-delta', index: 0, text: 'full response' },
+      { type: 'block-end', index: 0, block: { type: 'text', text: 'full response' } },
+      { type: 'usage', usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 } },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 const RETRY_CONNECTION: SeedConnectionOptions = {
   ...connection,
   retryPolicy: resolveRetryPolicy({

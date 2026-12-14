@@ -57,6 +57,59 @@ export function providerError(
 }
 
 /**
+ * Normalize one non-streaming Chat Completions response into the same event
+ * shape as an SSE chunk. Some gateways ignore `stream: true` and return the
+ * complete JSON object; the caller still uses one translation path.
+ * @param raw - decoded provider response.
+ * @param label - provider display name used in diagnostics.
+ * @returns one synthetic event carrying the message as a delta plus usage.
+ */
+export async function* completionEvents(
+  raw: unknown,
+  label = 'Chat Completions',
+): AsyncGenerator<SeedEvent> {
+  const response = object(raw, label)
+  const choices = response.choices
+  if (choices === undefined || choices === null) {
+    throw new LlmError(`${label} response has no choices`, 'MALFORMED_RESPONSE')
+  }
+  if (!Array.isArray(choices)) throw new LlmError(`${label} choices must be an array`, 'MALFORMED_RESPONSE')
+  const mapped = choices.map((rawChoice) => {
+    const choice = object(rawChoice, label)
+    const message = choice.message === undefined || choice.message === null
+      ? undefined
+      : object(choice.message, label)
+    if (message === undefined) return choice
+    const delta: Record<string, unknown> = {}
+    for (const field of ['role', 'content', 'reasoning_content', 'reasoning'] as const) {
+      if (message[field] !== undefined) delta[field] = message[field]
+    }
+    if (Array.isArray(message.tool_calls)) {
+      delta.tool_calls = message.tool_calls.map((rawCall, index) => {
+        const call = object(rawCall, label)
+        const fn = call.function === undefined || call.function === null
+          ? undefined
+          : object(call.function, label)
+        return {
+          index: typeof call.index === 'number' ? call.index : index,
+          id: call.id,
+          type: call.type ?? 'function',
+          function: fn === undefined ? undefined : {
+            name: fn.name,
+            arguments: typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments ?? {}),
+          },
+        }
+      })
+    }
+    return { ...choice, delta }
+  })
+  yield {
+    choices: mapped,
+    ...response.usage === undefined ? {} : { usage: response.usage },
+  }
+}
+
+/**
  * Decode complete SSE frames; comments keep the idle watchdog alive.
  * @param body - provider response bytes.
  * @param activity - pulse the idle watchdog for events and heartbeat comments.
