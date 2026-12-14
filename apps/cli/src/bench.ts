@@ -206,6 +206,28 @@ function benchPatch(options: BenchOptions): string {
       fetchProvider: 'http',
       fetchFallbacks: ['tavily'],
     },
+  }, {
+    // Search tasks never edit files, spawn child agents, or extract arbitrary
+    // page structures; their schemas and guidance would be re-sent on every
+    // model call. Keep only the web tools this benchmark actually uses.
+    id: 'tool-fs',
+    config: { read: false, readImage: false, write: false, edit: false },
+  }, {
+    id: 'subagent',
+    disabled: true,
+  }, {
+    id: 'tool-web',
+    config: {
+      search: true,
+      evidence: true,
+      fetch: true,
+      extract: false,
+      browser: false,
+      searchMaxResults: 5,
+      fetchMaxOutputChars: 50_000,
+      fetchTimeoutMs: 60_000,
+      searchTimeoutMs: 30_000,
+    },
   }]
   return JSON.stringify(patch)
 }
