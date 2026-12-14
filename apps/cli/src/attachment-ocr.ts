@@ -2,8 +2,9 @@
  * Recover text from image attachments embedded in a bench task prompt.
  *
  * The runner delivers attachments as short-lived signed image URLs in markdown
- * syntax. The bench model route is text-only, so the agent cannot view them;
- * local OCR turns each card into text the model can research from.
+ * syntax. A vision-capable route can transcribe text and describe countable
+ * objects in one call, which local OCR cannot do (for example, counting dice);
+ * local OCR remains the fallback when the route rejects image input.
  * @module @dsh-mini/cli/attachment-ocr
  */
 
@@ -16,6 +17,33 @@ const ATTACHMENT_IMAGE = /!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/gu
 const OCR_LANGUAGES = ['eng', 'chi_sim'] as const
 const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
+const IMAGE_FETCH_TIMEOUT_MS = 20_000
+const VISION_TIMEOUT_MS = 15_000
+const VISION_MAX_TOKENS = 2048
+const VISION_PROMPT = [
+  '请完整转写图片中的所有文字，保留数字、编号、日期、专有名词和表格结构。',
+  '如果图片中有可以计数的物体（如骰子、球、人物等），请逐个列出每个物体的颜色、位置和可见特征，包括被其他物体部分遮挡的，然后再给出总数。',
+  '不要凭第一眼估计数量，也不要漏掉被遮挡或位于画面边缘的物体。',
+  '只输出转写和必要描述，不要解释，不要省略数字。',
+].join('')
+
+/** Route information needed for the vision pre-pass. */
+export interface AttachmentVisionOptions {
+  /** Chat Completions base URL, without the trailing `/chat/completions`. */
+  baseurl: string
+  /** Runner-provided credential; never logged. */
+  key: string
+  /** Model id used for the bench route. */
+  model: string
+}
+
+type AttachmentMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+
+interface AttachmentImage {
+  data: Buffer
+  mediaType: AttachmentMediaType
+  name: string
+}
 
 /** Image URLs referenced by markdown attachments, in prompt order. */
 export function attachmentImageUrls(prompt: string): string[] {
@@ -24,40 +52,143 @@ export function attachmentImageUrls(prompt: string): string[] {
   return urls
 }
 
+/** Identify a raster format from its magic bytes, ignoring the declared type. */
+function sniffMediaType(data: Buffer, declared: string | null): AttachmentMediaType | undefined {
+  if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png'
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg'
+  if (data.length >= 6 && data.subarray(0, 3).toString('ascii') === 'GIF') return 'image/gif'
+  if (data.length >= 12 && data.subarray(0, 4).toString('ascii') === 'RIFF' && data.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp'
+  const type = declared?.split(';')[0]?.trim().toLowerCase()
+  if (type === 'image/png' || type === 'image/jpeg' || type === 'image/webp' || type === 'image/gif') return type
+  return undefined
+}
+
+/** Download every attachment through the process-wide proxy policy. */
+async function downloadImages(urls: readonly string[]): Promise<AttachmentImage[]> {
+  const images: AttachmentImage[] = []
+  for (const [index, url] of urls.entries()) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS) })
+    if (!response.ok) throw new Error(`attachment ${index + 1} returned HTTP ${response.status}`)
+    const data = Buffer.from(await response.arrayBuffer())
+    const mediaType = sniffMediaType(data, response.headers.get('content-type'))
+    if (mediaType === undefined) throw new Error(`attachment ${index + 1} is not a supported image`)
+    images.push({ data, mediaType, name: `attachment-${index + 1}` })
+  }
+  return images
+}
+
+/** Extract the visible text from one Chat Completions response body. */
+function completionText(body: unknown): string {
+  const choice = (body as { choices?: { message?: { content?: unknown } }[] }).choices?.[0]
+  const content = choice?.message?.content
+  if (typeof content === 'string') return content.trim()
+  if (Array.isArray(content)) {
+    return content
+      .map(part => {
+        if (typeof part === 'string') return part
+        if (typeof part === 'object' && part !== null && 'text' in part && typeof part.text === 'string') return part.text
+        return ''
+      })
+      .join('')
+      .trim()
+  }
+  return ''
+}
+
+/** Ask the bench route to transcribe and describe one image. */
+async function visionImageText(
+  image: AttachmentImage,
+  options: AttachmentVisionOptions,
+): Promise<string> {
+  const url = `${options.baseurl.replace(/\/+$/u, '')}/chat/completions`
+  const dataUrl = `data:${image.mediaType};base64,${image.data.toString('base64')}`
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${options.key}`,
+    },
+    body: JSON.stringify({
+      model: options.model,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: VISION_PROMPT },
+          { type: 'image_url', image_url: { url: dataUrl } },
+        ],
+      }],
+      max_tokens: VISION_MAX_TOKENS,
+    }),
+    signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
+  })
+  if (!response.ok) throw new Error(`vision model returned HTTP ${response.status}`)
+  const text = completionText(await response.json())
+  if (text.length === 0) throw new Error('vision model returned no text')
+  return text
+}
+
+/** Transcribe every image with local OCR as a fallback. */
+async function ocrImages(images: readonly AttachmentImage[]): Promise<string[]> {
+  await mkdir(OCR_CACHE, { recursive: true })
+  const worker = await createWorker([...OCR_LANGUAGES], 1, {
+    langPath: OCR_LANG_PATH,
+    gzip: true,
+    cachePath: OCR_CACHE,
+  })
+  try {
+    const texts: string[] = []
+    for (const image of images) {
+      const { data } = await worker.recognize(image.data)
+      texts.push(data.text.replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n').trim())
+    }
+    return texts
+  } finally {
+    await worker.terminate()
+  }
+}
+
 /**
- * OCR every attached image and return a prompt section holding the text.
+ * Recover text from every attached image and return a prompt section holding it.
  * Undefined when the prompt carries no image or nothing legible was found.
  * @param prompt - the runner's task prompt.
+ * @param vision - route and credential for the vision pre-pass; omitted = OCR only.
  * @param log - diagnostic sink for a failed read; never receives credentials.
  */
 export async function attachedImageText(
   prompt: string,
+  vision: AttachmentVisionOptions | undefined,
   log: (line: string) => void,
 ): Promise<string | undefined> {
   const urls = attachmentImageUrls(prompt)
   if (urls.length === 0) return undefined
-  let worker: Awaited<ReturnType<typeof createWorker>> | undefined
+  let images: AttachmentImage[]
   try {
-    await mkdir(OCR_CACHE, { recursive: true })
-    worker = await createWorker([...OCR_LANGUAGES], 1, {
-      langPath: OCR_LANG_PATH,
-      gzip: true,
-      cachePath: OCR_CACHE,
-    })
-    const blocks: string[] = []
-    for (const [index, url] of urls.entries()) {
-      const response = await fetch(url, { signal: AbortSignal.timeout(20_000) })
-      if (!response.ok) throw new Error(`attachment ${index + 1} returned HTTP ${response.status}`)
-      const bytes = Buffer.from(await response.arrayBuffer())
-      const { data } = await worker.recognize(bytes)
-      const text = data.text.replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n').trim()
-      if (text.length > 0) blocks.push(`附件 ${index + 1}：\n${text}`)
-    }
-    return blocks.length === 0 ? undefined : blocks.join('\n\n')
+    images = await downloadImages(urls)
   } catch (error) {
-    log(`attachment OCR failed: ${error instanceof Error ? error.message : String(error)}`)
+    log(`attachment read failed: ${error instanceof Error ? error.message : String(error)}`)
     return undefined
-  } finally {
-    await worker?.terminate()
   }
+
+  let texts: (string | undefined)[] | undefined
+  if (vision !== undefined) {
+    try {
+      texts = await Promise.all(images.map(image => visionImageText(image, vision)))
+    } catch (error) {
+      log(`vision attachment read failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  if (texts === undefined) {
+    try {
+      texts = await ocrImages(images)
+    } catch (error) {
+      log(`attachment OCR failed: ${error instanceof Error ? error.message : String(error)}`)
+      return undefined
+    }
+  }
+
+  const blocks: string[] = []
+  for (const [index, text] of texts.entries()) {
+    if (text !== undefined && text.length > 0) blocks.push(`附件 ${index + 1}：\n${text}`)
+  }
+  return blocks.length === 0 ? undefined : blocks.join('\n\n')
 }

@@ -195,6 +195,17 @@ function benchPatch(options: BenchOptions): string {
       maxTokens: 8192,
       models: [{ id: options.model, name: options.model, contextWindow: 128_000 }],
     },
+  }, {
+    // The runner verifies HTTPS by watching the agent reach the task's target
+    // through its proxy. A direct fetch is both the cheapest way to prove that
+    // and faster than a scraping API; Tavily remains the anti-bot fallback.
+    id: 'web',
+    config: {
+      searchProvider: 'tavily',
+      searchFallbacks: ['serper'],
+      fetchProvider: 'http',
+      fetchFallbacks: ['tavily'],
+    },
   }]
   return JSON.stringify(patch)
 }
@@ -222,7 +233,11 @@ export async function runBench(options: BenchOptions): Promise<number> {
   process.env.OPENAI_API_KEY = key
 
   // Start OCR while the runtime boots; the runner's clock is already running.
-  const attachmentText = attachedImageText(options.prompt, line => {
+  const attachmentText = attachedImageText(options.prompt, {
+    baseurl: options.baseurl,
+    key,
+    model: options.model,
+  }, line => {
     process.stderr.write(`[bench] ${line}\n`)
   }).catch(() => undefined)
   let prompt = options.prompt
@@ -280,6 +295,9 @@ export async function runBench(options: BenchOptions): Promise<number> {
           } catch (_rawArguments) {
             // Invalid JSON is preserved verbatim; the runner validates the line shape, not the JSON.
           }
+          if (process.env.DSH_BENCH_DEBUG === '1') {
+            process.stderr.write(`[bench] tool-call ${event.data.name} ${redact(JSON.stringify(args), key)}\n`)
+          }
           const record: TraceRecord = {
             seq: records.length,
             turn,
@@ -295,12 +313,16 @@ export async function runBench(options: BenchOptions): Promise<number> {
         }
         case 'tool/result': {
           const callId = event.data.message.toolCallId
+          const text = toolResultText(event.data.message)
+          if (process.env.DSH_BENCH_DEBUG === '1') {
+            process.stderr.write(`[bench] tool-result ${redact(text, key).slice(0, 1200)}\n`)
+          }
           const record = pending.get(callId)
           if (record !== undefined) {
-            record.result = toolResultText(event.data.message)
+            record.result = text
             pending.delete(callId)
           } else {
-            push({ role: 'tool', name: 'tool', arguments: {}, result: toolResultText(event.data.message) })
+            push({ role: 'tool', name: 'tool', arguments: {}, result: text })
           }
           return
         }
