@@ -5,6 +5,7 @@ import type { ToolDefinition, ToolRunContext } from '@dsh-mini/tools'
 import type { WebFetchResult } from '@dsh-mini/web'
 import {
   applyWebEvidenceTool,
+  applyWebExtractTool,
   applyWebFetchTool,
   applyWebSearchTool,
   classifyFetchPage,
@@ -38,9 +39,10 @@ test('registers the web tools under kebab-case command names', () => {
   applyWebSearchTool(ctx, 5, 10, 800, 30_000, true)
   applyWebFetchTool(ctx, 30_000, 200_000)
   applyWebEvidenceTool(ctx, 3, 3, 800, 30_000)
+  applyWebExtractTool(ctx, 60_000, 30_000)
 
-  assert.deepEqual(tools.map(tool => tool.name), ['web-search', 'web-fetch', 'web-evidence'])
-  assert.deepEqual(sections, ['tool:web-search', 'tool:web-fetch', 'tool:web-evidence'])
+  assert.deepEqual(tools.map(tool => tool.name), ['web-search', 'web-fetch', 'web-evidence', 'web-extract'])
+  assert.deepEqual(sections, ['tool:web-search', 'tool:web-fetch', 'tool:web-evidence', 'tool:web-extract'])
   const fetch = tools.find(tool => tool.name === 'web-fetch')
   assert.match(fetch?.description ?? '', /full page content/u)
   assert.match(fetch?.description ?? '', /verify facts/u)

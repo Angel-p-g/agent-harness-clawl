@@ -23,6 +23,9 @@ importers:
       '@joplin/turndown-plugin-gfm':
         specifier: ^1.0.68
         version: 1.0.68
+      '@mixmark-io/domino':
+        specifier: ^2.2.0
+        version: 2.2.0
       '@types/node':
         specifier: ^22.20.1
         version: 22.20.5
@@ -833,6 +836,9 @@ importers:
       '@dsh-mini/schemastery':
         specifier: workspace:*
         version: link:../../../vendor/schemastery
+      '@mixmark-io/domino':
+        specifier: ^2.2.0
+        version: 2.2.0
     devDependencies:
       '@dsh-mini/cordis':
         specifier: workspace:*

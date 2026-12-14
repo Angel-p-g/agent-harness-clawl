@@ -26,7 +26,8 @@
     "@dsh-mini/cordis": "workspace:*"
   },
   "dependencies": {
-    "@dsh-mini/schemastery": "workspace:*"
+    "@dsh-mini/schemastery": "workspace:*",
+    "@mixmark-io/domino": "^2.2.0"
   },
   "devDependencies": {
     "@dsh-mini/llm": "workspace:*",

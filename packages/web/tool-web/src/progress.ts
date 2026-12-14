@@ -27,7 +27,7 @@ export const PROGRESS_STOP_AFTER_WEB_CALLS = 8
 /** Notices allowed in one turn: one angle change, one stop. */
 export const MAX_PROGRESS_NUDGES = 2
 
-const WEB_TOOLS = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-browser'])
+const WEB_TOOLS = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser'])
 const RESEARCH_TOOLS = new Set(['web-search', 'web-evidence'])
 
 /** Exact instruction for the first interruption. */

@@ -48,7 +48,7 @@ const WRAPUP_AFTER_MS = 100_000
 const HARD_STOP_AFTER_MS = 165_000
 /** Worst-case web-tool calls per task; normal tasks stop far earlier on their own. */
 const WEB_CALL_BUDGET = 12
-const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-browser'])
+const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser'])
 const WEB_BUDGET_MESSAGE = '联网检索预算已用完（最多 12 次）。请立即停止调用工具，基于已经读取到正文的来源给出最终答案；只引用实际读过的链接。'
 const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有回复你】评测时限即将耗尽：请立即停止调用工具，基于你已经读取到正文的来源给出最终答案。只引用你实际读取过的链接，未读取正文的链接不要写进答案。即使信息不完整也请直接作答，不要再搜索，不要再调用任何工具。'
 

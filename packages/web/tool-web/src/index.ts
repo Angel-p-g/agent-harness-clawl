@@ -1,5 +1,5 @@
 /**
- * Model-facing `web-search`, `web-evidence`, `web-fetch`, and `web-browser` tools over `ctx.web`. This package owns schemas,
+ * Model-facing `web-search`, `web-evidence`, `web-extract`, `web-fetch`, and `web-browser` tools over `ctx.web`. This package owns schemas,
  * validation, prompt guidance, limits, and presentation, never concrete providers. Enablement
  * controls tool registration; an enabled tool remains visible when its provider is unavailable
  * and fails with a structured error at execution time. A model step does not admit
@@ -29,6 +29,11 @@ import {
   DEFAULT_BROWSER_MIN_ACTION_INTERVAL_MS,
   DEFAULT_BROWSER_TOOL_TIMEOUT_MS,
 } from './browser.ts'
+import {
+  applyWebExtractTool,
+  DEFAULT_EXTRACT_TIMEOUT_MS,
+  WEB_EXTRACT_MAX_OUTPUT_CHARS,
+} from './extract.ts'
 import { SearchProgressMonitor } from './progress.ts'
 
 export { WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, applyWebSearchTool, formatSearchOutput, presentSearchCall, presentSearchResult, searchMetaFromValue, searchMetaFromResult } from './search.ts'
@@ -76,6 +81,25 @@ export {
 } from './browser.ts'
 export type { BrowserArgs, BrowserOutput } from './browser.ts'
 export {
+  applyWebExtractTool,
+  extractBody,
+  extractMarkdown,
+  extractPage,
+  formatExtractOutput,
+  parseExtractArgs,
+  presentExtractCall,
+  selectFollowLinks,
+  visibleText,
+  DEFAULT_EXTRACT_TIMEOUT_MS,
+  WEB_EXTRACT_DEFAULT_FOLLOW_PAGES,
+  WEB_EXTRACT_EXCERPT_CHARS,
+  WEB_EXTRACT_MAX_FOLLOW_PAGES,
+  WEB_EXTRACT_MAX_LINKS,
+  WEB_EXTRACT_MAX_OUTPUT_CHARS,
+  WEB_EXTRACT_MAX_STRUCTURED,
+} from './extract.ts'
+export type { ExtractedContent, ExtractedLink, FollowedPage, WebExtractArgs, WebExtractOutput } from './extract.ts'
+export {
   MAX_PROGRESS_NUDGES,
   PROGRESS_ANGLE_MESSAGE,
   PROGRESS_NUDGE_AFTER_SEARCHES,
@@ -109,6 +133,8 @@ export interface Config {
   fetch?: boolean
   /** Register `web-evidence`. Defaults to true. */
   evidence?: boolean
+  /** Register `web-extract`. Defaults to true. */
+  extract?: boolean
   /** Register `web-browser`. Defaults to true; the tool stays hidden while no browser provider is usable. */
   browser?: boolean
   /** Upper bound on sources returned by one `web-search` call. Defaults to 10. */
@@ -125,6 +151,8 @@ export interface Config {
   evidenceExcerptChars?: number
   /** Cooperative timeout budget (ms) for `web-fetch`. Defaults to 30000. */
   fetchTimeoutMs?: number
+  /** Cooperative timeout budget (ms) for `web-extract`, including followed pages. Defaults to 60000. */
+  extractTimeoutMs?: number
   /** Cooperative timeout budget (ms) for `web-search`. Defaults to 30000. */
   searchTimeoutMs?: number
   /** Cap on source characters converted and complete `web-fetch` output characters. Defaults to 200000. */
@@ -145,6 +173,7 @@ export const Config: z<Config> = z.object({
   search: z.boolean().default(true),
   fetch: z.boolean().default(true),
   evidence: z.boolean().default(true),
+  extract: z.boolean().default(true),
   browser: z.boolean().default(true),
   searchMaxResults: z.number().default(WEB_SEARCH_MAX_RESULTS),
   searchMaxQueries: z.number().default(WEB_SEARCH_MAX_QUERIES),
@@ -153,6 +182,7 @@ export const Config: z<Config> = z.object({
   evidenceMaxSources: z.number().default(WEB_EVIDENCE_MAX_SOURCES),
   evidenceExcerptChars: z.number().default(WEB_EVIDENCE_EXCERPT_CHARS),
   fetchTimeoutMs: z.number().default(DEFAULT_WEB_TOOL_TIMEOUT_MS),
+  extractTimeoutMs: z.number().default(DEFAULT_EXTRACT_TIMEOUT_MS),
   searchTimeoutMs: z.number().default(DEFAULT_WEB_TOOL_TIMEOUT_MS),
   fetchMaxOutputChars: z.number().default(DEFAULT_FETCH_MAX_OUTPUT_CHARS),
   browserMinActionIntervalMs: z.number().default(DEFAULT_BROWSER_MIN_ACTION_INTERVAL_MS),
@@ -192,6 +222,7 @@ export function apply(ctx: Context, config: Config): void {
   assertPositiveInteger('evidenceMaxSources', resolved.evidenceMaxSources)
   assertPositiveInteger('evidenceExcerptChars', resolved.evidenceExcerptChars)
   assertPositiveInteger('fetchTimeoutMs', resolved.fetchTimeoutMs)
+  assertPositiveInteger('extractTimeoutMs', resolved.extractTimeoutMs)
   assertPositiveInteger('searchTimeoutMs', resolved.searchTimeoutMs)
   assertPositiveInteger('fetchMaxOutputChars', resolved.fetchMaxOutputChars)
   assertPositiveInteger('browserMinActionIntervalMs', resolved.browserMinActionIntervalMs)
@@ -205,6 +236,9 @@ export function apply(ctx: Context, config: Config): void {
     )
   }
   if (resolved.fetch) applyWebFetchTool(ctx, resolved.fetchTimeoutMs, resolved.fetchMaxOutputChars)
+  if (resolved.extract) {
+    applyWebExtractTool(ctx, resolved.extractTimeoutMs, WEB_EXTRACT_MAX_OUTPUT_CHARS)
+  }
   if (resolved.evidence) {
     applyWebEvidenceTool(
       ctx,

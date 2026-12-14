@@ -170,7 +170,7 @@
 ```
 
 - `├─ ⚙` 与 `[Step N]` 用 `accent`，`调用` 用 `text.secondary`，函数式调用串用 `text`。
-- 参数从 `arguments` JSON 解析后按工具语义渲染：`web-search` / `web-evidence` → `query="…"` 或 `queries=["…", "…"]`，`web-fetch` → `url="…"`，文件工具 → `path="…"`；其余工具最多展示 3 个标量键值，嵌套对象显示 `{…}`。
+- 参数从 `arguments` JSON 解析后按工具语义渲染：`web-search` / `web-evidence` → `query="…"` 或 `queries=["…", "…"]`，`web-fetch` / `web-extract` → `url="…"`，文件工具 → `path="…"`；其余工具最多展示 3 个标量键值，嵌套对象显示 `{…}`。
 - 字符串折叠空白并截断到 48 字；单行显示，超宽时整行截断并加 `…`。
 - 搜索状态不再占用参数位，由状态栏的 `Searching...` 承担。
 - 多工具并行时各自成组，按完成顺序追加，不合并、不重排。

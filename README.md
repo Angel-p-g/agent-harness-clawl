@@ -10,7 +10,7 @@
 
 - 一个 agent loop（turn / step 生命周期）
 - DeepSeek、豆包 Seed 与智谱 GLM 三个模型路由（后两者复用 OpenAI 兼容适配器）
-- 模型可见工具：`read`、`write`、`edit`、`web-search`、`web-evidence`、`web-fetch`、`web-browser`
+- 模型可见工具：`read`、`write`、`edit`、`web-search`、`web-evidence`、`web-extract`、`web-fetch`、`web-browser`
 - 会话内工具经验：结构化计数、限量 prompt 提示与同轮失败纠偏
 - 所有能力都是 Cordis 插件，可由 YAML 替换或摘除
 - profile + bundle 分层 composition，和 deepseek-harness 一样从空插件树开始装配
@@ -105,7 +105,7 @@ dsh-mini/
 │   ├── web/web-fetch-experience/ # 跨会话按域名的抓取失败经验与 prompt 提醒
 │   ├── web/web-browser-playwright/ # 真实 Chromium provider（Playwright，持久化登录 profile）
 │   ├── web/web-browser-experience/ # 跨会话按 origin 的登录态与打开失败经验
-│   └── web/tool-web/            # web-search + web-evidence + web-fetch + web-browser 工具
+│   └── web/tool-web/            # web-search + web-evidence + web-extract + web-fetch + web-browser 工具
 ├── docs/architecture.md         # 详细架构与事件/数据流
 ├── docs/tool-catalog.md         # 模型可见工具契约
 └── docs/roadmap.md              # 分期实现计划
@@ -129,7 +129,7 @@ plan
 fs-local             sandbox-policy, working-directory
 web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-fetch-experience, web-browser-playwright, web-browser-experience
 tool-fs              → read, write, edit
-tool-web             → web-search, web-evidence, web-fetch, web-browser
+tool-web             → web-search, web-evidence, web-extract, web-fetch, web-browser
 agent
 agent-loop
 ```
@@ -244,7 +244,7 @@ source ./scripts/env.sh
 `@dsh-mini/subagent` 让主 Agent 把一次聚焦的核实任务交给独立的子 Agent，避免主对话被中间检索过程占满：
 
 - **隔离**：每次调用创建独立 session（`dsh-sub-*`，元数据带 `parentSession`、`origin: subagent`、`delegationDepth`），继承主 Agent 的 provider/model，结束后销毁运行句柄但保留会话记录供审计。
-- **受限能力**：子 Agent 只保留 `web-search`、`web-evidence`、`web-fetch`、`web-browser`，隐藏 `plan` 与所有文件写入工具；`delegationDepth` 达到上限后不能再派生子 Agent。
+- **受限能力**：子 Agent 只保留 `web-search`、`web-evidence`、`web-extract`、`web-fetch`、`web-browser`，隐藏 `plan` 与所有文件写入工具；`delegationDepth` 达到上限后不能再派生子 Agent。
 - **结构化返回**：子 Agent 必须调用 scoped 的 `submit_evidence`，提交 `summary`、带 `source` 的 `findings` 与 `gaps`，该调用结束其 turn；未提交时回退为它最后一条回答并标记 `unsubmitted`。
 - **预算**：默认最多 8 个 step、120 秒；超限会取消子 Agent 并向主 Agent 返回错误，不把半成品当作证据。主 Agent 只看到最终报告与来源，不继承子会话的完整对话。
 
@@ -259,11 +259,12 @@ source ./scripts/env.sh
 | `subagent` | `@dsh-mini/subagent` | `ctx.agents` | 派发一个受限的取证子 Agent，返回带来源的结构化证据 |
 | `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要；Tavily（Google 侧为 Serper）双后端 + 质量自适应排序 |
 | `web-evidence` | `@dsh-mini/tool-web` | `ctx.web.search` + `ctx.web.fetch` | 一次调用完成定向搜索与页面读取，只返回围绕查询词的有限摘录和引用 |
+| `web-extract` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 从 HTML 中通用抽取链接、表格和 JSON-LD；可按运行时过滤条件批量读取同源页面 |
 | `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Firecrawl Scrape 优先、Tavily Extract 其次、本机 HTTP 兜底，返回 Markdown/纯文本 |
 | `web-browser` | `@dsh-mini/tool-web` | `ctx.web.browser` | 真实浏览器打开动态页面；按元素编号点击/输入/滚动，登录由用户亲自完成并保存 session |
 
 模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用
-`web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-evidence`、`web-fetch`、`web-browser`
+`web-<能力>-<厂商>` 形式；当前的 `web-search`、`web-evidence`、`web-extract`、`web-fetch`、`web-browser`
 按同一规则管理。
 
 搜索支持显式的有序后端降级。默认不启用；需要时在 profile 或用户 patch 中设置

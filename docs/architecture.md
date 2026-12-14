@@ -182,7 +182,7 @@ model tool_call
 `agent/subagent` 让主 Agent 把一次聚焦的取证任务交给独立子 Agent：
 
 - `subagent` 工具用 `ctx.agents.create()` 创建子 session，元数据写入 `parentSession`、`origin: 'subagent'` 与 `delegationDepth`（父级 + 1）；子 Agent 继承主 Agent 当前的 provider/model。
-- `setup` 阶段通过 `agentCtx.tools.restrict({ allow })` 只保留已注册的 `web-search`、`web-evidence`、`web-fetch`、`web-browser`，隐藏 `plan`、文件工具与其他全局工具；scoped 注册的 `submit_evidence` 不受全局限制影响，是子 Agent 的退出通道。
+- `setup` 阶段通过 `agentCtx.tools.restrict({ allow })` 只保留已注册的 `web-search`、`web-evidence`、`web-extract`、`web-fetch`、`web-browser`，隐藏 `plan`、文件工具与其他全局工具；scoped 注册的 `submit_evidence` 不受全局限制影响，是子 Agent 的退出通道。
 - 子 Agent 的 prompt section 声明“只取证、不写文件、不再派发”，要求先用搜索找到候选来源、再读取正文核对，最后调用 `submit_evidence` 提交 `summary`、带 `source` 的 `findings` 与 `gaps`；该工具调用 `concludeTurn()` 结束子 turn。
 - 预算由插件配置：默认 8 个 `step/start` 与 120 秒，超限通过 `agent.cancel({ kind: 'parent' })` 中止并向主 Agent 报错；父工具的 `exec.signal` 取消会同步取消子 Agent。
 - 主 Agent 只收到结构化结果（未提交时回退为子 Agent 最后一条回答并标记 `unsubmitted`），不继承子会话的完整对话；子会话仍按普通 session 持久化，便于审计。
@@ -277,7 +277,7 @@ provider 时搜索仍视为就绪，让模型调用后拿到结构化 `WebError`
 不可认证时返回 false，工具在该步隐藏。搜索的就绪检查会依次询问所有候选，任一个
 可认证即视为就绪。
 
-模型可见的 web 工具使用连字符命令名：`web-search`、`web-evidence`、`web-fetch`、
+模型可见的 web 工具使用连字符命令名：`web-search`、`web-evidence`、`web-extract`、`web-fetch`、
 `web-browser`。provider 包保持 `web-<能力>-<厂商>` 命名，两者不在同一层，避免把
 模型命令与实现包混为一谈。
 
@@ -355,7 +355,7 @@ plan
 fs-local ── sandbox-policy, working-directory
 web ── web-fetch-http, web-fetch-tavily, web-fetch-firecrawl, web-search-tavily, web-search-serper, web-search-quality, web-browser-playwright
 tool-fs  → read, write, edit
-tool-web → web-search, web-evidence, web-fetch, web-browser
+tool-web → web-search, web-evidence, web-extract, web-fetch, web-browser
 agent
 agent-loop
 subagent

@@ -1,9 +1,9 @@
 # 工具契约
 
-当前模型可见工具：`read`、`write`、`edit`、`plan`、`subagent`、`web-search`、`web-evidence`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
+当前模型可见工具：`read`、`write`、`edit`、`plan`、`subagent`、`web-search`、`web-evidence`、`web-extract`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
 
 web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search`、
-`web-evidence`、`web-fetch` 与 `web-browser`。provider 包名仍按
+`web-evidence`、`web-extract`、`web-fetch` 与 `web-browser`。provider 包名仍按
 `web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-fetch-http`、
 `web-browser-playwright`。
 
@@ -406,6 +406,69 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
 模型直接使用摘录、换来源或如实告知细节不足。这样一次取证不会被同一页面的全文重复
 读取抵消；反过来，已被 `web-fetch` 读过的 URL 也仍受其原有去重规则约束。
 
+## `web-extract`
+
+由 `@dsh-mini/tool-web` 注册，消费 `ctx.web.fetch`。它把 HTML 当成结构化数据读取，
+只返回三类通用字段：链接（绝对 URL + 锚文本）、表格（行数组）、JSON-LD（对象数组）。
+所有选择器都是标准 HTML 构造，不含任何站点专用规则，因此列表页、目录页、索引页可以
+复用同一工具，也不会因为题目变化而写死抽取逻辑。
+
+参数：
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": { "type": "string", "description": "Absolute HTTP(S) URL of the page to extract." },
+    "link_filter": { "type": "string" },
+    "follow": { "type": "boolean" },
+    "max_pages": { "type": "integer" }
+  },
+  "required": ["url"],
+  "additionalProperties": false
+}
+```
+
+约束：
+
+- 只接受绝对 `http:` / `https:` URL；页面可以是原始 HTML，也可以是 provider 转换后的 Markdown（Firecrawl/Tavily 的常见返回）。Markdown 模式只解析链接和管道表格，JSON-LD 仅来自 HTML。
+- 主页面最多返回 80 条链接、5 张表、每表 20 行 × 8 列、8 个 JSON-LD 对象；
+  超出的链接会在渲染文本里标注被截断。渲染总长度受
+  `WEB_EXTRACT_MAX_OUTPUT_CHARS`（30,000 字符）限制。
+- `follow: true` 必须同时给出 `link_filter`：只有 URL 或锚文本包含该子串的**同源**
+  链接会被依次读取，默认 3 页、上限 5 页；每页只返回标题、状态码和 400 字符可见文本
+  摘录。过滤词是运行时参数，不是站点规则，因此每次调用都显式表达“我要哪一类页面”。
+- 单页读取失败不会中断整次调用，该页以 `statusCode: 0` 和 `error` 返回；主页读取
+  失败则工具报错。
+- 工具在 fetch provider 不可用时隐藏；超时预算由 `tool-web.extractTimeoutMs`
+  控制（默认 60 秒，覆盖主页与被跟随页面）。
+
+返回值：
+
+```json
+{
+  "url": "https://example.com/people",
+  "title": "Member index",
+  "links": [{ "url": "https://example.com/people/alice", "text": "Alice" }],
+  "linksTruncated": false,
+  "tables": [[["Name", "Count"], ["Alice", "12"]]],
+  "structured": [{ "@type": "ItemList" }],
+  "followed": [
+    {
+      "url": "https://example.com/people/alice",
+      "statusCode": 200,
+      "title": "Alice",
+      "excerpt": "Alice profile …"
+    }
+  ]
+}
+```
+
+模型可见文本带外部内容提示，并按“链接 / 表格 / JSON-LD / 被跟随页面”分节；它适合
+“先枚举再判断”的题目（关系图谱、成员列表、排行榜），能减少一次一页的 `web-fetch`
+往返。`follow` 只读同源页面并受页数上限约束，不做站外爬取。该工具与 `web-fetch`
+使用同一个 fetch 降级链，但不共享“已读 URL”去重状态。
+
 ## 检索进度监控
 
 `tool-web` 在每个 turn 内被动统计联网工具结果，不额外调用模型。出现以下任一情况时，
@@ -415,7 +478,7 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
 - 第 3 轮 `web-search` / `web-evidence`，或同一轮内出现规范化后完全相同的 query：
   提醒模型不要重复同一组查询，改用引号、同义词、英文名、`site:` 限定、反向查找，
   或改用 `web-browser` 打开被反爬的页面。
-- 第 8 次联网工具调用：提醒停止大范围检索，最多再换一个来源，然后基于已读正文作答。
+- 第 8 次联网工具调用（含 `web-extract`、`web-browser`）：提醒停止大范围检索，最多再换一个来源，然后基于已读正文作答。
 
 每个 turn 最多两条提醒；`turn/start` 重置计数，`turn/end` 丢弃状态。通知只影响下一
 步的提示词，不改变工具结果；硬性的 12 次联网调用上限仍由 bench 入口执行。

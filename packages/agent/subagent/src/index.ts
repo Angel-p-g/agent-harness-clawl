@@ -65,7 +65,7 @@ export const SUBAGENT_SECTION = 'subagent-policy'
 export const SUBMIT_EVIDENCE_NAME = 'submit_evidence'
 
 /** Global tools the child may keep; everything else is masked. */
-export const SUBAGENT_TOOL_NAMES = ['web-search', 'web-evidence', 'web-fetch', 'web-browser'] as const
+export const SUBAGENT_TOOL_NAMES = ['web-search', 'web-evidence', 'web-extract', 'web-fetch', 'web-browser'] as const
 
 /** Child instructions; the task itself arrives as the single user message. */
 export const SUBAGENT_POLICY_TEXT = [
