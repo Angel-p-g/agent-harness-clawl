@@ -19,7 +19,7 @@ const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
 const IMAGE_FETCH_TIMEOUT_MS = 20_000
 const VISION_TIMEOUT_MS = 25_000
-const VISION_MAX_TOKENS = 1200
+const VISION_MAX_TOKENS = 4096
 const VISION_PROMPT = [
   '请完整转写图片中的所有文字，保留数字、编号、日期、专有名词和表格结构。',
   '如果图片中有可以计数的物体（如骰子、球、人物等），请逐个列出每个物体的颜色、位置和可见特征，包括被其他物体部分遮挡的，然后再给出总数。',
@@ -79,11 +79,13 @@ async function downloadImages(urls: readonly string[]): Promise<AttachmentImage[
 
 /** Extract the visible text from one Chat Completions response body. */
 function completionText(body: unknown): string {
-  const choice = (body as { choices?: { message?: { content?: unknown } }[] }).choices?.[0]
+  const choice = (body as {
+    choices?: { message?: { content?: unknown; reasoning_content?: unknown } }[]
+  }).choices?.[0]
   const content = choice?.message?.content
-  if (typeof content === 'string') return content.trim()
+  if (typeof content === 'string' && content.trim().length > 0) return content.trim()
   if (Array.isArray(content)) {
-    return content
+    const text = content
       .map(part => {
         if (typeof part === 'string') return part
         if (typeof part === 'object' && part !== null && 'text' in part && typeof part.text === 'string') return part.text
@@ -91,8 +93,12 @@ function completionText(body: unknown): string {
       })
       .join('')
       .trim()
+    if (text.length > 0) return text
   }
-  return ''
+  // A reasoning model that spends its whole budget thinking emits an empty
+  // answer channel; the reasoning still carries what we asked for.
+  const reasoning = choice?.message?.reasoning_content
+  return typeof reasoning === 'string' ? reasoning.trim() : ''
 }
 
 /** Ask the bench route to transcribe and describe one image. */
