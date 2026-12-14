@@ -421,6 +421,7 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
   "properties": {
     "url": { "type": "string", "description": "Absolute HTTP(S) URL of the page to extract." },
     "link_filter": { "type": "string" },
+    "row_filter": { "type": "string" },
     "follow": { "type": "boolean" },
     "max_pages": { "type": "integer" }
   },
@@ -432,9 +433,10 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
 约束：
 
 - 只接受绝对 `http:` / `https:` URL；页面可以是原始 HTML，也可以是 provider 转换后的 Markdown（Firecrawl/Tavily 的常见返回）。Markdown 模式只解析链接和管道表格，JSON-LD 仅来自 HTML。
-- 主页面最多返回 80 条链接、5 张表、每表 20 行 × 8 列、8 个 JSON-LD 对象；
+- 主页面最多返回 80 条链接、5 张表、每表 50 行 × 8 列、8 个 JSON-LD 对象；
   超出的链接会在渲染文本里标注被截断。渲染总长度受
   `WEB_EXTRACT_MAX_OUTPUT_CHARS`（30,000 字符）限制。
+- `row_filter` 是通用的行过滤：只保留单元格包含该子串的表格行（不区分大小写），首行始终保留为表头；适合从长榜单里精确取一行，避免整表撑大上下文。
 - `follow: true` 必须同时给出 `link_filter`：只有 URL 或锚文本包含该子串的**同源**
   链接会被依次读取，默认 3 页、上限 5 页；每页只返回标题、状态码和 400 字符可见文本
   摘录。过滤词是运行时参数，不是站点规则，因此每次调用都显式表达“我要哪一类页面”。

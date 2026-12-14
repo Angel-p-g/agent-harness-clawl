@@ -61,6 +61,7 @@ test('follow needs a filter and a bounded page count', () => {
   assert.deepEqual(parseExtractArgs({ url: ' https://example.com ' }), {
     url: 'https://example.com',
     link_filter: '',
+    row_filter: '',
     follow: false,
     max_pages: 3,
   })
@@ -160,4 +161,11 @@ test('extracts markdown links and pipe tables when the provider returns text', (
   assert.deepEqual(extracted.tables, [[['Name', 'Count'], ['Alice', '12'], ['Bob', '8']]])
   assert.deepEqual(extracted.structured, [])
   assert.deepEqual(extractBody({ kind: 'text', content: markdown }, 'https://example.com/people').links.length, 3)
+})
+
+test('keeps only matching table rows plus the header', () => {
+  const filtered = extractMarkdown(`| Year | Winner |\n| --- | --- |\n| 2023 | A |\n| 2024 | B |\n`, 'https://e.test', '2024')
+  assert.deepEqual(filtered.tables, [[['Year', 'Winner'], ['2024', 'B']]])
+  const html = '<table><tr><th>Year</th><th>Winner</th></tr><tr><td>2023</td><td>A</td></tr><tr><td>2024</td><td>B</td></tr></table>'
+  assert.deepEqual(extractPage(html, 'https://e.test', '2024').tables, [[['Year', 'Winner'], ['2024', 'B']]])
 })

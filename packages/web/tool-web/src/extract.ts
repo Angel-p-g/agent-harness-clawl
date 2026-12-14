@@ -24,7 +24,7 @@ export const WEB_EXTRACT_MAX_LINKS = 80
 export const WEB_EXTRACT_MAX_TABLES = 5
 
 /** Rows kept per table. */
-export const WEB_EXTRACT_MAX_ROWS = 20
+export const WEB_EXTRACT_MAX_ROWS = 50
 
 /** Columns kept per row. */
 export const WEB_EXTRACT_MAX_COLUMNS = 8
@@ -49,6 +49,7 @@ export const DEFAULT_EXTRACT_TIMEOUT_MS = 60_000
 export interface WebExtractArgs {
   url: string
   link_filter?: string
+  row_filter?: string
   follow?: boolean
   max_pages?: number
 }
@@ -106,9 +107,10 @@ export interface ExtractedContent {
 }
 
 /** Parse one HTML document into its structural fields without site rules. */
-export function extractPage(html: string, baseUrl: string): ExtractedContent {
+export function extractPage(html: string, baseUrl: string, rowFilter = ''): ExtractedContent {
   const document = createDocument(html)
   const title = collapse(document.title ?? '') || undefined
+  const needle = collapse(rowFilter).toLowerCase()
 
   const links: ExtractedLink[] = []
   const seen = new Set<string>([baseUrl])
@@ -136,7 +138,9 @@ export function extractPage(html: string, baseUrl: string): ExtractedContent {
         if (cells.length === WEB_EXTRACT_MAX_COLUMNS) break
         cells.push(collapse(cell.textContent ?? ''))
       }
-      if (cells.length > 0) rows.push(cells)
+      if (cells.length === 0) continue
+      if (needle !== '' && rows.length > 0 && !cells.some(cell => cell.toLowerCase().includes(needle))) continue
+      rows.push(cells)
     }
     if (rows.length > 0) tables.push(rows)
   }
@@ -165,9 +169,10 @@ export function extractPage(html: string, baseUrl: string): ExtractedContent {
 }
 
 /** Parse provider-converted Markdown when the fetch backend does not return raw HTML. */
-export function extractMarkdown(text: string, baseUrl: string): ExtractedContent {
+export function extractMarkdown(text: string, baseUrl: string, rowFilter = ''): ExtractedContent {
   const heading = /^#{1,6}\s+(.+)$/mu.exec(text)
   const title = heading === null ? undefined : collapse(heading[1] ?? '') || undefined
+  const needle = collapse(rowFilter).toLowerCase()
 
   const links: ExtractedLink[] = []
   const seen = new Set<string>([baseUrl])
@@ -201,6 +206,7 @@ export function extractMarkdown(text: string, baseUrl: string): ExtractedContent
       .slice(0, WEB_EXTRACT_MAX_COLUMNS)
     if (cells.every(cell => cell === '' || /^:?-{3,}:?$/u.test(cell))) continue
     rows ??= []
+    if (needle !== '' && rows.length > 0 && !cells.some(cell => cell.toLowerCase().includes(needle))) continue
     if (rows.length < WEB_EXTRACT_MAX_ROWS) rows.push(cells)
   }
   flush()
@@ -215,8 +221,10 @@ export function extractMarkdown(text: string, baseUrl: string): ExtractedContent
 }
 
 /** Choose the structural parser that matches the fetched body kind. */
-export function extractBody(body: { kind: 'html' | 'text'; content: string }, baseUrl: string): ExtractedContent {
-  return body.kind === 'html' ? extractPage(body.content, baseUrl) : extractMarkdown(body.content, baseUrl)
+export function extractBody(body: { kind: 'html' | 'text'; content: string }, baseUrl: string, rowFilter = ''): ExtractedContent {
+  return body.kind === 'html'
+    ? extractPage(body.content, baseUrl, rowFilter)
+    : extractMarkdown(body.content, baseUrl, rowFilter)
 }
 
 /** The first Markdown heading, used as a followed text page's title. */
@@ -281,6 +289,7 @@ export function parseExtractArgs(raw: WebExtractArgs): Required<WebExtractArgs> 
     throw new Error('web-extract url must be an absolute HTTP(S) URL')
   }
   const filter = raw.link_filter?.trim() ?? ''
+  const rowFilter = raw.row_filter?.trim() ?? ''
   if (raw.follow === true && filter === '') {
     throw new Error('web-extract follow requires link_filter so only matching same-origin links are read')
   }
@@ -288,7 +297,7 @@ export function parseExtractArgs(raw: WebExtractArgs): Required<WebExtractArgs> 
   if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > WEB_EXTRACT_MAX_FOLLOW_PAGES) {
     throw new Error(`web-extract max_pages must be an integer between 1 and ${WEB_EXTRACT_MAX_FOLLOW_PAGES}`)
   }
-  return { url, link_filter: filter, follow: raw.follow === true, max_pages: maxPages }
+  return { url, link_filter: filter, row_filter: rowFilter, follow: raw.follow === true, max_pages: maxPages }
 }
 
 /** Render one stored value as compact, readable text. */
@@ -350,6 +359,7 @@ export function applyWebExtractTool(ctx: Context, timeoutMs: number, maxOutputCh
     parameters: {
       url: { type: 'string', required: true, description: 'Absolute HTTP(S) URL of the page to extract.' },
       link_filter: { type: 'string', description: 'With follow: case-insensitive substring that a same-origin link URL or text must contain.' },
+      row_filter: { type: 'string', description: 'Keep only table rows whose cells contain this case-insensitive substring; the first row is kept as the header.' },
       follow: { type: 'boolean', description: `Follow matching same-origin links (requires link_filter); defaults to false.` },
       max_pages: {
         type: 'integer',
@@ -410,7 +420,7 @@ export function applyWebExtractTool(ctx: Context, timeoutMs: number, maxOutputCh
     async execute(rawArgs, exec) {
       const args = parseExtractArgs(rawArgs as WebExtractArgs)
       const page = await ctx.web.fetch({ url: args.url }, exec.signal)
-      const extracted = extractBody(page.body, page.url)
+      const extracted = extractBody(page.body, page.url, args.row_filter)
       const followed: FollowedPage[] = []
       if (args.follow) {
         const links = selectFollowLinks(extracted.links, page.url, args.link_filter, args.max_pages)
