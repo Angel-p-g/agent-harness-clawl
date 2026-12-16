@@ -34,7 +34,7 @@ import {
   DEFAULT_EXTRACT_TIMEOUT_MS,
   WEB_EXTRACT_MAX_OUTPUT_CHARS,
 } from './extract.ts'
-import { SearchProgressMonitor } from './progress.ts'
+import { PROGRESS_NUDGE_AFTER_SEARCHES, PROGRESS_STOP_AFTER_WEB_CALLS, SearchProgressMonitor } from './progress.ts'
 
 export { WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, applyWebSearchTool, formatSearchOutput, presentSearchCall, presentSearchResult, searchMetaFromValue, searchMetaFromResult } from './search.ts'
 export type { WebSearchMeta } from './search.ts'
@@ -166,6 +166,10 @@ export interface Config {
   browserTimeoutMs?: number
   /** Budget (ms) for one user-driven login wait. Defaults to 300000. */
   browserLoginTimeoutMs?: number
+  /** Research rounds before the progress monitor's first notice. Defaults to 3. */
+  researchNudgeAfterSearches?: number
+  /** Web-tool calls before the progress monitor's final notice. Defaults to 8. */
+  researchStopAfterWebCalls?: number
 }
 
 export const Config: z<Config> = z.object({
@@ -189,6 +193,8 @@ export const Config: z<Config> = z.object({
   browserMaxOutputChars: z.number().default(DEFAULT_BROWSER_MAX_OUTPUT_CHARS),
   browserTimeoutMs: z.number().default(DEFAULT_BROWSER_TOOL_TIMEOUT_MS),
   browserLoginTimeoutMs: z.number().default(DEFAULT_BROWSER_LOGIN_TIMEOUT_MS),
+  researchNudgeAfterSearches: z.number().default(PROGRESS_NUDGE_AFTER_SEARCHES),
+  researchStopAfterWebCalls: z.number().default(PROGRESS_STOP_AFTER_WEB_CALLS),
 })
 
 /** Complete config after schemastery applies every field default. */
@@ -229,6 +235,8 @@ export function apply(ctx: Context, config: Config): void {
   assertPositiveInteger('browserMaxOutputChars', resolved.browserMaxOutputChars)
   assertPositiveInteger('browserTimeoutMs', resolved.browserTimeoutMs)
   assertPositiveInteger('browserLoginTimeoutMs', resolved.browserLoginTimeoutMs)
+  assertPositiveInteger('researchNudgeAfterSearches', resolved.researchNudgeAfterSearches)
+  assertPositiveInteger('researchStopAfterWebCalls', resolved.researchStopAfterWebCalls)
   if (resolved.search) {
     applyWebSearchTool(
       ctx, resolved.searchMaxResults, resolved.searchMaxQueries, resolved.searchSummaryMaxChars, resolved.searchTimeoutMs, resolved.fetch,
@@ -258,7 +266,7 @@ export function apply(ctx: Context, config: Config): void {
     )
   }
 
-  const progress = new SearchProgressMonitor()
+  const progress = new SearchProgressMonitor(resolved.researchNudgeAfterSearches, resolved.researchStopAfterWebCalls)
   ctx.on('session/event', (session, event) => {
     if (event.type === 'turn/start') progress.startTurn(String(session.id))
     else if (event.type === 'turn/end') progress.endTurn(String(session.id))

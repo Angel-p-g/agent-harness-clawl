@@ -46,11 +46,13 @@ const OUTPUT_PREVIEW_CHARS = 120
 /** The runner kills a task at about 180 s; wrap up early enough to write the result. */
 const WRAPUP_AFTER_MS = 100_000
 const HARD_STOP_AFTER_MS = 165_000
-/** Worst-case web-tool calls per task; normal tasks stop far earlier on their own. */
-const WEB_CALL_BUDGET = 8
+/** Worst-case web-tool calls per task; the wrap-up guard keeps cache re-sends bounded. */
+const WEB_CALL_BUDGET = 5
 const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser'])
 const WEB_BUDGET_MESSAGE = `联网检索预算已用完（最多 ${WEB_CALL_BUDGET} 次）。请立即停止调用工具，基于已经读取到正文的来源给出最终答案；只引用实际读过的链接。`
 const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有回复你】评测时限即将耗尽：请立即停止调用工具，基于你已经读取到正文的来源给出最终答案。只引用你实际读取过的链接，未读取正文的链接不要写进答案。即使信息不完整也请直接作答，不要再搜索，不要再调用任何工具。'
+/** Appended to every bench prompt: parallel batching and answer-once-found cut model rounds. */
+const BENCH_MODE_PREAMBLE = '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。一旦某个已读页面正文包含答案所需的事实，立即作答，不要再用第二个来源复核。整个任务最多 5 次联网工具调用。'
 
 /**
  * Parse the runner's fixed invocation, or `undefined` for the ordinary CLI.
@@ -234,6 +236,10 @@ function benchPatch(options: BenchOptions): string {
       fetchMaxOutputChars: 4_000,
       fetchTimeoutMs: 60_000,
       searchTimeoutMs: 30_000,
+      // Cache re-sends make every extra round cost ~6-11k tokens; nudge the
+      // model to answer from what it has read much sooner than the defaults.
+      researchNudgeAfterSearches: 2,
+      researchStopAfterWebCalls: 4,
     },
   }]
   return JSON.stringify(patch)
@@ -366,6 +372,7 @@ export async function runBench(options: BenchOptions): Promise<number> {
       if (ocrText !== undefined) {
         prompt += `\n\n【附件图片的文字识别结果（自动 OCR，可能有个别字符误差）】\n${ocrText}`
       }
+      prompt += `\n\n${BENCH_MODE_PREAMBLE}`
       handle.agent.followup(createUserMessage({
         content: [{ type: 'text', text: prompt }],
         source: { kind: 'user' },

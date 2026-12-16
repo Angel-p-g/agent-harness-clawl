@@ -90,3 +90,24 @@ test('ignores non-web tools and calls without a session, and resets per turn', (
   }
   assert.equal(text(monitor.observe(call('web-search', ['fresh last']), success)), PROGRESS_ANGLE_MESSAGE)
 })
+
+test('accepts tighter thresholds without changing the defaults', () => {
+  const monitor = new SearchProgressMonitor(2, 4)
+  monitor.startTurn('session-1')
+
+  assert.equal(monitor.observe(call('web-search', ['one']), success), undefined)
+  assert.equal(text(monitor.observe(call('web-search', ['two']), success)), PROGRESS_ANGLE_MESSAGE)
+  assert.equal(monitor.observe(call('web-fetch'), success), undefined, 'third web call is below the stop threshold')
+  assert.equal(text(monitor.observe(call('web-fetch'), success)), PROGRESS_STOP_MESSAGE, 'fourth web call')
+})
+
+test('defaults still keep the built-in thresholds', () => {
+  const monitor = new SearchProgressMonitor()
+  monitor.startTurn('session-1')
+
+  for (let round = 0; round < PROGRESS_NUDGE_AFTER_SEARCHES - 1; round++) {
+    assert.equal(monitor.observe(call('web-search', [`q ${round}`]), success), undefined)
+  }
+  assert.equal(monitor.observe(call('web-fetch'), success), undefined, 'a fetch does not cross the research threshold')
+  assert.equal(text(monitor.observe(call('web-search', ['q last']), success)), PROGRESS_ANGLE_MESSAGE)
+})

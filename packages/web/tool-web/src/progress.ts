@@ -76,7 +76,18 @@ function message(text: string, summary: string): UserMessage {
  * notice still lands once at the first call that crosses it.
  */
 export class SearchProgressMonitor {
+  private readonly nudgeAfterSearches: number
+  private readonly stopAfterWebCalls: number
   private readonly turns = new Map<string, TurnProgress>()
+
+  /**
+   * @param nudgeAfterSearches - research rounds before the first notice.
+   * @param stopAfterWebCalls - web calls before the final notice.
+   */
+  constructor(nudgeAfterSearches = PROGRESS_NUDGE_AFTER_SEARCHES, stopAfterWebCalls = PROGRESS_STOP_AFTER_WEB_CALLS) {
+    this.nudgeAfterSearches = nudgeAfterSearches
+    this.stopAfterWebCalls = stopAfterWebCalls
+  }
 
   /** Start a clean budget for one turn. */
   startTurn(sessionId: string): void {
@@ -114,11 +125,11 @@ export class SearchProgressMonitor {
       progress.queries.add(normalized)
     }
 
-    if (progress.nudges === 0 && (repeated || progress.searches >= PROGRESS_NUDGE_AFTER_SEARCHES)) {
+    if (progress.nudges === 0 && (repeated || progress.searches >= this.nudgeAfterSearches)) {
       progress.nudges = 1
       return message(PROGRESS_ANGLE_MESSAGE, `已进行 ${progress.searches} 轮检索，提醒更换检索角度`)
     }
-    if (progress.nudges === 1 && progress.webCalls >= PROGRESS_STOP_AFTER_WEB_CALLS) {
+    if (progress.nudges === 1 && progress.webCalls >= this.stopAfterWebCalls) {
       progress.nudges = 2
       return message(PROGRESS_STOP_MESSAGE, `联网调用已达 ${progress.webCalls} 次，提醒收口作答`)
     }

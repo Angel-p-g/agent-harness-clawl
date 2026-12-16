@@ -477,13 +477,14 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
 它通过 `tools/post-execute` 注入一条 user-role 系统提醒（`source.kind` 为
 `web-search-progress`），而不是拒绝工具调用：
 
-- 第 3 轮 `web-search` / `web-evidence`，或同一轮内出现规范化后完全相同的 query：
-  提醒模型不要重复同一组查询，改用引号、同义词、英文名、`site:` 限定、反向查找，
-  或改用 `web-browser` 打开被反爬的页面。
-- 第 8 次联网工具调用（含 `web-extract`、`web-browser`）：提醒停止大范围检索，最多再换一个来源，然后基于已读正文作答。
+- 第 3 轮 `web-search` / `web-evidence`（`researchNudgeAfterSearches` 可配置），或同一轮内
+  出现规范化后完全相同的 query：提醒模型不要重复同一组查询，改用引号、同义词、英文名、
+  `site:` 限定、反向查找，或改用 `web-browser` 打开被反爬的页面。
+- 第 8 次联网工具调用（`researchStopAfterWebCalls` 可配置，含 `web-extract`、
+  `web-browser`）：提醒停止大范围检索，最多再换一个来源，然后基于已读正文作答。
 
 每个 turn 最多两条提醒；`turn/start` 重置计数，`turn/end` 丢弃状态。通知只影响下一
-步的提示词，不改变工具结果；硬性的 12 次联网调用上限仍由 bench 入口执行。
+步的提示词，不改变工具结果；硬性的联网调用上限（bench 内为 5 次）仍由 bench 入口执行。
 
 ## `web-browser`
 
