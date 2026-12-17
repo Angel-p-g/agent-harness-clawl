@@ -74,6 +74,9 @@ importers:
       '@dsh-mini/session':
         specifier: workspace:*
         version: link:../../packages/core/session
+      '@dsh-mini/tools':
+        specifier: workspace:*
+        version: link:../../packages/core/tools
       '@earendil-works/pi-tui':
         specifier: 1.6.1
         version: 1.6.1

@@ -4,7 +4,9 @@
  * The runner delivers attachments as short-lived signed image URLs in markdown
  * syntax. Local OCR runs first: text-clue cards transcribe reliably and cost
  * no model tokens. A vision-capable route is the fallback for images OCR
- * cannot read or reads too thinly (for example, counting dice).
+ * cannot read or reads too thinly (for example, counting dice); the bench
+ * entry exposes it as the on-demand `attachment-vision` tool instead of
+ * blocking startup on the round trip.
  * @module @dsh-mini/cli/attachment-ocr
  */
 
@@ -165,6 +167,41 @@ async function visionImageUrl(
     { type: 'text', text: VISION_PROMPT },
     { type: 'image_url', image_url: { url } },
   ], options)
+}
+
+/** Whether an OCR result carries enough visible characters to trust without the vision route. */
+export function isSufficientOcr(text: string | undefined): boolean {
+  return text !== undefined && text.replace(/\s+/gu, '').length >= OCR_MIN_CHARS
+}
+
+/**
+ * Read every attached image with the vision route: download first, and when the
+ * local download fails, hand the original URL to the gateway-side model. The
+ * model-facing `attachment-vision` tool serves this on demand so the bench
+ * entry does not block startup on a slow vision round-trip.
+ * @returns The combined transcription; throws when nothing readable came back.
+ */
+export async function visionAttachmentText(
+  prompt: string,
+  vision: AttachmentVisionOptions,
+  log: (line: string) => void,
+): Promise<string> {
+  const urls = attachmentImageUrls(prompt)
+  if (urls.length === 0) throw new Error('prompt has no attachment images')
+  let images: AttachmentImage[]
+  try {
+    images = await downloadImages(urls)
+  } catch (error) {
+    log(`attachment read failed: ${error instanceof Error ? error.message : String(error)}`)
+    const urlTexts = await Promise.all(urls.map(url => visionImageUrl(url, vision)))
+    const text = renderSections(urlTexts)
+    if (text === undefined) throw new Error('vision model returned no text')
+    return text
+  }
+  const texts = await Promise.all(images.map(image => visionImageText(image, vision)))
+  const text = renderSections(texts)
+  if (text === undefined) throw new Error('vision model returned no text')
+  return text
 }
 
 /** Transcribe every image with local OCR as a fallback. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attachmentImageUrls, attachedImageText } from '../apps/cli/src/attachment-ocr.ts'
+import { attachmentImageUrls, attachedImageText, isSufficientOcr, visionAttachmentText } from '../apps/cli/src/attachment-ocr.ts'
 
 /** A valid 1×1 PNG; OCR over it yields no legible text, which is fine here. */
 const TINY_PNG = Buffer.from(
@@ -92,4 +92,43 @@ test('when both the download and the vision fallback fail the section is undefin
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('isSufficientOcr uses the same visible-character bar as the vision pre-pass', () => {
+  assert.equal(isSufficientOcr(undefined), false)
+  assert.equal(isSufficientOcr('  \n\t '), false)
+  assert.equal(isSufficientOcr('字'.repeat(59)), false)
+  assert.equal(isSufficientOcr('字'.repeat(60)), true)
+  // Whitespace does not count toward the bar.
+  assert.equal(isSufficientOcr(`${'字'.repeat(60)}   \n`), true)
+})
+
+test('visionAttachmentText reads by URL when the download is dead', async () => {
+  const originalFetch = globalThis.fetch
+  const visionBodies: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/chat/completions')) {
+      const body = JSON.parse(String(init?.body)) as { messages: { content: { type: string; image_url?: { url: string } }[] }[] }
+      visionBodies.push(body.messages[0]?.content.find(part => part.type === 'image_url')?.image_url?.url ?? '')
+      return visionResponse('图中骰子总数为 5')
+    }
+    return new Response('bad gateway', { status: 502 })
+  }) as typeof fetch
+  try {
+    const log: string[] = []
+    const text = await visionAttachmentText(PROMPT, { baseurl: GATEWAY, key: 'test-key', model: 'default' }, line => log.push(line))
+    assert.ok(text.includes('图中骰子总数为 5'))
+    assert.equal(visionBodies[0], IMAGE_URL, 'the gateway receives the original URL, not a data URL')
+    assert.ok(log.some(line => line.startsWith('attachment read failed')))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('visionAttachmentText throws on a prompt without attachments', async () => {
+  await assert.rejects(
+    () => visionAttachmentText('no images here', { baseurl: GATEWAY, key: 'test-key', model: 'default' }, () => {}),
+    /no attachment images/,
+  )
 })

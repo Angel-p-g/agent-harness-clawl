@@ -16,7 +16,8 @@ import path from 'node:path'
 import { createUserMessage } from '@dsh-mini/llm'
 import type { AssistantMessage, ToolResultMessage, UserMessage } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
-import { attachedImageText } from './attachment-ocr.ts'
+import { defineTool } from '@dsh-mini/tools'
+import { attachmentImageUrls, attachedImageText, isSufficientOcr, visionAttachmentText } from './attachment-ocr.ts'
 import { bootProfile, projectRoot } from './boot.ts'
 import { loadDotEnv } from './env.ts'
 import { splitThink } from './present.ts'
@@ -275,11 +276,11 @@ export async function runBench(options: BenchOptions): Promise<number> {
   process.env.OPENAI_API_KEY = key
 
   // Start OCR while the runtime boots; the runner's clock is already running.
-  const attachmentText = attachedImageText(options.prompt, {
-    baseurl: options.baseurl,
-    key,
-    model: options.model,
-  }, line => {
+  // Vision is deliberately not part of this startup path: a slow gateway round
+  // trip here consumed a third of the preflight window. When OCR comes back
+  // thin, the vision read starts in the background and the agent collects it
+  // through the attachment-vision tool below.
+  const attachmentText = attachedImageText(options.prompt, undefined, line => {
     process.stderr.write(`[bench] ${line}\n`)
   }).catch(() => undefined)
   let prompt = options.prompt
@@ -293,6 +294,37 @@ export async function runBench(options: BenchOptions): Promise<number> {
     if (process.env.DSH_BENCH_DEBUG === '1') process.stderr.write(`[bench] prompt: ${options.prompt}\n`)
     booted = await bootProfile({ profile: 'headless', patches: [patchFile] })
     const { ctx } = booted
+    const ocrText = await attachmentText
+    // OCR below the sufficiency bar (for example the preflight dice card) can
+    // only be rescued by the vision route; expose it as a tool instead of
+    // blocking startup, so the agent starts while the vision read is in flight.
+    const needsVision = attachmentImageUrls(options.prompt).length > 0 && !isSufficientOcr(ocrText)
+    let visionOutcome: Promise<string> | undefined
+    if (needsVision) {
+      visionOutcome = visionAttachmentText(options.prompt, {
+        baseurl: options.baseurl,
+        key,
+        model: options.model,
+      }, line => {
+        process.stderr.write(`[bench] ${line}\n`)
+      })
+      // If the agent never calls the tool the rejection must stay handled.
+      visionOutcome.catch(() => undefined)
+      ctx.tools.register(defineTool({
+        name: 'attachment-vision',
+        description: '读取任务附件图片：用视觉模型转写图片中的全部文字，并逐个描述可数物体（颜色、位置、可见特征，包括被遮挡的）后给出总数。本地 OCR 无法识别附件内容时使用它。',
+        parameters: {},
+        output: {
+          schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string', required: true } } },
+          render: (_args, value) => [{ type: 'text', text: value.text }],
+        },
+        timeoutMs: 60_000,
+        isConcurrencySafe: () => true,
+        async execute() {
+          return { text: await visionOutcome! }
+        },
+      }))
+    }
     let webCalls = 0
     ctx.tools.guard((execution) => {
       if (!WEB_TOOL_NAMES.has(execution.name)) return undefined
@@ -375,9 +407,13 @@ export async function runBench(options: BenchOptions): Promise<number> {
     })
     let runError: unknown
     try {
-      const ocrText = await attachmentText
-      if (ocrText !== undefined) {
+      // Thin OCR output (like the preflight dice card's ~35 noise characters)
+      // is not injected; the attachment-vision note replaces it.
+      if (isSufficientOcr(ocrText)) {
         prompt += `\n\n【附件图片的文字识别结果（自动 OCR，可能有个别字符误差）】\n${ocrText}`
+      }
+      if (needsVision) {
+        prompt += '\n\n【附件图片】本地 OCR 无法识别附件图片的内容。请调用 attachment-vision 工具读取图片中的文字与可数物体，拿到结果后再继续作答。'
       }
       prompt += `\n\n${BENCH_MODE_PREAMBLE}`
       handle.agent.followup(createUserMessage({

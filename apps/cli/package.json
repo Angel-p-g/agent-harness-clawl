@@ -30,6 +30,7 @@
     "@dsh-mini/llm": "workspace:*",
     "@dsh-mini/profile-headless": "workspace:*",
     "@dsh-mini/session": "workspace:*",
+    "@dsh-mini/tools": "workspace:*",
     "@earendil-works/pi-tui": "1.6.1",
     "boxen": "^9.0.0",
     "chalk": "^6.0.1",
