@@ -2,9 +2,9 @@
  * Recover text from image attachments embedded in a bench task prompt.
  *
  * The runner delivers attachments as short-lived signed image URLs in markdown
- * syntax. A vision-capable route can transcribe text and describe countable
- * objects in one call, which local OCR cannot do (for example, counting dice);
- * local OCR remains the fallback when the route rejects image input.
+ * syntax. Local OCR runs first: text-clue cards transcribe reliably and cost
+ * no model tokens. A vision-capable route is the fallback for images OCR
+ * cannot read or reads too thinly (for example, counting dice).
  * @module @dsh-mini/cli/attachment-ocr
  */
 
@@ -19,6 +19,8 @@ const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
 const IMAGE_FETCH_TIMEOUT_MS = 20_000
 const VISION_TIMEOUT_MS = 25_000
+/** OCR output below this many visible characters triggers the vision pre-pass. */
+const OCR_MIN_CHARS = 20
 const VISION_MAX_TOKENS = 4096
 const VISION_PROMPT = [
   '请完整转写图片中的所有文字，保留数字、编号、日期、专有名词和表格结构。',
@@ -180,21 +182,23 @@ export async function attachedImageText(
   }
 
   let texts: (string | undefined)[] | undefined
-  if (vision !== undefined) {
+  // OCR first: text-clue cards transcribe reliably and cost no model tokens;
+  // the vision route is reserved for images OCR cannot read (for example,
+  // counting dice) or transcribes too little of.
+  try {
+    texts = await ocrImages(images)
+  } catch (error) {
+    log(`attachment OCR failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const ocrChars = (texts ?? []).join('').replace(/\s+/gu, '').length
+  if ((texts === undefined || ocrChars < OCR_MIN_CHARS) && vision !== undefined) {
     try {
       texts = await Promise.all(images.map(image => visionImageText(image, vision)))
     } catch (error) {
       log(`vision attachment read failed: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  if (texts === undefined) {
-    try {
-      texts = await ocrImages(images)
-    } catch (error) {
-      log(`attachment OCR failed: ${error instanceof Error ? error.message : String(error)}`)
-      return undefined
-    }
-  }
+  if (texts === undefined) return undefined
 
   const blocks: string[] = []
   for (const [index, text] of texts.entries()) {
