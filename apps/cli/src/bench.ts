@@ -248,7 +248,10 @@ function benchPatch(options: BenchOptions): string {
       searchSummaryMaxChars: 400,
       evidenceExcerptChars: 600,
       fetchMaxOutputChars: 4_000,
-      fetchTimeoutMs: 60_000,
+      // Anti-bot targets can hold a connection until the runner's verification
+      // window expires; a hung fetch must fail fast so the agent pivots to an
+      // alternative source inside the 180 s task window.
+      fetchTimeoutMs: 20_000,
       searchTimeoutMs: 30_000,
     },
   }]
