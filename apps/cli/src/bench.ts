@@ -101,7 +101,9 @@ export function redact(text: string, key: string): string {
 
 /**
  * Record one file's mtime so later runs can spot files the agent created or
- * rewrote. Hidden VCS and dependency trees are skipped.
+ * rewrote. Hidden VCS, dependency, and tooling-state trees are skipped: the
+ * runner points the task at a directory that can hold tens of thousands of
+ * unrelated files, and a full walk twice cost ~28 s of the 60 s preflight.
  * @param root - the task working directory.
  * @returns relative path → mtime in milliseconds.
  */
@@ -117,7 +119,7 @@ export async function snapshotTree(root: string): Promise<Map<string, number>> {
     for (const entry of entries) {
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === '.dsh') continue
+        if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
         await walk(full)
       } else if (entry.isFile()) {
         const info = await stat(full).catch(() => undefined)
