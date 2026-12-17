@@ -150,7 +150,7 @@ test('bootProfile starts every plugin and resolves agent tools', async () => {
       assert.match(suffix, /由于网站限制，无法获取\s+该网页正文/u)
       assert.match(suffix, /do not fabricate/u)
       assert.match(suffix, /Search-budget rule/u)
-      assert.match(suffix, /at most 5 web-search\/evidence rounds and 2\s+web-fetch calls/u)
+      assert.match(suffix, /at most 8 web-search\/evidence rounds and 4\s+web-fetch calls/u)
       assert.match(suffix, /Before the final answer/u)
       assert.match(suffix, /建议补充查询/u)
       assert.match(suffix, /make the call\s+yourself/u)
