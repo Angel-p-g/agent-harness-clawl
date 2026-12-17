@@ -217,11 +217,11 @@ function benchPatch(options: BenchOptions): string {
       fetchFallbacks: ['tavily'],
     },
   }, {
-    // Search tasks never edit files, spawn child agents, or extract arbitrary
-    // page structures; their schemas and guidance would be re-sent on every
-    // model call. Keep only the web tools this benchmark actually uses.
+    // Search tasks never read arbitrary files or extract page structures, but
+    // the runner contract does include file-output questions (e.g. "write the
+    // answer to answer.txt"), so write stays available.
     id: 'tool-fs',
-    config: { read: false, readImage: false, write: false, edit: false },
+    config: { read: false, readImage: false, write: true, edit: false },
   }, {
     id: 'subagent',
     disabled: true,
