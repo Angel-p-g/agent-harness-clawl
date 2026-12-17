@@ -52,7 +52,12 @@ const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-
 const WEB_BUDGET_MESSAGE = `联网检索预算已用完（最多 ${WEB_CALL_BUDGET} 次）。请立即停止调用工具，基于已经读取到正文的来源给出最终答案；只引用实际读过的链接。`
 const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有回复你】评测时限即将耗尽：请立即停止调用工具，基于你已经读取到正文的来源给出最终答案。只引用你实际读取过的链接，未读取正文的链接不要写进答案。即使信息不完整也请直接作答，不要再搜索，不要再调用任何工具。'
 /** Appended to every bench prompt: parallel batching and answer-once-found cut model rounds. */
-const BENCH_MODE_PREAMBLE = '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。一旦某个已读页面正文包含答案所需的事实，立即作答，不要再用第二个来源复核。整个任务最多 5 次联网工具调用。'
+const BENCH_MODE_PREAMBLE = [
+  '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。',
+  '一旦某个已读页面正文包含答案所需的事实，立即作答，不要再用第二个来源复核。整个任务最多 5 次联网工具调用。',
+  '作答前逐条核对题干的限定条件（时间范围、统计口径、要求的具体条目或编号、大小写与格式要求），',
+  '确认所引用的数据字段与题干口径一致、正是题目所问的那一项，再给出结论；不要按默认理解作答。',
+].join('')
 
 /**
  * Parse the runner's fixed invocation, or `undefined` for the ordinary CLI.
