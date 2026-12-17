@@ -19,8 +19,10 @@ const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
 const IMAGE_FETCH_TIMEOUT_MS = 20_000
 const VISION_TIMEOUT_MS = 25_000
-/** OCR output below this many visible characters triggers the vision pre-pass. */
-const OCR_MIN_CHARS = 20
+/** OCR output below this many visible characters triggers the vision pre-pass.
+ *  The preflight dice image OCRs to ~35 characters of pure noise, so the bar
+ *  must stay well above that; real clue cards transcribe hundreds. */
+const OCR_MIN_CHARS = 60
 const VISION_MAX_TOKENS = 4096
 const VISION_PROMPT = [
   '请完整转写图片中的所有文字，保留数字、编号、日期、专有名词和表格结构。',
