@@ -44,17 +44,17 @@ const TRACE_FILE = 'dsh_trace.jsonl'
 const DEFAULT_BENCH_MODEL = 'default'
 const OUTPUT_PREVIEW_CHARS = 120
 /** The runner kills a task at about 180 s; wrap up early enough to write the result. */
-const WRAPUP_AFTER_MS = 100_000
+const WRAPUP_AFTER_MS = 140_000
 const HARD_STOP_AFTER_MS = 165_000
 /** Worst-case web-tool calls per task; the wrap-up guard keeps cache re-sends bounded. */
-const WEB_CALL_BUDGET = 6
+const WEB_CALL_BUDGET = 12
 const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser'])
 const WEB_BUDGET_MESSAGE = `联网检索预算已用完（最多 ${WEB_CALL_BUDGET} 次）。请立即停止调用工具，基于已经读取到正文的来源给出最终答案；只引用实际读过的链接。`
 const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有回复你】评测时限即将耗尽：请立即停止调用工具，基于你已经读取到正文的来源给出最终答案。只引用你实际读取过的链接，未读取正文的链接不要写进答案。即使信息不完整也请直接作答，不要再搜索，不要再调用任何工具。'
 /** Appended to every bench prompt: parallel batching and answer-once-found cut model rounds. */
 const BENCH_MODE_PREAMBLE = [
-  '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）；',
-  '已读正文包含答案所需事实时立即作答，不用第二来源复核；整个任务最多 6 次联网调用。',
+  '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。',
+  '检索预算充足：为核实关键事实可以多读几个来源、追到原始出处正文，不要因为省预算而提前收束。',
   '作答前逐条核对题干限定条件（时间范围、统计口径、条目或编号、大小写与格式），确认所引数据正是题目所问。',
   '带时点限定的统计：先判断手头数据对应哪个时点；实时值与目标时点不一致时，回溯该时点的历史记录或存档数据；',
   '确实无法回溯时明确指出口径偏差，不得把实时值表述为符合题干时点。',
@@ -244,10 +244,6 @@ function benchPatch(options: BenchOptions): string {
       fetchMaxOutputChars: 4_000,
       fetchTimeoutMs: 60_000,
       searchTimeoutMs: 30_000,
-      // Cache re-sends make every extra round cost ~6-11k tokens; nudge the
-      // model to answer from what it has read much sooner than the defaults.
-      researchNudgeAfterSearches: 2,
-      researchStopAfterWebCalls: 4,
     },
   }]
   return JSON.stringify(patch)

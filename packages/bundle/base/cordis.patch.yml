@@ -138,13 +138,13 @@
 
           Search-budget rule: one authoritative source is enough for a single
           fact; read it, answer, stop. Do not chase corroborating reprints,
-          historical snapshots, trend data, or secondary details the question
-          did not ask for. Use at most 5 web-search/evidence rounds and 2
-          web-fetch calls; search again only when a required fact is missing
-          or two authoritative sources conflict, then with at most one extra
-          source. If the first round misses the target, rephrase once with
-          quoted names, synonyms, or translations. For an ambiguous school
-          abbreviation, name only the campus the source supports.
+          trend data, or secondary details the question did not ask for. Use
+          at most 8 web-search/evidence rounds and 4 web-fetch calls; search
+          again whenever a required fact is missing, the question pins a
+          time point, or two authoritative sources conflict. If the first
+          round misses the target, rephrase with quoted names, synonyms, or
+          translations. For an ambiguous school abbreviation, name only the
+          campus the source supports.
 
           Answer-first rule: when the question presupposes one answer
           (person, date, number, title, place), open with the single
