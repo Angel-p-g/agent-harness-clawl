@@ -2,10 +2,10 @@
 # harness-bench 入口：固定参数 --baseurl/--key/prompt，工作目录由 Runner 决定。
 # tsx 默认从当前目录找 tsconfig；Runner 的临时目录里找不到，必须显式指定，
 # 否则 @dsh-mini/* 的源码路径映射丢失，agent 插件会静默加载失败。
-# 模型请求直连平台网关（实测可达）；Runner 预检要求目标站读取走它注入的代理，
-# 由 web-fetch-http / web-fetch-jina 的 undici 代理 dispatcher 承担，
-# 不再用 --use-env-proxy 把全部流量压进代理（模型请求曾因此挂死到被杀）。
-# Runner 若只提供 SSL_CERT_FILE，转成 Node 启动时读取的 NODE_EXTRA_CA_CERTS。
+# 全部流量直连（模型/搜索/页面抓取/附件）：12-17 平台下午起 Runner 代理路径实测
+# 挂死（模型请求与页面抓取都如此），而页面抓取历史上一直是直连且预检通过；
+# 不设 --use-env-proxy，undici 也不会自动读代理 env。
+# Runner 若只提供 SSL_CERT_FILE，转成 Node 启动时读取的 NODE_EXTRA_CA_CERTS（保留无害）。
 # 诊断：模型请求每次尝试各记一行到工作目录 dsh-diag.jsonl（增量写，中途被杀也留证据）。
 export DSH_DIAG_FILE="${DSH_DIAG_FILE:-$PWD/dsh-diag.jsonl}"
 if [ -n "${SSL_CERT_FILE:-}" ] && [ -z "${NODE_EXTRA_CA_CERTS:-}" ]; then

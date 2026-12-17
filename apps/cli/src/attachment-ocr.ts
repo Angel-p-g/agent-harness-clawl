@@ -67,12 +67,23 @@ function sniffMediaType(data: Buffer, declared: string | null): AttachmentMediaT
   return undefined
 }
 
-/** Download every attachment through the process-wide proxy policy. */
+/**
+ * Download every attachment directly. One transient 5xx must not blind the
+ * whole task (the preflight dice card 502'd once), so each URL gets a second
+ * attempt after a short delay before the failure surfaces.
+ */
 async function downloadImages(urls: readonly string[]): Promise<AttachmentImage[]> {
   const images: AttachmentImage[] = []
   for (const [index, url] of urls.entries()) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS) })
-    if (!response.ok) throw new Error(`attachment ${index + 1} returned HTTP ${response.status}`)
+    let response: Response
+    try {
+      response = await fetch(url, { signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS) })
+      if (!response.ok) throw new Error(`attachment ${index + 1} returned HTTP ${response.status}`)
+    } catch (error) {
+      await new Promise(resolve => setTimeout(resolve, 2_000))
+      response = await fetch(url, { signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS) })
+      if (!response.ok) throw new Error(`attachment ${index + 1} returned HTTP ${response.status}`)
+    }
     const data = Buffer.from(await response.arrayBuffer())
     const mediaType = sniffMediaType(data, response.headers.get('content-type'))
     if (mediaType === undefined) throw new Error(`attachment ${index + 1} is not a supported image`)
@@ -106,12 +117,11 @@ function completionText(body: unknown): string {
 }
 
 /** Ask the bench route to transcribe and describe one image. */
-async function visionImageText(
-  image: AttachmentImage,
+async function visionCall(
+  content: unknown[],
   options: AttachmentVisionOptions,
 ): Promise<string> {
   const url = `${options.baseurl.replace(/\/+$/u, '')}/chat/completions`
-  const dataUrl = `data:${image.mediaType};base64,${image.data.toString('base64')}`
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -120,13 +130,7 @@ async function visionImageText(
     },
     body: JSON.stringify({
       model: options.model,
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'text', text: VISION_PROMPT },
-          { type: 'image_url', image_url: { url: dataUrl } },
-        ],
-      }],
+      messages: [{ role: 'user', content }],
       max_tokens: VISION_MAX_TOKENS,
       // The gateway's thinking channel can consume the whole budget and leave
       // the answer empty, or run past the runner's deadline; this task is
@@ -139,6 +143,28 @@ async function visionImageText(
   const text = completionText(await response.json())
   if (text.length === 0) throw new Error('vision model returned no text')
   return text
+}
+
+async function visionImageText(
+  image: AttachmentImage,
+  options: AttachmentVisionOptions,
+): Promise<string> {
+  const dataUrl = `data:${image.mediaType};base64,${image.data.toString('base64')}`
+  return visionCall([
+    { type: 'text', text: VISION_PROMPT },
+    { type: 'image_url', image_url: { url: dataUrl } },
+  ], options)
+}
+
+/** Gateway-side read: the model fetches the image URL itself when the local download failed. */
+async function visionImageUrl(
+  url: string,
+  options: AttachmentVisionOptions,
+): Promise<string> {
+  return visionCall([
+    { type: 'text', text: VISION_PROMPT },
+    { type: 'image_url', image_url: { url } },
+  ], options)
 }
 
 /** Transcribe every image with local OCR as a fallback. */
@@ -180,7 +206,16 @@ export async function attachedImageText(
     images = await downloadImages(urls)
   } catch (error) {
     log(`attachment read failed: ${error instanceof Error ? error.message : String(error)}`)
-    return undefined
+    // The gateway can fetch the image itself when the local download failed;
+    // a blind task (no dice count, no clue text) cannot pass at all.
+    if (vision === undefined) return undefined
+    try {
+      const urlTexts = await Promise.all(urls.map(url => visionImageUrl(url, vision)))
+      return renderSections(urlTexts)
+    } catch (urlError) {
+      log(`vision fallback failed: ${urlError instanceof Error ? urlError.message : String(urlError)}`)
+      return undefined
+    }
   }
 
   let texts: (string | undefined)[] | undefined
@@ -201,7 +236,11 @@ export async function attachedImageText(
     }
   }
   if (texts === undefined) return undefined
+  return renderSections(texts)
+}
 
+/** Compose the per-attachment prompt section; empty entries are dropped. */
+function renderSections(texts: readonly (string | undefined)[]): string | undefined {
   const blocks: string[] = []
   for (const [index, text] of texts.entries()) {
     if (text !== undefined && text.length > 0) blocks.push(`附件 ${index + 1}：\n${text}`)

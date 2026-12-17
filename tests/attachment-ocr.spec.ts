@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { attachmentImageUrls, attachedImageText } from '../apps/cli/src/attachment-ocr.ts'
+
+/** A valid 1×1 PNG; OCR over it yields no legible text, which is fine here. */
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+const IMAGE_URL = 'https://oss.example.test/coze/runner-preflight.png'
+const GATEWAY = 'https://gateway.example.test/model/v1'
+const PROMPT = `任务：读图。\n![附件 1](${IMAGE_URL})`
+
+function pngResponse(): Response {
+  return new Response(new Uint8Array(TINY_PNG), { status: 200, headers: { 'content-type': 'image/png' } })
+}
+
+function visionResponse(text: string): Response {
+  return new Response(JSON.stringify({
+    id: 'chatcmpl-1', object: 'chat.completion', model: 'default',
+    choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  }), { status: 200, headers: { 'content-type': 'application/json' } })
+}
+
+test('attachmentImageUrls extracts markdown image URLs in order', () => {
+  const urls = attachmentImageUrls(`a\n![附件 1](${IMAGE_URL})\nb\n![附件 2](https://x.example.test/b.png)`)
+  assert.deepEqual(urls, [IMAGE_URL, 'https://x.example.test/b.png'])
+})
+
+test('a transient 5xx on the attachment download is retried once', async () => {
+  const originalFetch = globalThis.fetch
+  const requested: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    requested.push(url)
+    if (url.includes('/chat/completions')) return visionResponse('')
+    return requested.filter(entry => entry === IMAGE_URL).length === 1
+      ? new Response('bad gateway', { status: 502 })
+      : pngResponse()
+  }) as typeof fetch
+  try {
+    const log: string[] = []
+    const visionOptions = { baseurl: GATEWAY, key: 'test-key', model: 'default' }
+    // Download succeeds on retry; OCR over the 1×1 PNG finds nothing and there
+    // is no legible text, so the section is undefined — but no vision call.
+    const result = await attachedImageText(PROMPT, visionOptions, line => log.push(line))
+    // Download succeeds on retry; OCR over the 1×1 PNG is too thin, the vision
+    // pre-pass returns no text, and neither failure is a download failure.
+    assert.equal(result, undefined)
+    assert.equal(requested.filter(entry => entry === IMAGE_URL).length, 2, 'exactly one retry')
+    assert.ok(!log.some(line => line.startsWith('attachment read failed')), 'no download failure logged')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a dead attachment download falls back to vision read by URL', async () => {
+  const originalFetch = globalThis.fetch
+  const visionBodies: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/chat/completions')) {
+      const body = JSON.parse(String(init?.body)) as { messages: { content: { type: string; image_url?: { url: string } }[] }[] }
+      visionBodies.push(body.messages[0]?.content.find(part => part.type === 'image_url')?.image_url?.url ?? '')
+      return visionResponse('图中骰子总数为 5')
+    }
+    return new Response('bad gateway', { status: 502 })
+  }) as typeof fetch
+  try {
+    const log: string[] = []
+    const result = await attachedImageText(PROMPT, { baseurl: GATEWAY, key: 'test-key', model: 'default' }, line => log.push(line))
+    assert.ok(log.some(line => line.includes('attachment read failed')), 'the download failure is logged')
+    assert.ok(result?.includes('图中骰子总数为 5'), 'the vision transcription reaches the prompt section')
+    assert.equal(visionBodies[0], IMAGE_URL, 'the gateway receives the original URL, not a data URL')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('when both the download and the vision fallback fail the section is undefined', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/chat/completions')) return new Response('model unavailable', { status: 503 })
+    return new Response('bad gateway', { status: 502 })
+  }) as typeof fetch
+  try {
+    const result = await attachedImageText(PROMPT, { baseurl: GATEWAY, key: 'test-key', model: 'default' }, () => {})
+    assert.equal(result, undefined)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
