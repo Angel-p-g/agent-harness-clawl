@@ -2,14 +2,19 @@
  * Same-turn research progress monitor. Counts web research rounds and injects
  * a short notice when the agent keeps searching with the same angle: first a
  * prompt to rephrase or switch strategy, then a prompt to stop broad searching
- * and answer from what it has read. It observes results only and never blocks
- * a call; the hard call budget stays with the host.
+ * and answer from what it has read. A fetch that lands on a login, captcha, or
+ * error page gets its own immediate notice to switch sources, so the agent
+ * learns the wall from the result instead of from a static rule. It observes
+ * results only and never blocks a call; the hard call budget stays with the
+ * host.
  * @module @dsh-mini/tool-web/progress
  */
 
 import { boundContextSummary, createUserMessage } from '@dsh-mini/llm'
 import type { ContextFormed, UserMessage } from '@dsh-mini/llm'
 import type { ToolExecution, ToolExecutionResult } from '@dsh-mini/tools'
+import { fetchMetaFromResult } from './fetch.ts'
+import type { WebFetchPageKind } from './fetch.ts'
 
 declare module '@dsh-mini/llm' {
   interface MessageSourceMap {
@@ -27,6 +32,19 @@ export const PROGRESS_STOP_AFTER_WEB_CALLS = 8
 /** Notices allowed in one turn: one angle change, one stop. */
 export const MAX_PROGRESS_NUDGES = 2
 
+/** Fetch-wall notices allowed in one turn: the page kinds repeat themselves otherwise. */
+export const MAX_FETCH_WALL_NOTICES = 1
+
+/** Page kinds that mean the fetch returned no usable article text. */
+const FETCH_WALL_KINDS = new Set<WebFetchPageKind>(['login', 'captcha', 'error'])
+
+/** Short labels for the fetch-wall notice summary. */
+const FETCH_WALL_LABELS: Record<'login' | 'captcha' | 'error', string> = {
+  login: '登录墙',
+  captcha: '人机验证',
+  error: '错误或受限',
+}
+
 const WEB_TOOLS = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser'])
 const RESEARCH_TOOLS = new Set(['web-search', 'web-evidence'])
 
@@ -36,15 +54,19 @@ export const PROGRESS_ANGLE_MESSAGE = '【系统规则提醒，不是用户的�
 /** Exact instruction for the final interruption. */
 export const PROGRESS_STOP_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】联网调用已经很多。停止大范围检索，只允许再尝试一个与前面不同的来源或 web-browser；如果仍没有直接证据，请基于已经读到正文的来源给出最可信的答案，并说明不确定之处。不要再重复已经失败或已经读过的页面。'
 
+/** Exact instruction when a fetch lands on a login, verification, or access-limited page. */
+export const FETCH_WALL_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】刚才抓取的页面是登录墙、人机验证或访问受限页，正文不含题目需要的内容。请改用其他来源核实：检索摘要、同一主题的其他公开页面或公开接口；不要重试该页面或它跳转到的链接。'
+
 interface TurnProgress {
   webCalls: number
   searches: number
   nudges: number
+  fetchNotices: number
   queries: Set<string>
 }
 
 function emptyProgress(): TurnProgress {
-  return { webCalls: 0, searches: 0, nudges: 0, queries: new Set() }
+  return { webCalls: 0, searches: 0, nudges: 0, fetchNotices: 0, queries: new Set() }
 }
 
 /** Normalize a query so whitespace and case changes still count as repeats. */
@@ -68,6 +90,15 @@ function message(text: string, summary: string): UserMessage {
       summary: boundContextSummary(summary),
     },
   })
+}
+
+/** The fetch-wall page kind when a success result carries one, else `undefined`. */
+function fetchWallKind(result: ToolExecutionResult): 'login' | 'captcha' | 'error' | undefined {
+  if (result.isError) return undefined
+  const pageKind = fetchMetaFromResult(result.meta)?.pageKind
+  return pageKind !== undefined && FETCH_WALL_KINDS.has(pageKind)
+    ? pageKind as 'login' | 'captcha' | 'error'
+    : undefined
 }
 
 /**
@@ -106,7 +137,7 @@ export class SearchProgressMonitor {
    */
   observe(
     exec: Pick<ToolExecution, 'name' | 'arguments' | 'agent'>,
-    _result: ToolExecutionResult,
+    result: ToolExecutionResult,
   ): UserMessage | undefined {
     if (!WEB_TOOLS.has(exec.name)) return undefined
     const session = exec.agent?.session
@@ -117,6 +148,14 @@ export class SearchProgressMonitor {
 
     progress.webCalls++
     if (RESEARCH_TOOLS.has(exec.name)) progress.searches++
+
+    if (progress.fetchNotices < MAX_FETCH_WALL_NOTICES) {
+      const wall = fetchWallKind(result)
+      if (wall !== undefined) {
+        progress.fetchNotices++
+        return message(FETCH_WALL_MESSAGE, `抓取到${FETCH_WALL_LABELS[wall]}页面，提醒更换来源`)
+      }
+    }
 
     let repeated = false
     for (const query of queriesOf(exec)) {

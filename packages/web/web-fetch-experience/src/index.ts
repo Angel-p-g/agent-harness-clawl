@@ -1,7 +1,8 @@
 /**
  * Durable per-host web-fetch experience: remembers which domains repeatedly
  * fail to fetch, injects a short advisory section into the system prompt, and
- * attaches same-turn corrective context when a failure crosses the threshold.
+ * attaches same-turn corrective context — either when one host fails twice
+ * within the current turn, or when a failure crosses the durable threshold.
  * It observes outcomes only and never changes tool execution or provider
  * selection; provider choice stays with the web seam.
  * @module @dsh-mini/web-fetch-experience
@@ -55,6 +56,15 @@ export const EXPERIENCE_FILE_NAME = 'web-fetch-experience.json'
 
 /** Maximum corrective contexts attached within one turn. */
 export const MAX_TURN_CORRECTIONS = 1
+
+/** Same-turn failures of one host before a corrective context attaches. */
+export const TURN_FAILURES_FOR_CORRECTION = 2
+
+/** Per-turn web-fetch outcome counts for one host. */
+export interface TurnHostStats {
+  ok: number
+  fail: number
+}
 
 /** Failures that say nothing about the host and must not enter its record. */
 const NON_HOST_FAILURE_CODES = new Set([
@@ -121,6 +131,12 @@ export function renderFetchCorrection(host: string, evidence: HostExperience): s
     + `请更换来源；若页面依赖脚本渲染或需要登录，改用 web-browser。${EXPERIENCE_DISCLAIMER}`
 }
 
+/** Same-turn correction text for a host that keeps failing within one turn. */
+export function renderTurnCorrection(host: string, stats: TurnHostStats): string {
+  return `web-fetch 在本轮对 ${host} 已失败 ${stats.fail} 次（成功 ${stats.ok} 次）。`
+    + `请更换其他来源核实，不要继续重试该域名下的页面。`
+}
+
 /**
  * Durable fetch experience across sessions sharing the harness home. A host
  * is flagged only after repeated failures and stops being flagged once its
@@ -139,6 +155,9 @@ export class FetchExperienceService extends Service {
   /** Corrections attached so far in each session's current turn. */
   private readonly corrections = new Map<string, number>()
 
+  /** Per-turn outcome counts per host, keyed by session id. */
+  private readonly turnStats = new Map<string, Map<string, TurnHostStats>>()
+
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'webFetchExperience')
     this.statePath = config.statePath ?? join(resolveDshHome(undefined, process.env), EXPERIENCE_FILE_NAME)
@@ -154,10 +173,13 @@ export class FetchExperienceService extends Service {
       text: () => this.promptText(),
     })
     ctx.on('session/event', (session, event) => {
+      const sessionId = String(session.id)
       if (event.type === 'turn/start') {
-        this.corrections.set(String(session.id), 0)
+        this.corrections.set(sessionId, 0)
+        this.turnStats.set(sessionId, new Map())
       } else if (event.type === 'turn/end') {
-        this.corrections.delete(String(session.id))
+        this.corrections.delete(sessionId)
+        this.turnStats.delete(sessionId)
       }
     })
     ctx.on('tools/result', (exec, result) => {
@@ -192,21 +214,36 @@ export class FetchExperienceService extends Service {
     result: Readonly<ToolExecutionResult>,
     decision: PostToolDecision,
   ): PostToolDecision {
-    if (!result.isError || decision.kind !== 'accept' || exec.agent === undefined) return decision
+    if (decision.kind !== 'accept' || exec.agent === undefined) return decision
     const outcome = fetchOutcome(exec, result)
-    if (outcome === undefined || outcome.ok) return decision
-    const evidence = this.state.flaggedByFailure(outcome.host)
-    if (evidence === undefined) return decision
+    if (outcome === undefined) return decision
     const sessionId = String(exec.agent.session.id)
+    const stats = this.statsFor(sessionId)
+    let hostStats = stats.get(outcome.host)
+    if (hostStats === undefined) {
+      hostStats = { ok: 0, fail: 0 }
+      stats.set(outcome.host, hostStats)
+    }
+    if (!result.isError) {
+      hostStats.ok++
+      return decision
+    }
+    hostStats.fail++
     const corrections = this.corrections.get(sessionId) ?? 0
     if (corrections >= MAX_TURN_CORRECTIONS) return decision
+    const durable = this.state.flaggedByFailure(outcome.host)
+    const sameTurn = hostStats.fail >= TURN_FAILURES_FOR_CORRECTION
+    if (!sameTurn && durable === undefined) return decision
     this.corrections.set(sessionId, corrections + 1)
+    const text = sameTurn
+      ? renderTurnCorrection(outcome.host, hostStats)
+      : renderFetchCorrection(outcome.host, durable!)
     return {
       ...decision,
       additionalContexts: [
         ...decision.additionalContexts ?? [],
         createUserMessage({
-          content: [{ type: 'text', text: renderFetchCorrection(outcome.host, evidence) }],
+          content: [{ type: 'text', text }],
           source: {
             kind: 'web-fetch-experience',
             form: 'notice',
@@ -215,6 +252,16 @@ export class FetchExperienceService extends Service {
         }),
       ],
     }
+  }
+
+  /** Per-turn host stats for one session, created on first use. */
+  private statsFor(sessionId: string): Map<string, TurnHostStats> {
+    let stats = this.turnStats.get(sessionId)
+    if (stats === undefined) {
+      stats = new Map()
+      this.turnStats.set(sessionId, stats)
+    }
+    return stats
   }
 
   private load(): void {

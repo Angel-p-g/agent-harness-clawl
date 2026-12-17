@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -175,10 +175,45 @@ test('the service persists host outcomes and restores guidance after a restart',
   assert.match(restarted.webFetchExperience.promptText(), /blocked\.example/u)
 })
 
-test('a threshold-crossing failure attaches one same-turn correction per turn', async () => {
+test('two same-turn failures of one host attach one correction without durable history', async () => {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(FetchExperienceService, { statePath: tempStatePath() })
+
+  const session = { id: 'session-1' } as unknown as Session
+  const agent = { session }
+  const failureResult = failure('WEB_PROVIDER_ERROR')
+  const invoke = async (target: string, result: ToolExecutionResult): Promise<PostToolDecision> =>
+    ctx.waterfall(
+      'tools/post-execute',
+      { name: 'web-fetch', arguments: { url: target }, agent } as unknown as ToolExecution,
+      result,
+      async () => ({ kind: 'accept' }),
+    )
+
+  const first = await invoke('https://flaky.example/page', failureResult)
+  assert.equal(correctionCount(first), 0, 'a single failure stays silent')
+  const second = await invoke('https://flaky.example/other', failureResult)
+  assert.equal(correctionCount(second), 1)
+  const correction = JSON.stringify(second.additionalContexts?.[0]?.content)
+  assert.match(correction, /flaky\.example/u)
+  assert.match(correction, /本轮/u, 'the same-turn wording')
+
+  assert.equal(correctionCount(await invoke('https://flaky.example/page', failureResult)), 0, 'at most one correction per turn')
+  assert.equal(correctionCount(await invoke('https://other.example/page', failureResult)), 0, 'the cap is shared across hosts')
+  assert.equal(correctionCount(await invoke('https://ok.example/page', success())), 0, 'successes never correct')
+  assert.equal(correctionCount(await invoke('https://flaky.example/page', failure('WEB_ABORTED'))), 0, 'cancellations are not host evidence')
+})
+
+test('a durable-flagged host corrects on its first failure of the turn', async () => {
+  const statePath = tempStatePath()
+  writeFileSync(statePath, JSON.stringify({
+    version: 1,
+    hosts: { 'blocked.example': { ok: 0, fail: MIN_FAILURES, lastAt: 1_000 } },
+  }))
+  const ctx = new Context()
+  await ctx.plugin(SystemPrompt, {})
+  await ctx.plugin(FetchExperienceService, { statePath })
 
   const session = { id: 'session-1' } as unknown as Session
   const agent = { session }
@@ -191,23 +226,11 @@ test('a threshold-crossing failure attaches one same-turn correction per turn', 
       result,
       async () => ({ kind: 'accept' }),
     )
-  const record = (result: ToolExecutionResult): void => {
-    ctx.emit('tools/result', { name: 'web-fetch', arguments: { url }, agent } as unknown as ToolExecution, result)
-  }
-
-  assert.equal(correctionCount(await invoke(url, failureResult)), 0, 'the first failure is not yet significant')
-  record(failureResult)
-  assert.equal(correctionCount(await invoke(url, failureResult)), 0)
-  record(failureResult)
 
   const crossing = await invoke(url, failureResult)
-  assert.equal(correctionCount(crossing), 1)
+  assert.equal(correctionCount(crossing), 1, 'the durable flag fires without same-turn repetition')
   assert.match(JSON.stringify(crossing.additionalContexts?.[0]?.content), /blocked\.example/u)
-  record(failureResult)
-
   assert.equal(correctionCount(await invoke(url, failureResult)), 0, 'at most one correction per turn')
-  assert.equal(correctionCount(await invoke('https://ok.example/page', success())), 0)
-  assert.equal(correctionCount(await invoke(url, failure('WEB_ABORTED'))), 0, 'cancellations are not host evidence')
 
   ctx.emit('session/event', session, {
     type: 'turn/start', seq: 1, time: 0, data: { turn: 2 },

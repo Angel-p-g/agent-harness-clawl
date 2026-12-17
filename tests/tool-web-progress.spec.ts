@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ToolExecution, ToolExecutionResult } from '@dsh-mini/tools'
 import {
+  FETCH_WALL_MESSAGE,
+  MAX_FETCH_WALL_NOTICES,
   MAX_PROGRESS_NUDGES,
   PROGRESS_ANGLE_MESSAGE,
   PROGRESS_NUDGE_AFTER_SEARCHES,
@@ -11,6 +13,15 @@ import {
 } from '../packages/web/tool-web/src/index.ts'
 
 const success = { isError: false, value: {}, content: [] } as unknown as ToolExecutionResult
+
+function pageResult(pageKind: string): ToolExecutionResult {
+  return {
+    isError: false,
+    value: {},
+    content: [],
+    meta: { url: 'https://example.com/a', statusCode: 200, truncated: false, pageKind },
+  } as unknown as ToolExecutionResult
+}
 
 function call(
   name: string,
@@ -110,4 +121,28 @@ test('defaults still keep the built-in thresholds', () => {
   }
   assert.equal(monitor.observe(call('web-fetch'), success), undefined, 'a fetch does not cross the research threshold')
   assert.equal(text(monitor.observe(call('web-search', ['q last']), success)), PROGRESS_ANGLE_MESSAGE)
+})
+
+test('a fetch that lands on a wall page asks the agent to switch sources once per turn', () => {
+  const monitor = new SearchProgressMonitor()
+  monitor.startTurn('session-1')
+
+  const notice = monitor.observe(call('web-fetch'), pageResult('login'))
+  assert.equal(text(notice), FETCH_WALL_MESSAGE)
+  assert.equal(notice?.source.kind, 'web-search-progress')
+  assert.equal(monitor.observe(call('web-fetch'), pageResult('captcha')), undefined, `at most ${MAX_FETCH_WALL_NOTICES} wall notices per turn`)
+
+  monitor.startTurn('session-1')
+  assert.equal(text(monitor.observe(call('web-fetch'), pageResult('error'))), FETCH_WALL_MESSAGE, 'a fresh turn restores the budget')
+})
+
+test('article pages and tool failures do not trigger the wall notice', () => {
+  const monitor = new SearchProgressMonitor()
+  monitor.startTurn('session-1')
+
+  assert.equal(monitor.observe(call('web-fetch'), pageResult('article')), undefined)
+  assert.equal(monitor.observe(call('web-fetch'), pageResult('table')), undefined)
+  const failure = { isError: true, error: { message: 'boom' }, content: [] } as unknown as ToolExecutionResult
+  assert.equal(monitor.observe(call('web-fetch'), failure), undefined)
+  assert.equal(text(monitor.observe(call('web-fetch'), pageResult('captcha'))), FETCH_WALL_MESSAGE, 'the budget survives non-wall results')
 })

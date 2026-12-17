@@ -212,7 +212,8 @@ Firecrawl Scrape（`firecrawl`）优先、Tavily Extract（`tavily`）其次、�
 参数。工具描述明确要求模型在需要深度阅读文章或核对事实时使用它，而不是只依赖搜索
 摘要。最终成败还会按域名记入跨会话经验（`web-fetch-experience`）；同一域名近期反复
 失败时，系统提示词会建议更换来源或改用 `web-browser`，刚跨过阈值的失败还会在当前轮
-得到一次纠偏提醒。
+得到一次纠偏提醒。抓到的页面若被识别为登录墙、人机验证或错误/受限页
+（`pageKind`），检索进度监控还会当轮注入一条“更换来源”提醒（详见下文 tool-web 一节）。
 
 参数：
 
@@ -482,9 +483,17 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
   `site:` 限定、反向查找，或改用 `web-browser` 打开被反爬的页面。
 - 第 8 次联网工具调用（`researchStopAfterWebCalls` 可配置，含 `web-extract`、
   `web-browser`）：提醒停止大范围检索，最多再换一个来源，然后基于已读正文作答。
+- `web-fetch` 成功返回但页面被分类为登录墙、人机验证或错误/受限页（结果 meta 的
+  `pageKind`）：立即提醒更换来源（检索摘要、其他公开页面或公开接口），不要重试该页面
+  或它跳转到的链接；每个 turn 最多一条（`MAX_FETCH_WALL_NOTICES`）。
 
-每个 turn 最多两条提醒；`turn/start` 重置计数，`turn/end` 丢弃状态。通知只影响下一
-步的提示词，不改变工具结果；硬性的联网调用上限（bench 内为 6 次）仍由 bench 入口执行。
+同一来源反复失败另有两条动态纠偏（`web-fetch-experience`，共享每轮 1 次的纠偏预算）：
+同一轮内同一域名失败 2 次（`TURN_FAILURES_FOR_CORRECTION`），或该域名跨会话累计失败
+跨过阈值（`MIN_FAILURES`）。
+
+每个 turn 最多两条进度提醒（外加一条抓取墙提醒）；`turn/start` 重置计数，`turn/end`
+丢弃状态。通知只影响下一步的提示词，不改变工具结果；硬性的联网调用上限
+（bench 内为 12 次）仍由 bench 入口执行。
 
 ## `web-browser`
 

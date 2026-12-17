@@ -99,6 +99,8 @@ export {
 } from './extract.ts'
 export type { ExtractedContent, ExtractedLink, FollowedPage, WebExtractArgs, WebExtractOutput } from './extract.ts'
 export {
+  FETCH_WALL_MESSAGE,
+  MAX_FETCH_WALL_NOTICES,
   MAX_PROGRESS_NUDGES,
   PROGRESS_ANGLE_MESSAGE,
   PROGRESS_NUDGE_AFTER_SEARCHES,
