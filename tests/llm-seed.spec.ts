@@ -570,3 +570,41 @@ test('adapter does not retry after a chunk reached the consumer', async () => {
     globalThis.fetch = originalFetch
   }
 })
+
+test('each model attempt is recorded to DSH_DIAG_FILE when the env var is set', async () => {
+  const { mkdtempSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const diagFile = join(mkdtempSync(join(tmpdir(), 'llm-seed-diag-')), 'dsh-diag.jsonl')
+  process.env.DSH_DIAG_FILE = diagFile
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => {
+    throw new Error('fetch failed')
+  }) as typeof fetch
+  try {
+    const adapter = new SeedAdapter({
+      options: () => ({ ...connection, retryPolicy: resolveRetryPolicy({ mode: 'normal', maxRetries: 1 }, 'diag test') }),
+      resolveApiKey: async () => 'test-key',
+    })
+    await assert.rejects(
+      adapter.stream({
+        provider: 'seed',
+        model: 'doubao-seed',
+        messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+      })[Symbol.asyncIterator]().next(),
+      (error: LlmError) => error.code === 'TRANSPORT',
+    )
+    const lines = (await import('node:fs')).readFileSync(diagFile, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    assert.equal(lines[0]?.event, 'llm-start')
+    assert.equal(lines[0]?.baseURL, connection.baseURL)
+    assert.equal(typeof lines[0]?.proxyEnv?.httpsProxy, 'boolean')
+    const errors = lines.filter(line => line.event === 'llm-attempt-error')
+    assert.equal(errors.length, 2, 'maxRetries 1 records exactly two failed attempts')
+    assert.deepEqual(errors.map(line => line.attempt), [1, 2])
+    assert.equal(errors[0]?.code, 'RAW')
+    assert.ok(errors[0]?.ms >= 0)
+  } finally {
+    globalThis.fetch = originalFetch
+    delete process.env.DSH_DIAG_FILE
+  }
+})

@@ -9,7 +9,7 @@
 import { WebError } from '@dsh-mini/web'
 import type { WebFetchBody, WebFetchProvider, WebFetchRequest, WebFetchResult } from '@dsh-mini/web'
 import { deadline, timeoutOf } from '@dsh-mini/timeout'
-import type { Response } from 'undici'
+import type { Dispatcher, Response } from 'undici'
 import { classifyContentType, decoderForCharset, isSameOrigin, parseCharset, validateFetchUrl } from './policy.ts'
 
 /** Resolved provider limits (the plugin's schemastery Config supplies defaults). */
@@ -28,6 +28,31 @@ export interface HttpFetchLimits {
 
 /** Stable id this provider registers under. */
 export const LOCAL_FETCH_PROVIDER_ID = 'http'
+
+/**
+ * Memoized dispatcher honoring HTTP(S)_PROXY/NO_PROXY, built only when a proxy
+ * env var is set (the runner injects one for its preflight verification).
+ * Without proxy env the fetch stays on the default dispatcher, so loopback and
+ * intranet behavior is unchanged.
+ */
+let envProxyDispatcher: Dispatcher | undefined
+
+function envProxyConfigured(): boolean {
+  for (const name of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) {
+    const value = process.env[name]
+    if (value !== undefined && value.trim() !== '') return true
+  }
+  return false
+}
+
+async function envProxyDispatcherOnce(): Promise<Dispatcher | undefined> {
+  if (!envProxyConfigured()) return undefined
+  if (envProxyDispatcher === undefined) {
+    const { EnvHttpProxyAgent } = await import('undici')
+    envProxyDispatcher = new EnvHttpProxyAgent()
+  }
+  return envProxyDispatcher
+}
 
 /** The anonymous HTTP(S) fetch provider. */
 export class HttpFetchProvider implements WebFetchProvider {
@@ -108,7 +133,7 @@ export class HttpFetchProvider implements WebFetchProvider {
     }
   }
 
-  /** Send one GET through the process-wide dispatcher, which applies the installed proxy policy. */
+  /** Send one GET, routing through the runner-injected proxy when one is configured. */
   private async requestOnce(url: URL, signal: AbortSignal): Promise<Response> {
     const headers = {
       'user-agent': this.limits.userAgent,
@@ -118,7 +143,11 @@ export class HttpFetchProvider implements WebFetchProvider {
     try {
       // Keep the Node-only transport out of browser-worker startup; a real request loads it here.
       const { fetch } = await import('undici')
-      return await fetch(url, { method: 'GET', redirect: 'manual', headers, signal })
+      const dispatcher = await envProxyDispatcherOnce()
+      return await fetch(url, {
+        method: 'GET', redirect: 'manual', headers, signal,
+        ...(dispatcher === undefined ? {} : { dispatcher }),
+      })
     } catch (error: unknown) {
       throw translateAbortOrNetwork(error, signal)
     }

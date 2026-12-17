@@ -1,5 +1,6 @@
 /** Doubao Seed transport with one cancellable lifecycle per model request. */
 
+import { appendFileSync } from 'node:fs'
 import { attributionHeaders, LlmAdapter, LlmError } from '@dsh-mini/llm'
 import type { GenerateOptions, PreparedAdapterCall, StreamChunk } from '@dsh-mini/llm'
 import { retryDelayMs, retryEligible, retrySleep } from '@dsh-mini/llm'
@@ -12,6 +13,31 @@ import { translate } from './translate.ts'
 import type { SeedAdapterOptions, SeedConnectionOptions } from './types.ts'
 
 const IDLE_CODE = 'SEED_STREAM_IDLE'
+
+/**
+ * Append one JSON line to DSH_DIAG_FILE when set, else no-op. The bench workdir
+ * survives a runner-side kill (the trace file does not), so per-attempt records
+ * are the only way to tell a hung transport from a rejected one afterwards.
+ */
+function diag(event: Record<string, unknown>): void {
+  const file = process.env.DSH_DIAG_FILE
+  if (file === undefined || file.length === 0) return
+  try {
+    appendFileSync(file, `${JSON.stringify({ time: new Date().toISOString(), ...event })}\n`)
+  } catch {
+    // Diagnostics must never break the request path.
+  }
+}
+
+/** Whether a proxy env var is present; values are never logged (may embed credentials). */
+function proxyEnvPresent(): Record<string, boolean> {
+  return {
+    httpProxy: (process.env.HTTP_PROXY ?? process.env.http_proxy ?? '').trim() !== '',
+    httpsProxy: (process.env.HTTPS_PROXY ?? process.env.https_proxy ?? '').trim() !== '',
+    allProxy: (process.env.ALL_PROXY ?? process.env.all_proxy ?? '').trim() !== '',
+    noProxy: (process.env.NO_PROXY ?? process.env.no_proxy ?? '').trim() !== '',
+  }
+}
 
 /** Resolve the chat-completions URL without duplicating an explicit endpoint. */
 function endpoint(baseURL: string): string {
@@ -63,17 +89,29 @@ export class SeedAdapter extends LlmAdapter {
     using watchdog = idleWatchdog(signal, connection.streamIdleTimeoutMs, IDLE_CODE)
     const policy = connection.retryPolicy
     let yielded = false
+    diag({ event: 'llm-start', baseURL: connection.baseURL, proxyEnv: proxyEnvPresent() })
     try {
       for (let attempt = 1; ; attempt += 1) {
+        const startedAt = Date.now()
         const iterator = this.request(options, connection, watchdog.signal, () => { watchdog.pulse() })
         try {
           while (true) {
             const next = await watchdog.next(iterator)
-            if (next.done) return
+            if (next.done) {
+              diag({ event: 'llm-attempt-ok', attempt, ms: Date.now() - startedAt })
+              return
+            }
             yielded = true
             yield next.value
           }
         } catch (error) {
+          diag({
+            event: 'llm-attempt-error',
+            attempt,
+            code: error instanceof LlmError ? error.code : 'RAW',
+            message: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+            ms: Date.now() - startedAt,
+          })
           if (timeoutOf(watchdog.signal, IDLE_CODE) !== undefined) {
             throw new LlmError(`${this.label()} stream idle timeout`, 'TIMEOUT', { cause: error })
           }
