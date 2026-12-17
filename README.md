@@ -57,7 +57,7 @@ apps/cli
             │                     memory/plan
             ├─ model seam         llm/llm + llm/llm-deepseek + llm/llm-seed (seed, zhipu, openai) + llm/llm-openai-responses
             ├─ capability seams   fs/fs-local
-            │                     web/web + web/web-fetch-http + web/web-search-tavily + web/web-search-serper + web/web-search-quality + web/web-fetch-experience + web/web-browser-playwright + web/web-browser-experience
+            │                     web/web + web/web-fetch-http + web/web-fetch-jina + web/web-search-tavily + web/web-search-serper + web/web-search-quality + web/web-fetch-experience + web/web-browser-playwright + web/web-browser-experience
             └─ model-facing tools fs/tool-fs, web/tool-web, agent/subagent, core/tool-executor-native
 ```
 
@@ -96,11 +96,12 @@ dsh-mini/
 │   ├── sandbox/sandbox/         # 沙箱策略类型、可写根与升级原语（库，不是插件）
 │   ├── sandbox/sandbox-policy/  # 会话沙箱策略服务（ctx.sandboxPolicy）
 │   ├── web/web/                 # search/fetch provider seam
-│   ├── web/web-fetch-http/      # 本机匿名 HTTP fetch provider（兜底抓取）
-│   ├── web/web-fetch-firecrawl/ # Firecrawl v2 Scrape provider（首选抓取，需 API Key）
-│   ├── web/web-fetch-tavily/    # Tavily Extract provider（第二级抓取，需 API Key）
-│   ├── web/web-search-tavily/   # Tavily Search API provider（冷启动默认）
-│   ├── web/web-search-serper/   # Serper（Google）Search API provider（第二级）
+│   ├── web/web-fetch-http/      # 本机匿名 HTTP fetch provider（首选抓取，Runner 校验观察对象）
+│   ├── web/web-fetch-jina/      # Jina Reader provider（抓取兜底，免 Key 可用，可选 JINA_API_KEY）
+│   ├── web/web-fetch-firecrawl/ # Firecrawl v2 Scrape provider（已注册未入链，需 API Key）
+│   ├── web/web-fetch-tavily/    # Tavily Extract provider（已注册未入链，需 API Key）
+│   ├── web/web-search-tavily/   # Tavily Search API provider（已注册未入链，需 API Key）
+│   ├── web/web-search-serper/   # Serper（Google）Search API provider（冷启动默认）
 │   ├── web/web-search-quality/  # 质量自适应搜索排序（EWMA + 检索命中归因）
 │   ├── web/web-fetch-experience/ # 跨会话按域名的抓取失败经验与 prompt 提醒
 │   ├── web/web-browser-playwright/ # 真实 Chromium provider（Playwright，持久化登录 profile）
@@ -127,7 +128,7 @@ tool-experience
 task-memory
 plan
 fs-local             sandbox-policy, working-directory
-web                  web-fetch-http, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-fetch-experience, web-browser-playwright, web-browser-experience
+web                  web-fetch-http, web-fetch-jina, web-fetch-firecrawl, web-fetch-tavily, web-search-tavily, web-search-serper, web-search-quality, web-fetch-experience, web-browser-playwright, web-browser-experience
 tool-fs              → read, write, edit
 tool-web             → web-search, web-evidence, web-extract, web-fetch, web-browser
 agent
@@ -257,10 +258,10 @@ source ./scripts/env.sh
 | `edit` | `@dsh-mini/tool-fs` | `ctx.fs` | 字面量替换编辑 |
 | `plan` | `@dsh-mini/plan` | `ctx.systemPrompt` | 维护有序任务计划；每次全量替换，当前清单注入每一步的提示词 |
 | `subagent` | `@dsh-mini/subagent` | `ctx.agents` | 派发一个受限的取证子 Agent，返回带来源的结构化证据 |
-| `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要；Tavily（Google 侧为 Serper）双后端 + 质量自适应排序 |
+| `web-search` | `@dsh-mini/tool-web` | `ctx.web.search` | 返回标题、URL、摘要；Serper（Google）为主，Tavily 备选可配 + 质量自适应排序 |
 | `web-evidence` | `@dsh-mini/tool-web` | `ctx.web.search` + `ctx.web.fetch` | 一次调用完成定向搜索与页面读取，只返回围绕查询词的有限摘录和引用 |
 | `web-extract` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 从 HTML 中通用抽取链接、表格和 JSON-LD；可按运行时过滤条件批量读取同源页面 |
-| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；Firecrawl Scrape 优先、Tavily Extract 其次、本机 HTTP 兜底，返回 Markdown/纯文本 |
+| `web-fetch` | `@dsh-mini/tool-web` | `ctx.web.fetch` | 抓取 URL；本机 HTTP 优先、Jina Reader 兜底（免 Key 可用），返回 Markdown/纯文本 |
 | `web-browser` | `@dsh-mini/tool-web` | `ctx.web.browser` | 真实浏览器打开动态页面；按元素编号点击/输入/滚动，登录由用户亲自完成并保存 session |
 
 模型可见的 web 工具统一使用 `web-<动作>` 形式的命令名（连字符），provider 包仍使用

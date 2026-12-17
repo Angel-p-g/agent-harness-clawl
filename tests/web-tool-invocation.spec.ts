@@ -17,21 +17,22 @@ interface CapturedRequest {
 }
 
 test('executes web-search through the model-facing tool pipeline', async () => {
-  const previousApiKey = process.env.TAVILY_API_KEY
+  const previousApiKey = process.env.SERPER_API_KEY
   const previousFetch = globalThis.fetch
   const calls: CapturedRequest[] = []
-  process.env.TAVILY_API_KEY = 'tvly-test'
+  process.env.SERPER_API_KEY = 'serper-test'
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string'
       ? input
       : input instanceof URL ? input.href : input.url
     calls.push({ url, init: init ?? {} })
     return new Response(JSON.stringify({
-      results: [{
-        title: 'Tavily Search',
-        url: 'https://example.com/tavily-search',
-        content: 'Tavily returns ranked web results for agents.',
-        score: 0.9,
+      searchParameters: { q: 'Serper Search API', num: 5, engine: 'google' },
+      organic: [{
+        title: 'Serper Search',
+        link: 'https://example.com/serper-search',
+        snippet: 'Serper returns ranked Google web results for agents.',
+        position: 1,
       }],
     }), {
       status: 200,
@@ -62,7 +63,7 @@ test('executes web-search through the model-facing tool pipeline', async () => {
             type: 'tool-call',
             id: ToolCallId('call_web_search'),
             name: 'web-search',
-            arguments: JSON.stringify({ queries: ['Tavily Search API'] }),
+            arguments: JSON.stringify({ queries: ['Serper Search API'] }),
           }],
           signal,
           agent: handle.agent,
@@ -76,9 +77,9 @@ test('executes web-search through the model-facing tool pipeline', async () => {
           .filter(block => block.type === 'text')
           .map(block => block.text)
           .join('\n')
-        assert.match(text, /Tavily Search/)
-        assert.match(text, /https:\/\/example\.com\/tavily-search/)
-        assert.match(text, /ranked web results/)
+        assert.match(text, /Serper Search/)
+        assert.match(text, /https:\/\/example\.com\/serper-search/)
+        assert.match(text, /ranked Google web results/)
       } finally {
         toolSet.dispose()
       }
@@ -89,21 +90,17 @@ test('executes web-search through the model-facing tool pipeline', async () => {
     await ctx.fiber.dispose()
     restoreSessionDir()
     globalThis.fetch = previousFetch
-    if (previousApiKey === undefined) delete process.env.TAVILY_API_KEY
-    else process.env.TAVILY_API_KEY = previousApiKey
+    if (previousApiKey === undefined) delete process.env.SERPER_API_KEY
+    else process.env.SERPER_API_KEY = previousApiKey
   }
 
   assert.equal(calls.length, 1)
-  assert.equal(calls[0]?.url, 'https://api.tavily.com/search')
+  assert.equal(calls[0]?.url, 'https://google.serper.dev/search')
   const headers = new Headers(calls[0]?.init.headers)
-  assert.equal(headers.get('authorization'), 'Bearer tvly-test')
+  assert.equal(headers.get('x-api-key'), 'serper-test')
   assert.deepEqual(JSON.parse(String(calls[0]?.init.body)), {
-    query: 'Tavily Search API',
-    max_results: 5,
-    search_depth: 'basic',
-    include_answer: false,
-    include_raw_content: false,
-    include_images: false,
+    q: 'Serper Search API',
+    num: 5,
   })
 })
 

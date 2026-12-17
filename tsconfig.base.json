@@ -216,6 +216,9 @@
       "@dsh-mini/web-fetch-http": [
         "./packages/web/web-fetch-http/src/index.ts"
       ],
+      "@dsh-mini/web-fetch-jina": [
+        "./packages/web/web-fetch-jina/src/index.ts"
+      ],
       "@dsh-mini/web-fetch-tavily": [
         "./packages/web/web-fetch-tavily/src/index.ts"
       ],

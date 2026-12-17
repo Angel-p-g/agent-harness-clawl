@@ -208,14 +208,16 @@ function benchPatch(options: BenchOptions): string {
     },
   }, {
     // The runner verifies HTTPS by watching the agent reach the task's target
-    // through its proxy. A direct fetch is both the cheapest way to prove that
-    // and faster than a scraping API; Tavily remains the anti-bot fallback.
+    // through its proxy, so the direct HTTP provider stays primary. Jina Reader
+    // is the only keyless fallback (per-IP rate limited); the paid Firecrawl
+    // and Tavily providers are exhausted and stay out of the chain, and search
+    // pins Serper for the same reason.
     id: 'web',
     config: {
-      searchProvider: 'tavily',
-      searchFallbacks: ['serper'],
+      searchProvider: 'serper',
+      searchFallbacks: [],
       fetchProvider: 'http',
-      fetchFallbacks: ['tavily'],
+      fetchFallbacks: ['jina'],
     },
   }, {
     // Search tasks never read arbitrary files or extract page structures, but

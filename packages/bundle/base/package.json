@@ -58,6 +58,7 @@
     "@dsh-mini/web-fetch-experience": "workspace:*",
     "@dsh-mini/web-fetch-firecrawl": "workspace:*",
     "@dsh-mini/web-fetch-http": "workspace:*",
+    "@dsh-mini/web-fetch-jina": "workspace:*",
     "@dsh-mini/web-fetch-tavily": "workspace:*",
     "@dsh-mini/web-search-tavily": "workspace:*",
     "@dsh-mini/web-search-serper": "workspace:*",

@@ -121,7 +121,8 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 ## `web-search`
 
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 search provider（基础 bundle 冷启动
-`tavily`，即 Tavily Search API；`serper`，即 Serper Google 搜索，作为第二候选）。
+`serper`，即 Serper Google 搜索；`tavily`，即 Tavily Search API，仍会注册但不在
+默认链里，额度恢复后可在 patch 中加回 `searchFallbacks`）。
 一次调用可以提交多个 query；每个 query 独立调用
 一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。
 
@@ -205,9 +206,11 @@ agent-loop 还有一道取证 guard：本轮 `web-search` 成功，最终回答�
 ## `web-fetch`
 
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider。fetch 与搜索一样支持
-显式的有序降级链（`fetchProvider` + `fetchFallbacks`）；基础 bundle 配置为
-Firecrawl Scrape（`firecrawl`）优先、Tavily Extract（`tavily`）其次、本机匿名 HTTP
-（`http`）兜底。单个后端返回 HTTP 200 但有效正文不足 300 字符时，也按可降级失败处理，
+显式的有序降级链（`fetchProvider` + `fetchFallbacks`）；基础 bundle 配置为本机匿名
+HTTP（`http`）优先——Runner 的 HTTPS 校验观察的正是这条直连——Jina Reader
+（`jina`，免 Key 可用，`JINA_API_KEY` 可提高限额）兜底反爬页。Firecrawl 与 Tavily
+provider 仍会注册但不在默认链里，额度恢复后可在 patch 中加回 `fetchFallbacks`。
+单个后端返回 HTTP 200 但有效正文不足 300 字符时，也按可降级失败处理，
 继续尝试下一个后端；整条链都取不到正文才算失败。超时和输出上限是部署配置，不是模型
 参数。工具描述明确要求模型在需要深度阅读文章或核对事实时使用它，而不是只依赖搜索
 摘要。最终成败还会按域名记入跨会话经验（`web-fetch-experience`）；同一域名近期反复
@@ -293,7 +296,7 @@ URL 会记入研究守卫的“不可读来源”，模型可以点名该来源�
 避免模型把同一篇内容读两遍。指纹按会话隔离，只对完全相同（忽略空白）的正文生效，
 不做相似度合并。
 
-兜底的 `web-fetch-http`（前面的 provider 都不可用或失败时自动接手）：
+首选的 `web-fetch-http`（本机匿名直连，Runner 的 HTTPS 校验观察这条 provider 的请求）：
 
 - 直接向目标 URL 发 GET，不带 Cookie 或登录态；不执行 JavaScript。请求头默认携带
   桌面 Chrome 的 `User-Agent`（`Chrome/120`，可用 `userAgent` 配置覆盖）和
@@ -305,7 +308,16 @@ URL 会记入研究守卫的“不可读来源”，模型可以点名该来源�
 - 原始响应体上限 5,000,000 字节，解码后正文上限 100,000 字符，超时 30 秒。
 - 非 2xx 响应是结果而不是工具错误，`statusCode` 反映真实状态。
 
-首选的 `@dsh-mini/web-fetch-firecrawl`（Firecrawl v2 Scrape）：
+兜底的 `@dsh-mini/web-fetch-jina`（Jina Reader，免 Key 可用）：
+
+- 对 `https://r.jina.ai/<目标URL>` 发一次 GET，带 `Accept: text/plain` 与
+  `X-Return-Format: markdown`；配置了 `JINA_API_KEY` 时附带 Bearer 头，未配置则
+  无 Key 调用（按 IP 限速，约 20 RPM，无月度额度）。
+- 返回的正文已是清洗后的 Markdown，映射为 seam 的 `text` body；沿用输出上限截断。
+- 单次尝试、无内部重试：任何失败（限速 429、目标被拒、超时、空正文）都是可降级
+  失败，由降级链或最终聚合错误收口，不会诱导模型反复抓同一页。
+
+已注册但不在默认链里的 `@dsh-mini/web-fetch-firecrawl`（Firecrawl v2 Scrape）：
 
 - 请求固定为单 URL、`formats: ["markdown"]`；由 `web-fetch-firecrawl` 配置，模型不可见。
 - Firecrawl 的代抓爬虫可穿过多数反爬与动态渲染页，返回的正文本就是 Markdown。

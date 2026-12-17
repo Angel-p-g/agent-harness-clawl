@@ -279,26 +279,38 @@
     - id: web
       name: '@dsh-mini/web'
       config:
-        fetchProvider: firecrawl
+        fetchProvider: http
         fetchFallbacks:
-          - tavily
-          - http
+          - jina
         # Cold-start order; `searchOrder: quality` lets the registered ranker
         # reorder these candidates from runtime quality evidence afterwards.
-        searchProvider: tavily
-        searchFallbacks:
-          - serper
+        searchProvider: serper
+        searchFallbacks: []
         searchOrder: quality
         # Sessions carry login state, so there is no silent fallback chain:
         # this one provider serves every browser session.
         browserProvider: playwright
 
-    # Fetch chain: Firecrawl Scrape first (returns clean markdown, best at
-    # surviving anti-bot pages), then Tavily Extract, then the anonymous direct
-    # HTTP provider. All are registered; when every candidate fails, the model
-    # is told the page is outright unreachable. The search primary stays the
-    # Tavily search API. Firecrawl's crawler is slower than a direct fetch, so
-    # tool-web's fetch budget is raised to give the fallbacks room.
+    # Fetch chain: the anonymous direct HTTP provider first — the runner and
+    # the HTTPS-verification preflight observe exactly this provider — then
+    # Jina Reader (keyless, per-IP rate limited; a JINA_API_KEY raises the
+    # limits) for pages that resist a direct fetch. Firecrawl and Tavily stay
+    # registered for deployments whose plans still have quota: add them to
+    # `fetchFallbacks` in a patch to use them.
+    - id: web-fetch-http
+      name: '@dsh-mini/web-fetch-http'
+      config:
+        maxResponseBytes: 5000000
+        maxBodyChars: 100000
+        timeoutMs: 30000
+        maxRedirects: 5
+
+    - id: web-fetch-jina
+      name: '@dsh-mini/web-fetch-jina'
+      config:
+        apiKeyEnv: JINA_API_KEY
+        maxContentChars: 100000
+
     - id: web-fetch-firecrawl
       name: '@dsh-mini/web-fetch-firecrawl'
       config:
@@ -309,14 +321,6 @@
       config:
         apiKeyEnv: TAVILY_API_KEY
         maxContentChars: 100000
-
-    - id: web-fetch-http
-      name: '@dsh-mini/web-fetch-http'
-      config:
-        maxResponseBytes: 5000000
-        maxBodyChars: 100000
-        timeoutMs: 30000
-        maxRedirects: 5
 
     - id: web-search-tavily
       name: '@dsh-mini/web-search-tavily'
