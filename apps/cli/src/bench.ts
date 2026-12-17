@@ -47,16 +47,17 @@ const OUTPUT_PREVIEW_CHARS = 120
 const WRAPUP_AFTER_MS = 100_000
 const HARD_STOP_AFTER_MS = 165_000
 /** Worst-case web-tool calls per task; the wrap-up guard keeps cache re-sends bounded. */
-const WEB_CALL_BUDGET = 5
+const WEB_CALL_BUDGET = 6
 const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser'])
 const WEB_BUDGET_MESSAGE = `联网检索预算已用完（最多 ${WEB_CALL_BUDGET} 次）。请立即停止调用工具，基于已经读取到正文的来源给出最终答案；只引用实际读过的链接。`
 const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有回复你】评测时限即将耗尽：请立即停止调用工具，基于你已经读取到正文的来源给出最终答案。只引用你实际读取过的链接，未读取正文的链接不要写进答案。即使信息不完整也请直接作答，不要再搜索，不要再调用任何工具。'
 /** Appended to every bench prompt: parallel batching and answer-once-found cut model rounds. */
 const BENCH_MODE_PREAMBLE = [
-  '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。',
-  '一旦某个已读页面正文包含答案所需的事实，立即作答，不要再用第二个来源复核。整个任务最多 5 次联网工具调用。',
-  '作答前逐条核对题干的限定条件（时间范围、统计口径、要求的具体条目或编号、大小写与格式要求），',
-  '确认所引用的数据字段与题干口径一致、正是题目所问的那一项，再给出结论；不要按默认理解作答。',
+  '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）；',
+  '已读正文包含答案所需事实时立即作答，不用第二来源复核；整个任务最多 6 次联网调用。',
+  '作答前逐条核对题干限定条件（时间范围、统计口径、条目或编号、大小写与格式），确认所引数据正是题目所问。',
+  '题干日期是取数口径：核对来源数据的所属期间与题干一致，来源日期早于题干日期时如实说明，不得把旧快照当作题干日期的数值。',
+  '判“查不到”之前必须已换过至少 2 组不同关键词且读过页面正文，否则继续换角度检索；禁止凭搜索摘要判定信息缺失。',
 ].join('')
 
 /**

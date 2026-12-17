@@ -484,7 +484,7 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
   `web-browser`）：提醒停止大范围检索，最多再换一个来源，然后基于已读正文作答。
 
 每个 turn 最多两条提醒；`turn/start` 重置计数，`turn/end` 丢弃状态。通知只影响下一
-步的提示词，不改变工具结果；硬性的联网调用上限（bench 内为 5 次）仍由 bench 入口执行。
+步的提示词，不改变工具结果；硬性的联网调用上限（bench 内为 6 次）仍由 bench 入口执行。
 
 ## `web-browser`
 
