@@ -42,6 +42,7 @@ export interface BenchResult {
 }
 
 const TRACE_FILE = 'dsh_trace.jsonl'
+const DIAG_FILE = 'dsh-diag.jsonl'
 const DEFAULT_BENCH_MODEL = 'default'
 const OUTPUT_PREVIEW_CHARS = 120
 /** The runner kills a task at about 180 s; wrap up early enough to write the result. */
@@ -165,7 +166,7 @@ export async function collectOutputs(
   const after = await snapshotTree(root)
   const outputs: BenchResult['outputs'] = []
   for (const [relative, mtime] of [...after].sort(([a], [b]) => a.localeCompare(b))) {
-    if (relative === TRACE_FILE) continue
+    if (relative === TRACE_FILE || relative === DIAG_FILE) continue
     if (before.get(relative) === mtime) continue
     outputs.push({ path: relative, content: redact(await describeFile(path.join(root, relative), relative), key) })
   }
@@ -210,17 +211,41 @@ function benchPatch(options: BenchOptions): string {
       models: [{ id: options.model, name: options.model, contextWindow: 128_000 }],
     },
   }, {
-    // The runner verifies HTTPS by watching the agent reach the task's target
-    // through its proxy, so the direct HTTP provider stays primary. Jina Reader
-    // is the only keyless fallback (per-IP rate limited); the paid Firecrawl
-    // and Tavily providers are exhausted and stay out of the chain, and search
-    // pins Serper for the same reason.
+    // All bench traffic goes direct; the direct HTTP provider stays primary
+    // with Jina Reader as the only keyless fallback (per-IP rate limited). The
+    // paid Firecrawl and Tavily providers are exhausted and stay out of the
+    // chain, and search pins Serper for the same reason.
     id: 'web',
     config: {
       searchProvider: 'serper',
       searchFallbacks: [],
       fetchProvider: 'http',
       fetchFallbacks: ['jina'],
+    },
+  }, {
+    // The platform's network inspection drops a share of direct connections
+    // (rfc-editor.org sampled 200 / ETIMEDOUT / 200 seconds apart), so every
+    // provider call must fail in ~10 s to leave room for a retry inside the
+    // preflight's 60 s window instead of hanging at the 30 s provider default.
+    id: 'web-fetch-http',
+    config: {
+      maxResponseBytes: 5_000_000,
+      maxBodyChars: 100_000,
+      timeoutMs: 10_000,
+      maxRedirects: 5,
+    },
+  }, {
+    id: 'web-fetch-jina',
+    config: {
+      apiKeyEnv: 'JINA_API_KEY',
+      maxContentChars: 100_000,
+      timeoutMs: 10_000,
+    },
+  }, {
+    id: 'web-search-serper',
+    config: {
+      apiKeyEnv: 'SERPER_API_KEY',
+      timeoutMs: 10_000,
     },
   }, {
     // Search tasks never read arbitrary files or extract page structures, but
@@ -248,9 +273,8 @@ function benchPatch(options: BenchOptions): string {
       searchSummaryMaxChars: 400,
       evidenceExcerptChars: 600,
       fetchMaxOutputChars: 4_000,
-      // Anti-bot targets can hold a connection until the runner's verification
-      // window expires; a hung fetch must fail fast so the agent pivots to an
-      // alternative source inside the 180 s task window.
+      // Tool-level budgets are metadata only; the 10 s provider timeouts above
+      // bound the actual wait.
       fetchTimeoutMs: 20_000,
       searchTimeoutMs: 30_000,
     },
