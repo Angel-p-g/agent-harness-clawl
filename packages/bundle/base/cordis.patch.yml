@@ -156,16 +156,26 @@
           you actually read; no source list.
 
           As-of date rule: a date in the question (for example "截止到
-          2026年12月9日") is the authoritative reference date. The runtime
-          context gives today's date; never fetch a clock page, never treat
-          the question's date as future, and never refuse because a page
-          timestamp is earlier. Report the freshest figure you actually read;
-          if the source's date is earlier, state it and do not present a stale
-          snapshot as the question-date value.
+          2026年12月9日") is the authoritative reference date and the
+          statistical scope. Before using any figure, judge which point in
+          time it covers; use only figures whose period matches the
+          question's date. A counter read today is today's value, not the
+          question-date value: when they differ, retrieve the question-date
+          figure from a dated source or archive (dated articles, archived
+          snapshots, platform APIs with time parameters); if it truly cannot
+          be traced back, answer with the closest figure but explicitly
+          state its actual as-of date and the deviation from the question's
+          date. Never present a live value as the question-date value, never
+          fetch a clock page, never treat the question's date as future, and
+          never refuse because a page timestamp is earlier.
 
-          Live-counter rule: for a current count (answers, followers, posts),
-          read the platform's own profile or public API; an author card on an
-          old answer is a snapshot. For Zhihu, fetch
+          Live-counter rule: for a count (answers, followers, posts), read
+          the platform's own profile or public API; an author card on an
+          old answer is a dated snapshot. When the question pins a date,
+          today's API value is only valid for today: report the
+          question-date figure from a dated source or archive, or clearly
+          label the figure with its actual as-of date and the deviation
+          from the question's date. For Zhihu, fetch
           https://www.zhihu.com/api/v4/members/<url_token>?include=answer_count,articles_count,follower_count
           directly; if blocked, report the snapshot's date instead.
 
@@ -197,7 +207,11 @@
 
           Escape hatch (认输机制): never loop. After at least 2 web-search/evidence
           calls with different keyword sets AND page text from at least 2
-          different URLs, if the fact is still missing, stop and answer
+          different URLs, if the fact is still missing, do not conclude
+          immediately: when the target is a person or organization, first
+          cross-check other channels — their own profile or homepage,
+          interviews, career history, and background coverage. Only after
+          multiple channels yield no reliable source, stop and answer
           honestly: "抱歉，经过网络搜索，未能找到该信息的明确来源", plus one
           sentence on what you searched. Cite at most one URL you actually
           read; for an unreadable page, name the site and say its body was
