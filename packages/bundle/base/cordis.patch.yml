@@ -291,12 +291,11 @@
         # this one provider serves every browser session.
         browserProvider: playwright
 
-    # Fetch chain: the anonymous direct HTTP provider first — every provider
-    # on the bench runs direct (the runner-injected proxy hung both model
-    # requests and page fetches after the 12-17 inspection deployment) — then
-    # Jina Reader (keyless, per-IP rate limited; a JINA_API_KEY raises the
-    # limits) for pages that resist a direct fetch. Firecrawl and Tavily stay
-    # registered for deployments whose plans still have quota: add them to
+    # Fetch chain: the anonymous direct HTTP provider first (its fetches ride
+    # the runner-injected proxy, which the platform's verification inspects),
+    # then Jina Reader (keyless, per-IP rate limited; a JINA_API_KEY raises
+    # the limits) for pages that resist a direct fetch. Firecrawl and Tavily
+    # stay registered for deployments whose plans have quota: add them to
     # `fetchFallbacks` in a patch to use them.
     - id: web-fetch-http
       name: '@dsh-mini/web-fetch-http'

@@ -211,16 +211,16 @@ function benchPatch(options: BenchOptions): string {
       models: [{ id: options.model, name: options.model, contextWindow: 128_000 }],
     },
   }, {
-    // All bench traffic goes direct; the direct HTTP provider stays primary
-    // with Jina Reader as the only keyless fallback (per-IP rate limited). The
-    // paid Firecrawl and Tavily providers are exhausted and stay out of the
-    // chain, and search pins Serper for the same reason.
+    // Direct HTTP stays the primary fetch (fast and proxy-verifiable); the
+    // paid cloud providers follow for pages that resist a direct fetch
+    // (anti-bot walls render there), and Jina Reader is the keyless last
+    // resort. Search pins Serper with Tavily as fallback.
     id: 'web',
     config: {
       searchProvider: 'serper',
-      searchFallbacks: [],
+      searchFallbacks: ['tavily'],
       fetchProvider: 'http',
-      fetchFallbacks: ['jina'],
+      fetchFallbacks: ['firecrawl', 'tavily', 'jina'],
     },
   }, {
     // The platform's network inspection drops a share of direct connections
@@ -247,6 +247,17 @@ function benchPatch(options: BenchOptions): string {
       apiKeyEnv: 'SERPER_API_KEY',
       timeoutMs: 10_000,
     },
+  }, {
+    // Both _1 keys are dead (Tavily 432 exhausted, Firecrawl 402 zero credits
+    // until 2027-01); the _2 keys serve everything until they drain.
+    id: 'web-search-tavily',
+    config: { apiKeyEnv: 'TAVILY_API_KEY_2', timeoutMs: 10_000 },
+  }, {
+    id: 'web-fetch-firecrawl',
+    config: { apiKeyEnv: 'FIRECRAWL_API_KEY_2', maxContentChars: 100_000, timeoutMs: 15_000 },
+  }, {
+    id: 'web-fetch-tavily',
+    config: { apiKeyEnv: 'TAVILY_API_KEY_2', maxContentChars: 100_000, timeoutMs: 10_000 },
   }, {
     // Search tasks never read arbitrary files or extract page structures, but
     // the runner contract does include file-output questions (e.g. "write the
