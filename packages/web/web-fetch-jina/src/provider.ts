@@ -12,6 +12,7 @@
 import { deadline, timeoutOf } from '@dsh-mini/timeout'
 import { WebError } from '@dsh-mini/web'
 import type { WebFetchProvider, WebFetchRequest, WebFetchResult } from '@dsh-mini/web'
+import type { Dispatcher } from 'undici'
 
 /** Stable id this provider registers under. */
 export const JINA_FETCH_PROVIDER_ID = 'jina'
@@ -37,8 +38,51 @@ const FETCH_TIMEOUT_CODE = 'WEB_FETCH_TIMEOUT'
 /** Longest provider error detail copied into a model-facing error message. */
 const MAX_ERROR_DETAIL_CHARS = 500
 
+/**
+ * Memoized dispatcher honoring HTTP(S)_PROXY/NO_PROXY, built only when a proxy
+ * env var is set. The reader root is unreachable directly from some networks,
+ * and the runner's verification only inspects traffic that passed through its
+ * injected proxy, so on the bench the fallback rides the proxy like the local
+ * HTTP provider does.
+ */
+let envProxyDispatcher: Dispatcher | undefined
+
+function envProxyConfigured(): boolean {
+  for (const name of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) {
+    const value = process.env[name]
+    if (value !== undefined && value.trim() !== '') return true
+  }
+  return false
+}
+
+async function envProxyDispatcherOnce(): Promise<Dispatcher | undefined> {
+  if (!envProxyConfigured()) return undefined
+  if (envProxyDispatcher === undefined) {
+    const { EnvHttpProxyAgent } = await import('undici')
+    envProxyDispatcher = new EnvHttpProxyAgent()
+  }
+  return envProxyDispatcher
+}
+
+/** Minimal HTTP response surface the provider consumes (undici and global Responses both satisfy it). */
+export interface JinaFetchResponse {
+  ok: boolean
+  status: number
+  headers: { get(name: string): string | null }
+  text(): Promise<string>
+}
+
+/** Request init the provider sends; `dispatcher` rides only on the default undici transport. */
+export interface JinaFetchInit {
+  method: 'GET'
+  redirect: 'follow'
+  headers: Record<string, string>
+  signal: AbortSignal
+  dispatcher?: unknown
+}
+
 /** HTTP client shape used by tests to replace the network. */
-export type JinaFetchFetch = (endpoint: string, init: RequestInit) => Promise<Response>
+export type JinaFetchFetch = (endpoint: string, init: JinaFetchInit) => Promise<JinaFetchResponse>
 
 /** Resolved provider options (the plugin supplies credential and constant defaults). */
 export interface JinaFetchProviderOptions {
@@ -94,19 +138,27 @@ export class JinaFetchProvider implements WebFetchProvider {
     using d = deadline(signal, options.timeoutMs, FETCH_TIMEOUT_CODE)
     const apiKey = await this.apiKey(options)
 
-    let response: Response
+    const headers = {
+      accept: 'text/plain',
+      'x-return-format': 'markdown',
+      'user-agent': USER_AGENT,
+      ...(apiKey === undefined ? {} : { authorization: `Bearer ${apiKey}` }),
+    }
+    let response: JinaFetchResponse
     try {
-      response = await (options.fetch ?? fetch)(endpoint, {
-        method: 'GET',
-        redirect: 'follow',
-        headers: {
-          accept: 'text/plain',
-          'x-return-format': 'markdown',
-          'user-agent': USER_AGENT,
-          ...(apiKey === undefined ? {} : { authorization: `Bearer ${apiKey}` }),
-        },
-        signal: d.signal,
-      })
+      if (options.fetch !== undefined) {
+        response = await options.fetch(endpoint, {
+          method: 'GET', redirect: 'follow', headers, signal: d.signal,
+        })
+      } else {
+        // Keep the Node-only transport out of browser-worker startup; a real request loads it here.
+        const { fetch: undiciFetch } = await import('undici')
+        const dispatcher = await envProxyDispatcherOnce()
+        response = await undiciFetch(endpoint, {
+          method: 'GET', redirect: 'follow', headers, signal: d.signal,
+          ...(dispatcher === undefined ? {} : { dispatcher }),
+        })
+      }
     } catch (error: unknown) {
       const aborted = abortError(d.signal, signal, error)
       if (aborted !== undefined) throw aborted
@@ -189,7 +241,7 @@ function validateFetchUrl(input: string): URL {
 
 /** Read the reader's error message, if the body carries one. */
 async function readErrorDetail(
-  response: Response,
+  response: JinaFetchResponse,
   deadlineSignal: AbortSignal,
   callerSignal: AbortSignal | undefined,
 ): Promise<string | undefined> {
