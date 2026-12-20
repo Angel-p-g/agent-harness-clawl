@@ -1,60 +1,17 @@
 #!/usr/bin/env node
-/** Executable entry point: parse options, boot the profile, run the TUI. @module */
+/** Executable entry point: dispatch bench mode or run the ordinary CLI. @module */
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
 import path from 'node:path'
-import chalk from 'chalk'
-import { Marked } from 'marked'
-import { markedTerminal } from 'marked-terminal'
-import ora, { type Ora } from 'ora'
-import { SessionId } from '@dsh-mini/session'
+import type { SessionId } from '@dsh-mini/session'
 import type { SessionEvent } from '@dsh-mini/session'
 import type { SessionPersistence } from '@dsh-mini/session-persistence'
-import { createUserMessage } from '@dsh-mini/llm'
 import type { AssistantMessage } from '@dsh-mini/llm'
-import { USAGE, parseArgs } from './args.ts'
 import type { CliOptions } from './args.ts'
-import { parseBenchArgs, runBench } from './bench.ts'
-import { bootProfile, composeEntries, formatEntries } from './boot.ts'
-import { loadDotEnv } from './env.ts'
-import { createPalette } from './theme.ts'
-import { splitThink } from './present.ts'
-import { Tui } from './tui.ts'
 
 const require = createRequire(import.meta.url)
 const { version } = require('../package.json') as { version: string }
-
-const onceMarkdown = new Marked()
-onceMarkdown.use(markedTerminal({
-  text: chalk.green,
-  paragraph: chalk.green,
-  heading: chalk.green.bold,
-  firstHeading: chalk.green.bold,
-  strong: chalk.green.bold,
-  em: chalk.green.italic,
-  listitem: chalk.green,
-  codespan: chalk.cyan,
-  code: chalk.green,
-  link: chalk.cyan,
-  href: chalk.gray.underline,
-  blockquote: chalk.gray,
-  hr: chalk.gray,
-  emoji: false,
-  reflowText: process.stdout.isTTY,
-  width: process.stdout.columns ?? 80,
-}))
-
-/** Render the one-shot reply for a terminal; pipes keep the raw Markdown. */
-function renderOnceReply(text: string): string {
-  if (!process.stdout.isTTY) return text
-  return onceMarkdown.parse(text, { async: false }) as string
-}
-
-function createOnceSpinner(): Ora | undefined {
-  if (!process.stderr.isTTY) return undefined
-  return ora({ text: 'Thinking...', stream: process.stderr }).start()
-}
 
 interface ModelSelection {
   provider: string
@@ -128,16 +85,26 @@ function installBenchDiagnostics(): void {
 }
 
 async function main(): Promise<void> {
-  const bench = parseBenchArgs(process.argv.slice(2))
-  if (bench !== undefined) {
-    installBenchDiagnostics()
-    const code = await runBench(bench)
-    // A soft-timed-out vision request can stay in flight without keeping the
-    // task alive; flush the result block before forcing the event loop closed.
-    await new Promise<void>((resolve) => { process.stdout.write('', () => resolve()) })
-    process.exit(code)
+  const argv = process.argv.slice(2)
+  if (argv.includes('--baseurl') && argv.includes('--key') && argv.includes('prompt')) {
+    // Load the bench entry and its attachments/heartbeat path only for runner
+    // invocations; ordinary CLI startup must not pay for TUI or markdown deps.
+    const { parseBenchArgs, runBench } = await import('./bench.ts')
+    const bench = parseBenchArgs(argv)
+    if (bench !== undefined) {
+      installBenchDiagnostics()
+      const code = await runBench(bench)
+      // A soft-timed-out vision request can stay in flight without keeping the
+      // task alive; flush the result block before forcing the event loop closed.
+      await new Promise<void>((resolve) => { process.stdout.write('', () => resolve()) })
+      process.exit(code)
+    }
   }
-  const options = parseArgs(process.argv.slice(2))
+  const [{ USAGE, parseArgs }, { loadDotEnv }] = await Promise.all([
+    import('./args.ts'),
+    import('./env.ts'),
+  ])
+  const options = parseArgs(argv)
   if (options.help) {
     process.stdout.write(USAGE)
     return
@@ -150,11 +117,17 @@ async function main(): Promise<void> {
   await loadDotEnv()
 
   if (options.dumpConfig) {
+    const { composeEntries, formatEntries } = await import('./boot.ts')
     const entries = await composeEntries({ profile: options.profile, patches: options.patches })
     process.stdout.write(`${formatEntries(entries)}\n`)
     return
   }
 
+  const [{ bootProfile }, { SessionId }, { createUserMessage }] = await Promise.all([
+    import('./boot.ts'),
+    import('@dsh-mini/session'),
+    import('@dsh-mini/llm'),
+  ])
   const { ctx } = await bootProfile({ profile: options.profile, patches: options.patches })
   const persistence = ctx.get('sessionPersistence')
   if (options.listSessions) {
@@ -191,6 +164,39 @@ async function main(): Promise<void> {
     })
 
   if (options.once !== undefined) {
+    const [{ default: chalk }, { Marked }, { markedTerminal }, { default: ora }, { splitThink }] = await Promise.all([
+      import('chalk'),
+      import('marked'),
+      import('marked-terminal'),
+      import('ora'),
+      import('./present.ts'),
+    ])
+    const onceMarkdown = new Marked()
+    onceMarkdown.use(markedTerminal({
+      text: chalk.green,
+      paragraph: chalk.green,
+      heading: chalk.green.bold,
+      firstHeading: chalk.green.bold,
+      strong: chalk.green.bold,
+      em: chalk.green.italic,
+      listitem: chalk.green,
+      codespan: chalk.cyan,
+      code: chalk.green,
+      link: chalk.cyan,
+      href: chalk.gray.underline,
+      blockquote: chalk.gray,
+      hr: chalk.gray,
+      emoji: false,
+      reflowText: process.stdout.isTTY,
+      width: process.stdout.columns ?? 80,
+    }))
+    const renderOnceReply = (text: string): string => {
+      if (!process.stdout.isTTY) return text
+      return onceMarkdown.parse(text, { async: false }) as string
+    }
+    const createOnceSpinner = () => process.stderr.isTTY
+      ? ora({ text: 'Thinking...', stream: process.stderr }).start()
+      : undefined
     const replies: string[] = []
     const spinner = createOnceSpinner()
     let failure: unknown
@@ -246,6 +252,10 @@ async function main(): Promise<void> {
     throw new Error('the interactive TUI requires a TTY; use --once <prompt> for non-interactive runs')
   }
 
+  const [{ createPalette }, { Tui }] = await Promise.all([
+    import('./theme.ts'),
+    import('./tui.ts'),
+  ])
   let exiting = false
   const tui = new Tui({
     ctx,

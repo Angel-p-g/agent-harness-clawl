@@ -64,7 +64,7 @@ const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有�
 /** Appended to every bench prompt: parallel batching and answer-once-found cut model rounds. */
 const BENCH_MODE_PREAMBLE = [
   '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。',
-  '尽早用 web-fetch 读取公开页面正文，不要只依赖检索摘要；web-fetch 只使用检索结果或题干中出现的真实完整链接，只抓 https:// 的 HTML 公开页面，不要猜测或拼接路径，不要抓图片、PDF 等二进制资源或 http:// 明文链接。',
+  '尽早用 web-fetch 读取公开页面正文，不要只依赖检索摘要；web-fetch 优先抓检索结果或题干中出现的真实完整链接；如果题干给出标准号、文档编号或官网名称，且其官方规范 URL 能按通用规则直接推导，可以在同一轮与 web-search 并行抓取该官方链接核实，但不要编造与题目无关的路径。只抓 https:// 的 HTML 公开页面，不要抓图片、PDF 等二进制资源或 http:// 明文链接。',
   '检索预算充足：为核实关键事实可以多读几个来源、追到原始出处正文，不要因为省预算而提前收束。',
   '作答前逐条核对题干限定条件（时间范围、统计口径、条目或编号、大小写与格式），确认所引数据正是题目所问。',
   '某个 URL 抓取失败（提示反爬、登录墙或动态渲染）后，不重试该域名，也不借道镜像站或存档站绕路：',
@@ -358,20 +358,8 @@ export async function runBench(options: BenchOptions): Promise<number> {
   }
   push({ role: 'user', content: options.prompt })
 
-  const before = await snapshotTree(workdir)
-  await loadDotEnv({ cwd: projectRoot })
-  await loadDotEnv()
-  // The runner's credential is authoritative for this process; never sourced from a file.
-  process.env.OPENAI_API_KEY = key
-
-  // Start OCR while the runtime boots; the runner's clock is already running.
-  // Vision is deliberately not part of this startup path: a slow gateway round
-  // trip here consumed a third of the preflight window. When OCR comes back
-  // thin, the vision read starts in the background and the agent collects it
-  // through the attachment-vision tool below.
-  // Vision fallback for web-image uses the runner route; the key stays in OPENAI_API_KEY.
-  process.env.DSH_VISION_BASE_URL = options.baseurl
-  process.env.DSH_VISION_MODEL = options.model
+  // Start attachment download and OCR before snapshotting or loading dotenv:
+  // the runner's clock is already running, and these steps are independent.
   const logAttachment = (line: string): void => {
     process.stderr.write(`[bench] ${line}\n`)
   }
@@ -390,6 +378,19 @@ export async function runBench(options: BenchOptions): Promise<number> {
         ? undefined
         : attachmentTextFromImages(images, undefined, logAttachment))
       .catch(() => undefined)
+
+  const before = await snapshotTree(workdir)
+  await loadDotEnv({ cwd: projectRoot })
+  await loadDotEnv()
+  // The runner's credential is authoritative for this process; never sourced from a file.
+  process.env.OPENAI_API_KEY = key
+
+  // Vision is not started before OCR resolves: when OCR comes back thin, the
+  // vision read starts in the background while the runtime still boots, and
+  // the agent collects it through the attachment-vision tool below.
+  // Vision fallback for web-image uses the runner route; the key stays in OPENAI_API_KEY.
+  process.env.DSH_VISION_BASE_URL = options.baseurl
+  process.env.DSH_VISION_MODEL = options.model
   let prompt = options.prompt
 
   const patchDir = await mkdtemp(path.join(tmpdir(), 'dsh-bench-'))
@@ -399,12 +400,12 @@ export async function runBench(options: BenchOptions): Promise<number> {
   let booted: Awaited<ReturnType<typeof bootProfile>> | undefined
   try {
     if (process.env.DSH_BENCH_DEBUG === '1') process.stderr.write(`[bench] prompt: ${options.prompt}\n`)
-    booted = await bootProfile({ profile: 'headless', patches: [patchFile] })
-    const { ctx } = booted
+    const bootPromise = bootProfile({ profile: 'headless', patches: [patchFile] })
     const ocrText = await attachmentText
     // OCR below the sufficiency bar (for example the preflight dice card) can
-    // only be rescued by the vision route; expose it as a tool instead of
-    // blocking startup, so the agent starts while the vision read is in flight.
+    // only be rescued by the vision route. Start it as soon as OCR resolves
+    // rather than waiting for the runtime boot, then expose it as a tool so
+    // the agent starts while the vision read is already in flight.
     const needsVision = imageUrls.length > 0 && !isSufficientOcr(ocrText)
     let visionOutcome: Promise<string> | undefined
     const startVision = (): Promise<string> => {
@@ -417,8 +418,10 @@ export async function runBench(options: BenchOptions): Promise<number> {
       pending.catch(() => undefined)
       return pending
     }
+    if (needsVision) visionOutcome = startVision()
+    booted = await bootPromise
+    const { ctx } = booted
     if (needsVision) {
-      visionOutcome = startVision()
       let visionRetried = false
       ctx.tools.register(defineTool({
         name: 'attachment-vision',

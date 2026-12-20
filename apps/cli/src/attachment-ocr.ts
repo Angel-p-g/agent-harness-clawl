@@ -10,20 +10,22 @@
  * @module @dsh-mini/cli/attachment-ocr
  */
 
-import { mkdir } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { createWorker } from 'tesseract.js'
 
 const ATTACHMENT_IMAGE = /!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/gu
 const OCR_LANGUAGES = ['eng', 'chi_sim'] as const
 const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
+const OCR_RESULT_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'ocr')
+const OCR_RESULT_CACHE_VERSION = 'v1'
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
 const IMAGE_FETCH_TIMEOUT_MS = 20_000
 const VISION_TIMEOUT_MS = 25_000
 /** Gateway 5xx bursts hit the preflight's first model call too; the vision
  *  read must retry instead of caching a transient failure for the whole task. */
-const VISION_RETRY_DELAYS_MS = [1_000, 2_000] as const
+const VISION_RETRY_DELAYS_MS = [500, 1_000] as const
 /** OCR output below this many visible characters triggers the vision pre-pass.
  *  The preflight dice image OCRs to ~35 characters of pure noise, so the bar
  *  must stay well above that; real clue cards transcribe hundreds. */
@@ -318,24 +320,62 @@ export async function visionAttachmentText(
   return text
 }
 
-/** Transcribe every image with local OCR as a fallback. */
-async function ocrImages(images: readonly AttachmentImage[]): Promise<string[]> {
-  await mkdir(OCR_CACHE, { recursive: true })
-  const worker = await createWorker([...OCR_LANGUAGES], 1, {
-    langPath: OCR_LANG_PATH,
-    gzip: true,
-    cachePath: OCR_CACHE,
-  })
-  try {
-    const texts: string[] = []
-    for (const image of images) {
-      const { data } = await worker.recognize(image.data)
-      texts.push(data.text.replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n').trim())
+/** Content-addressed cache key for one OCR transcription. */
+export function ocrCacheKey(data: Uint8Array): string {
+  return createHash('sha256')
+    .update(OCR_RESULT_CACHE_VERSION)
+    .update('\0')
+    .update(OCR_LANGUAGES.join(','))
+    .update('\0')
+    .update(data)
+    .digest('hex')
+}
+
+function normalizeOcrText(text: string): string {
+  return text.replace(/[ \t]+/gu, ' ').replace(/\n{3,}/gu, '\n\n').trim()
+}
+
+/** Transcribe every image with local OCR, reusing cached results by content hash. */
+async function ocrImages(
+  images: readonly AttachmentImage[],
+  cacheDir = OCR_RESULT_CACHE,
+): Promise<string[]> {
+  const keys = images.map(image => ocrCacheKey(image.data))
+  const texts: (string | undefined)[] = []
+  const missing: number[] = []
+  for (const [index, key] of keys.entries()) {
+    let cached: string | undefined
+    try {
+      cached = await readFile(path.join(cacheDir, `${key}.txt`), 'utf8')
+    } catch {
+      // Cache misses and unreadable entries both fall back to local OCR.
     }
-    return texts
-  } finally {
-    await worker.terminate()
+    if (cached === undefined) missing.push(index)
+    else texts[index] = cached
   }
+  if (missing.length > 0) {
+    await mkdir(OCR_CACHE, { recursive: true })
+    await mkdir(cacheDir, { recursive: true })
+    // Load the OCR engine only on a cache miss; cache hits stay on the fast path.
+    const { createWorker } = await import('tesseract.js')
+    const worker = await createWorker([...OCR_LANGUAGES], 1, {
+      langPath: OCR_LANG_PATH,
+      gzip: true,
+      cachePath: OCR_CACHE,
+    })
+    try {
+      for (const index of missing) {
+        const image = images[index]!
+        const { data } = await worker.recognize(image.data)
+        const text = normalizeOcrText(data.text)
+        texts[index] = text
+        await writeFile(path.join(cacheDir, `${keys[index]!}.txt`), text, 'utf8').catch(() => undefined)
+      }
+    } finally {
+      await worker.terminate()
+    }
+  }
+  return texts.map(text => text ?? '')
 }
 
 /**
@@ -377,13 +417,14 @@ export async function attachmentTextFromImages(
   images: readonly AttachmentImage[],
   vision: AttachmentVisionOptions | undefined,
   log: (line: string) => void,
+  ocrCacheDir?: string,
 ): Promise<string | undefined> {
   let texts: (string | undefined)[] | undefined
   // OCR first: text-clue cards transcribe reliably and cost no model tokens;
   // the vision route is reserved for images OCR cannot read (for example,
   // counting dice) or transcribes too little of.
   try {
-    texts = await ocrImages(images)
+    texts = await ocrImages(images, ocrCacheDir)
   } catch (error) {
     log(`attachment OCR failed: ${error instanceof Error ? error.message : String(error)}`)
   }

@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import {
   attachmentImageUrls,
+  attachmentTextFromImages,
   attachedImageText,
   isAttachmentTimeout,
   isSufficientOcr,
   loadAttachmentImages,
+  ocrCacheKey,
   visionAttachmentText,
 } from '../apps/cli/src/attachment-ocr.ts'
 
@@ -275,5 +280,26 @@ test('a 4xx from the vision route is not retried', async () => {
     assert.equal(visionAttempts, 1, 'no retry on a client error')
   } finally {
     globalThis.fetch = originalFetch
+  }
+})
+
+test('a cached OCR result is reused without running OCR or vision', async () => {
+  const cacheDir = await mkdtemp(path.join(tmpdir(), 'dsh-ocr-cache-'))
+  try {
+    const cachedText = '缓存中的识别文字与数字 2026 '.repeat(5).trim()
+    const image = { data: TINY_PNG, mediaType: 'image/png' as const, name: 'preflight.png' }
+    await writeFile(path.join(cacheDir, `${ocrCacheKey(image.data)}.txt`), cachedText, 'utf8')
+    const log: string[] = []
+    const result = await attachmentTextFromImages(
+      [image],
+      { baseurl: GATEWAY, key: 'test-key', model: 'default' },
+      line => log.push(line),
+      cacheDir,
+    )
+    assert.equal(result, `附件 1：\n${cachedText}`)
+    assert.deepEqual(log, [])
+    assert.equal(ocrCacheKey(image.data), ocrCacheKey(Buffer.from(TINY_PNG)))
+  } finally {
+    await rm(cacheDir, { recursive: true, force: true })
   }
 })

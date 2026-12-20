@@ -508,12 +508,21 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
   `llm-seed`，不写入轨迹、输出或日志；`DSH_BENCH_MODEL` 可覆盖线路上的 model 名
   （默认 `default`，实际模型由平台决定）。
 - 本轮工具所需的 `TAVILY_API_KEY` 等仍从仓库 `.env` 读取。
-- 提示词里的图片附件先用本地 OCR（`tesseract.js`，中英文）转成文字再交给模型；
-  模型线路不直接内联图片。OCR 可见字符不足时，按需调用 `attachment-vision` 工具
-  走视觉转写；单次视觉请求 25 秒本地软超时（不中止在途 TLS 请求），超时后不再
+- 提示词里的图片附件先用本地 OCR（`tesseract.js`，中英文）转成文字再交给模型，
+  模型主循环只收到转写后的文本。OCR 结果按图片内容哈希缓存在
+  `~/.cache/dsh-mini/ocr/<sha256>.txt`，命中时跳过 OCR 引擎加载与识别；未命中时
+  才动态加载 `tesseract.js`（语言数据缓存在 `~/.cache/dsh-mini/tesseract/`，首次
+  使用需要下载约 67 MB）。OCR 可见字符不足时，按需调用 `attachment-vision` 工具
+  走视觉转写；OCR 完成后立即在后台启动视觉读取，不等待运行时启动；单次视觉请求
+  25 秒本地软超时（不中止在途 TLS 请求），上游错误重试间隔 0.5 秒，超时后不再
   重试，禁止网页工具再读取同一附件 URL，立即改用网页检索兜底。输出结果后会刷新
-  stdout 并退出，避免仍在途的视觉请求拖住进程；识别数据缓存在
-  `~/.cache/dsh-mini/tesseract/`，首次使用需要下载约 67 MB。
+  stdout 并退出，避免仍在途的视觉请求拖住进程。
+- 入口按调用方式懒加载模块：`--baseurl`/`--key`/`prompt` 的 bench 路径不加载 TUI、
+  Markdown 渲染等普通 CLI 依赖，缩短预检启动；附件下载/OCR 与工作目录快照、环境
+  加载、运行时启动并行。
+- 评测模式与基础系统提示词允许在题干给出标准号、文档编号或官网名称且规范 URL 可由
+  通用规则推导时，在同一轮与 `web-search` 并行发出 `web-fetch` 核实；仍禁止编造
+  与题目无关的路径。
 - 非交互跑完一轮后，在标准输出打印唯一一组 `<hb_result>…</hb_result>`，内含
   `answer`、`outputs`（本轮新建或改写的文件及文字简介）与 `trace` 的绝对路径；
   其余日志只写 stderr。轨迹逐行记录 user / assistant / tool，格式见

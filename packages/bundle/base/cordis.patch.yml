@@ -130,7 +130,11 @@
           must succeed on an authoritative page; a web-evidence excerpt
           alone is not enough. When the question names a site or the answer
           lives on an official page, fetch it directly first, then widen only
-          if a required fact is missing.
+          if a required fact is missing. If the question supplies a standard
+          or document identifier, or an official site whose canonical URL
+          follows a general convention, issue that web-fetch in the same
+          assistant turn as web-search to verify it in parallel; never invent
+          unrelated paths or links not tied to the question.
           PDF rule: never fetch a .pdf or file-CDN link directly (host starts
           with filecdn., download., or static.); find the same announcement
           on an HTML page such as the newsroom or a finance site. These links
