@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   attachmentImageUrls,
   attachedImageText,
+  isAttachmentTimeout,
   isSufficientOcr,
   loadAttachmentImages,
   visionAttachmentText,
@@ -118,6 +119,46 @@ test('a download timeout stops waiting without aborting and drains the late resp
     assert.equal(await pending, undefined)
     assert.ok(log.some(line => line.includes('timed out after 20000ms')))
     const lateResponse = pngResponse()
+    late.resolve(lateResponse)
+    await new Promise(resolve => setImmediate(resolve))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(lateResponse.bodyUsed, true, 'late response body is still consumed')
+  } finally {
+    t.mock.timers.reset()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a stalled vision request times out softly without aborting', async t => {
+  const originalFetch = globalThis.fetch
+  const late = Promise.withResolvers<Response>()
+  let requestSignal: AbortSignal | null | undefined
+  let visionStarted = false
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/chat/completions')) {
+      visionStarted = true
+      requestSignal = init?.signal
+      return await late.promise
+    }
+    return pngResponse()
+  }) as typeof fetch
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const pending = visionAttachmentText(
+      PROMPT,
+      { baseurl: GATEWAY, key: 'test-key', model: 'default' },
+      () => {},
+    )
+    for (let i = 0; i < 50 && !visionStarted; i += 1) {
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    assert.equal(visionStarted, true, 'the vision request started')
+    assert.equal(requestSignal ?? undefined, undefined, 'no timeout abort signal is passed')
+    t.mock.timers.tick(25_000)
+    await assert.rejects(pending, (error: unknown) =>
+      isAttachmentTimeout(error) && /timed out after 25000ms/u.test(String(error)))
+    const lateResponse = visionResponse('图中骰子总数为 5')
     late.resolve(lateResponse)
     await new Promise(resolve => setImmediate(resolve))
     await new Promise(resolve => setImmediate(resolve))

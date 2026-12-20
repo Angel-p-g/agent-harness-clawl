@@ -67,6 +67,11 @@ class AttachmentHttpError extends Error {
   }
 }
 
+/** Whether an attachment read stopped at a local deadline rather than an upstream error. */
+export function isAttachmentTimeout(error: unknown): boolean {
+  return error instanceof SoftTimeoutError
+}
+
 /** Image URLs referenced by markdown attachments, in prompt order. */
 export function attachmentImageUrls(prompt: string): string[] {
   const urls: string[] = []

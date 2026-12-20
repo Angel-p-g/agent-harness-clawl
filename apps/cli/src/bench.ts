@@ -21,6 +21,7 @@ import {
   attachmentImageUrls,
   attachmentTextFromImages,
   isSufficientOcr,
+  isAttachmentTimeout,
   loadAttachmentImages,
   visionAttachmentText,
 } from './attachment-ocr.ts'
@@ -405,9 +406,10 @@ export async function runBench(options: BenchOptions): Promise<number> {
           try {
             return { text: await visionOutcome! }
           } catch (error) {
-            // The background read may have burned its attempts before the
-            // gateway recovered; give a later tool call one fresh round.
-            if (visionRetried) throw error
+            // A timeout means the gateway is already slow; waiting a second
+            // full timeout would consume the 60 s preflight budget before the
+            // web fallback can run. Only upstream errors get a fresh round.
+            if (visionRetried || isAttachmentTimeout(error)) throw error
             visionRetried = true
             visionOutcome = startVision()
             return { text: await visionOutcome }
