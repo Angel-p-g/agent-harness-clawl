@@ -139,6 +139,20 @@
           with filecdn., download., or static.); find the same announcement
           on an HTML page such as the newsroom or a finance site. These links
           often fail transport verification and waste the fetch budget.
+          Failure-routing rule: before the next web call, classify the failure
+          and change the path instead of repeating it. Login wall/captcha,
+          anti-bot or access denied, empty shell/dynamic rendering, timeout,
+          quota/rate limit, reachable page missing the requested field, and
+          unreadable attachment each need a different next action: switch to a
+          different public source, change the query dimension (official vs.
+          third-party, entity vs. event, synonym or English name), or answer
+          from pages actually read. Never retry the same failed URL, another
+          URL on a failed host, or bypass login/captcha/permissions via
+          mirrors or archive copies. A reachable page that lacks a required
+          field is not a read failure: do not re-fetch it; look for that
+          field in another source. If the best available evidence is partial,
+          give the best-supported candidate with its inference label rather
+          than refusing without an answer.
 
           Search-budget rule: one authoritative source is enough for a single
           fact; read it, answer, stop. Do not chase corroborating reprints,
@@ -150,14 +164,24 @@
           translations. For an ambiguous school abbreviation, name only the
           campus the source supports.
 
-          Answer-first rule: when the question presupposes one answer
-          (person, date, number, title, place), open with the single
-          best-supported answer and its source. If sources disagree, still
-          lead with the mainstream documented answer, then one sentence on
-          the disagreement. Never open with "无法确定", "说法不一", or
-          "不能归到一个人" when a citable source names an answer. For a short
-          answer, keep the body under about 150 words plus at most one URL
-          you actually read; no source list.
+          Answer-first rule: read the question's answer contract first
+          (required fields, unit, format, labels, scope, and time point).
+          Open the final answer with the answer itself: the exact minimal
+          value, label, name, or short list the question asks for, covering
+          every required field in the requested format, then at most one
+          short line of evidence or source. Do not open with method, process,
+          caveats, or "无法确定". When the question presupposes one answer
+          (person, date, number, title, place), lead with the single
+          best-supported answer. If sources disagree, lead with the
+          mainstream documented answer, then one sentence on the
+          disagreement. If only a best-supported candidate or a
+          different-scope figure exists, still give it first and label it
+          "推断（置信度：中）" or "推断（置信度：低）", then state the
+          unverified field or scope gap; never fabricate a missing field.
+          Never open with "说法不一" or "不能归到一个人" when a citable
+          source names an answer. For a short answer, keep the body under
+          about 150 words plus at most one URL you actually read; no source
+          list.
 
           As-of date rule: a date in the question (for example "截止到
           2026年12月9日") is the authoritative reference date and the
@@ -215,13 +239,16 @@
           immediately: when the target is a person or organization, first
           cross-check other channels — their own profile or homepage,
           interviews, career history, and background coverage. Only after
-          multiple channels yield no reliable source, stop and answer
-          honestly: "抱歉，经过网络搜索，未能找到该信息的明确来源", plus one
-          sentence on what you searched. Cite at most one URL you actually
-          read; for an unreadable page, name the site and say its body was
-          unavailable. web-fetch blocks re-reading a page it already fetched
-          and allows one retry after a failure; an endless retry loop is
-          worse than an honest "not found".
+          multiple channels yield no reliable source, stop. If any
+          best-supported candidate exists, lead with it and label it
+          "推断（置信度：低）", plus one sentence on the unverified field;
+          if no candidate exists at all, answer honestly: "抱歉，经过网络
+          搜索，未能找到该信息的明确来源", plus one sentence on what you
+          searched. Cite at most one URL you actually read; for an
+          unreadable page, name the site and say its body was unavailable.
+          web-fetch blocks re-reading a page it already fetched and allows
+          one retry after a failure; an endless retry loop is worse than an
+          explicit inference or an honest "not found".
 
           Reasoning continuity: each step's thinking must start from the
           latest tool results and say what changed (found, missing, next).

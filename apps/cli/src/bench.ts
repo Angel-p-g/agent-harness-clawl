@@ -66,12 +66,17 @@ const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有�
 // TLS request makes the runner kill the task with an HTTPS verification error.
 // Instead the tool guard rejects new web calls once wrap-up starts and the turn
 // finishes normally with whatever the model has already read.
+const ATTACHMENT_VISION_TIMEOUT_MESSAGE = '附件视觉识别请求超时[视觉不可读]；请勿重复调用图片工具读取同一附件，立即基于 OCR 中可辨认内容、已读网页线索或题目条件给出最佳候选，并标注“推断（置信度：低）”及无法核实的字段。'
+const ATTACHMENT_VISION_UNREADABLE_MESSAGE = '附件视觉识别失败[视觉不可读]；请勿重复调用图片工具读取同一附件，立即基于 OCR 中可辨认内容、已读网页线索或题目条件给出最佳候选，并标注“推断（置信度：低）”及无法核实的字段。'
 /** Appended to every bench prompt: parallel batching and answer-once-found cut model rounds. */
-const BENCH_MODE_PREAMBLE = [
+export const BENCH_MODE_PREAMBLE = [
   '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。',
   '尽早用 web-fetch 读取公开页面正文，不要只依赖检索摘要；web-fetch 优先抓检索结果或题干中出现的真实完整链接；如果题干给出标准号、文档编号或官网名称，且其官方规范 URL 能按通用规则直接推导，可以在同一轮与 web-search 并行抓取该官方链接核实，但不要编造与题目无关的路径。只抓 https:// 的 HTML 公开页面，不要抓图片、PDF 等二进制资源或 http:// 明文链接。',
   '检索预算充足：为核实关键事实可以多读几个来源、追到原始出处正文，不要因为省预算而提前收束。',
   '作答前逐条核对题干限定条件（时间范围、统计口径、条目或编号、大小写与格式），确认所引数据正是题目所问。',
+  '最终回答第一行直接给出题目要求的最小答案（按题目要求的字段、格式、单位或标签），覆盖全部必需字段，先结论后证据；不要把检索过程、方法说明或不确定说明放在开头。',
+  '证据只能支持最可能候选、或数据口径与题干不完全一致时，仍先给最佳候选并标注“推断（置信度：中/低）”，再用一句话说明未核实字段或口径差异；不要只写“无法确定”或长篇拒答，也不得编造缺失字段。',
+  '抓取失败先归类再换路径：登录墙/验证码、反爬或拒绝访问、空壳页/动态渲染、超时、额度受限、页面可达但缺所需字段、附件无法辨认，分别改用其他公开来源、换检索维度或基于已读内容作答；不要重试同一失败页面或同域名其他页面，不要绕过登录、验证码或权限限制，也不要用检索摘要冒充正文。',
   '某个 URL 抓取失败（提示反爬、登录墙或动态渲染）后，不重试该域名，也不借道镜像站或存档站绕路：',
   '这类目标再抓也不会成功，只会拖慢并触发执行环境校验失败；无法绕过登录墙或权限限制时如实说明“被登录墙拦截”，改从公开接口或其他已成功来源取数。',
   '最终结论必须基于实际读到的页面正文；搜索摘要只能作为线索，引用时必须标明“仅摘要、未经正文核实”的不确定性。',
@@ -447,9 +452,9 @@ export async function runBench(options: BenchOptions): Promise<number> {
             // full timeout would consume the 60 s preflight budget before the
             // web fallback can run. Only upstream errors get a fresh round.
             if (isAttachmentTimeout(error)) {
-              throw new Error('附件视觉识别请求超时；请勿重复调用图片工具读取同一附件，立即基于已有结果或网页检索作答。')
+              throw new Error(ATTACHMENT_VISION_TIMEOUT_MESSAGE)
             }
-            if (visionRetried) throw error
+            if (visionRetried) throw new Error(ATTACHMENT_VISION_UNREADABLE_MESSAGE)
             visionRetried = true
             visionOutcome = startVision()
             return { text: await visionOutcome }

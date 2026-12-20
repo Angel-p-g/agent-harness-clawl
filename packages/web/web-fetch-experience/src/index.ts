@@ -128,13 +128,13 @@ export function renderFetchExperience(hosts: readonly FailingHost[]): string {
 /** Same-turn correction text for one host that just crossed the threshold. */
 export function renderFetchCorrection(host: string, evidence: HostExperience): string {
   return `web-fetch 在 ${host} 近期反复失败（失败 ${evidence.fail} 次，成功 ${evidence.ok} 次）。`
-    + `请更换来源；若页面依赖脚本渲染或需要登录，改用 web-browser。${EXPERIENCE_DISCLAIMER}`
+    + `请更换公开来源或换检索维度；若页面依赖脚本渲染，改用 web-browser 或其他公开来源，不要绕过登录、验证码或权限限制。${EXPERIENCE_DISCLAIMER}`
 }
 
 /** Same-turn correction text for a host that keeps failing within one turn. */
 export function renderTurnCorrection(host: string, stats: TurnHostStats): string {
   return `web-fetch 在本轮对 ${host} 已失败 ${stats.fail} 次（成功 ${stats.ok} 次）。`
-    + `请更换其他来源核实，不要继续重试该域名下的页面。`
+    + `请归类失败并更换其他公开来源或换检索维度，不要继续重试该域名下的页面；页面可达但缺字段时也不要重复抓同一页。`
 }
 
 /**

@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { attachmentToolDenial, collectOutputs, parseBenchArgs, redact, snapshotTree } from '../apps/cli/src/bench.ts'
+import { BENCH_MODE_PREAMBLE, attachmentToolDenial, collectOutputs, parseBenchArgs, redact, snapshotTree } from '../apps/cli/src/bench.ts'
 import { attachmentImageUrls } from '../apps/cli/src/attachment-ocr.ts'
 
 const projectRoot = resolve(import.meta.dirname, '..')
@@ -21,6 +21,13 @@ test('parseBenchArgs accepts the runner invocation and keeps the prompt verbatim
     prompt,
     model: process.env.DSH_BENCH_MODEL ?? 'default',
   })
+})
+
+test('the bench preamble carries answer-contract and failure-routing rules', () => {
+  assert.match(BENCH_MODE_PREAMBLE, /第一行直接给出题目要求的最小答案/u)
+  assert.match(BENCH_MODE_PREAMBLE, /推断（置信度：中\/低）/u)
+  assert.match(BENCH_MODE_PREAMBLE, /抓取失败先归类再换路径/u)
+  assert.match(BENCH_MODE_PREAMBLE, /不要重试同一失败页面或同域名其他页面/u)
 })
 
 test('attachmentImageUrls lists markdown image attachments in prompt order', () => {

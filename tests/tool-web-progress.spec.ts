@@ -42,6 +42,12 @@ function text(message: { content: readonly unknown[] } | undefined): string {
     .join('')
 }
 
+test('stop and wall notices name the failure class and next answer/action', () => {
+  assert.match(PROGRESS_STOP_MESSAGE, /推断（置信度：中\/低）/u)
+  assert.match(FETCH_WALL_MESSAGE, /被归类为登录墙、人机验证或错误\/访问受限页/u)
+  assert.match(FETCH_WALL_MESSAGE, /不要重试该页面、同域名其他页面/u)
+})
+
 test('normalizes whitespace and case for repeat detection', () => {
   assert.equal(normalizeProgressQuery('  River   Town '), 'river town')
 })

@@ -204,6 +204,14 @@ test('strips site navigation and footers from rendered page text and length chec
   assert.ok(fetchBodyTextLength({ kind: 'html', content: shellOnly }) < WEB_FETCH_MIN_CONTENT_CHARS)
 })
 
+test('fetch failure messages classify the cause and state the next action', () => {
+  assert.match(WEB_FETCH_TIMEOUT_MESSAGE, /\[超时\].*不要重试同一 URL 或该域名下的其他页面/u)
+  assert.match(WEB_FETCH_QUOTA_MESSAGE, /\[额度或频率受限\].*停止重复抓取/u)
+  assert.match(WEB_FETCH_BLOCKED_MESSAGE, /\[登录墙\/反爬或访问受限\].*不要绕过登录、验证码或权限限制/u)
+  assert.match(formatFetchOutput(page('<form><input type="password"></form>'), 20_000), /login wall.*switch to another public source/u)
+  assert.match(formatFetchOutput(page('<p>请完成安全验证</p>'), 20_000), /verification wall.*switch to another public source/u)
+})
+
 test('maps timeout, quota, and blocked fetch chains to neutral no-retry hints', async () => {
   const run = async (leaf: WebError): Promise<string> => {
     const tool = captureFetchTool(async () => {
