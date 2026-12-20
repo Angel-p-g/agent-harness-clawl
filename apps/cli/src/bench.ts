@@ -19,6 +19,7 @@ import type { AssistantMessage, ToolResultMessage, UserMessage } from '@dsh-mini
 import { SessionId } from '@dsh-mini/session'
 import { defineTool } from '@dsh-mini/tools'
 import {
+  VISION_RESULT_CACHE,
   attachmentImageUrls,
   attachmentTextFromImages,
   isSufficientOcr,
@@ -417,6 +418,7 @@ export async function runBench(options: BenchOptions): Promise<number> {
         baseurl: options.baseurl,
         key,
         model: options.model,
+        cacheDir: VISION_RESULT_CACHE,
       }, logAttachment, imagesPromise)
       // If the agent never calls the tool the rejection must stay handled.
       pending.catch(() => undefined)

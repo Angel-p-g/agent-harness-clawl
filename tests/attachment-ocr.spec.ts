@@ -283,6 +283,35 @@ test('a 4xx from the vision route is not retried', async () => {
   }
 })
 
+test('a cached vision result is reused without calling the gateway', async () => {
+  const cacheDir = await mkdtemp(path.join(tmpdir(), 'dsh-vision-cache-'))
+  const originalFetch = globalThis.fetch
+  let visionCalls = 0
+  let visionPrompt = ''
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/chat/completions')) {
+      visionCalls += 1
+      const body = JSON.parse(String(init?.body)) as { messages: { content: { type: string; text?: string }[] }[] }
+      visionPrompt = body.messages[0]?.content.find(part => part.type === 'text')?.text ?? ''
+      return visionResponse('图中骰子总数为 4')
+    }
+    return pngResponse()
+  }) as typeof fetch
+  try {
+    const options = { baseurl: GATEWAY, key: 'test-key', model: 'default', cacheDir }
+    const first = await visionAttachmentText(PROMPT, options, () => {})
+    const second = await visionAttachmentText(PROMPT, options, () => {})
+    assert.equal(first, '附件 1：\n图中骰子总数为 4')
+    assert.equal(second, first)
+    assert.equal(visionCalls, 1, 'the second call is served from the content cache')
+    assert.match(visionPrompt, /倒影/u)
+  } finally {
+    globalThis.fetch = originalFetch
+    await rm(cacheDir, { recursive: true, force: true })
+  }
+})
+
 test('a cached OCR result is reused without running OCR or vision', async () => {
   const cacheDir = await mkdtemp(path.join(tmpdir(), 'dsh-ocr-cache-'))
   try {

@@ -20,6 +20,8 @@ const OCR_LANGUAGES = ['eng', 'chi_sim'] as const
 const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
 const OCR_RESULT_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'ocr')
 const OCR_RESULT_CACHE_VERSION = 'v1'
+export const VISION_RESULT_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'vision')
+const VISION_RESULT_CACHE_VERSION = 'v1'
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
 const IMAGE_FETCH_TIMEOUT_MS = 20_000
 const VISION_TIMEOUT_MS = 25_000
@@ -33,8 +35,10 @@ const OCR_MIN_CHARS = 60
 const VISION_MAX_TOKENS = 4096
 const VISION_PROMPT = [
   '请完整转写图片中的所有文字，保留数字、编号、日期、专有名词和表格结构。',
-  '如果图片中有可以计数的物体（如骰子、球、人物等），请逐个列出每个物体的颜色、位置和可见特征，包括被其他物体部分遮挡的，然后再给出总数。',
+  '如果图片中有可以计数的物体（如骰子、球、人物等），请逐个列出每个物体的颜色、位置和可见特征，包括被其他物体部分遮挡的、位于下方或画面边缘的，然后再给出总数。',
   '不要凭第一眼估计数量，也不要漏掉被遮挡或位于画面边缘的物体。',
+  '不要仅凭颜色偏黄/偏绿或表面略模糊就把物体判为倒影：只有沿垂直方向明显拉伸、变形且没有独立立方体轮廓的镜像才算倒影；有独立立体轮廓和清晰点数的物体应计为独立物体。',
+  '给出总数前，请再次复查被前景物体遮挡以及容易与倒影混淆的物体。',
   '只输出转写和必要描述，不要解释，不要省略数字。',
 ].join('')
 
@@ -46,6 +50,8 @@ export interface AttachmentVisionOptions {
   key: string
   /** Model id used for the bench route. */
   model: string
+  /** Content-addressed cache directory for successful downloaded-image reads. */
+  cacheDir?: string
 }
 
 type AttachmentMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
@@ -254,15 +260,47 @@ async function visionCall(
   }
 }
 
+/** Content-addressed cache key for one vision transcription. */
+export function visionCacheKey(data: Uint8Array, model: string): string {
+  return createHash('sha256')
+    .update(VISION_RESULT_CACHE_VERSION)
+    .update('\0')
+    .update(VISION_PROMPT)
+    .update('\0')
+    .update(model)
+    .update('\0')
+    .update(data)
+    .digest('hex')
+}
+
 async function visionImageText(
   image: AttachmentImage,
   options: AttachmentVisionOptions,
 ): Promise<string> {
+  const cacheDir = options.cacheDir
+  const key = cacheDir === undefined ? undefined : visionCacheKey(image.data, options.model)
+  if (cacheDir !== undefined && key !== undefined) {
+    try {
+      const cached = await readFile(path.join(cacheDir, `${key}.txt`), 'utf8')
+      if (cached.trim().length > 0) return cached
+    } catch {
+      // A cache miss falls through to the vision call.
+    }
+  }
   const dataUrl = `data:${image.mediaType};base64,${image.data.toString('base64')}`
-  return visionCall([
+  const text = await visionCall([
     { type: 'text', text: VISION_PROMPT },
     { type: 'image_url', image_url: { url: dataUrl } },
   ], options)
+  if (cacheDir !== undefined && key !== undefined && text.length > 0) {
+    try {
+      await mkdir(cacheDir, { recursive: true })
+      await writeFile(path.join(cacheDir, `${key}.txt`), text, 'utf8')
+    } catch {
+      // Failing to persist a cache entry must never fail the task.
+    }
+  }
+  return text
 }
 
 /** Gateway-side read: the model fetches the image URL itself when the local download failed. */
