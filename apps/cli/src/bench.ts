@@ -56,7 +56,7 @@ const WRAPUP_AFTER_MS = 140_000
 const HARD_STOP_AFTER_MS = 165_000
 /** Worst-case web-tool calls per task; the wrap-up guard keeps cache re-sends bounded. */
 const WEB_CALL_BUDGET = 12
-const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser'])
+const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser', 'web-image', 'web-paper'])
 const WEB_BUDGET_MESSAGE = `联网检索预算已用完（最多 ${WEB_CALL_BUDGET} 次）。请立即停止调用工具，基于已经读取到正文的来源给出最终答案；只引用实际读过的链接。`
 const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有回复你】评测时限即将耗尽：请立即停止调用工具，基于你已经读取到正文的来源给出最终答案。只引用你实际读取过的链接，未读取正文的链接不要写进答案。即使信息不完整也请直接作答，不要再搜索，不要再调用任何工具。'
 /** Appended to every bench prompt: parallel batching and answer-once-found cut model rounds. */
@@ -65,8 +65,10 @@ const BENCH_MODE_PREAMBLE = [
   '尽早用 web-fetch 读取公开页面正文，不要只依赖检索摘要；web-fetch 只使用检索结果或题干中出现的真实完整链接，只抓 https:// 的 HTML 公开页面，不要猜测或拼接路径，不要抓图片、PDF 等二进制资源或 http:// 明文链接。',
   '检索预算充足：为核实关键事实可以多读几个来源、追到原始出处正文，不要因为省预算而提前收束。',
   '作答前逐条核对题干限定条件（时间范围、统计口径、条目或编号、大小写与格式），确认所引数据正是题目所问。',
-  '某个 URL 抓取失败（提示反爬或动态渲染）后，不重试该域名，也不借道镜像站或存档站绕路：',
-  '这类目标再抓也不会成功，只会拖慢并触发执行环境校验失败；改从搜索摘要、公开接口或其他已成功来源取数。',
+  '某个 URL 抓取失败（提示反爬、登录墙或动态渲染）后，不重试该域名，也不借道镜像站或存档站绕路：',
+  '这类目标再抓也不会成功，只会拖慢并触发执行环境校验失败；无法绕过登录墙或权限限制时如实说明“被登录墙拦截”，改从公开接口或其他已成功来源取数。',
+  '最终结论必须基于实际读到的页面正文；搜索摘要只能作为线索，引用时必须标明“仅摘要、未经正文核实”的不确定性。',
+  '第三方百科等来源只能作参考，与平台主页实时字段冲突时优先平台实测字段并说明差异。',
   '若公开接口或已读正文已直接给出题干所求数值，立即作答，不再追加核实抓取；',
   '带时点限定的统计：先判断手头数据对应哪个时点；实时值与目标时点不一致时，回溯该时点的历史记录或存档数据；',
   '确实无法回溯时明确指出口径偏差，不得把实时值表述为符合题干时点。',
@@ -297,6 +299,8 @@ function benchPatch(options: BenchOptions): string {
       fetch: true,
       extract: false,
       browser: false,
+      image: true,
+      paper: true,
       searchMaxResults: 5,
       searchSummaryMaxChars: 400,
       evidenceExcerptChars: 600,
@@ -337,6 +341,9 @@ export async function runBench(options: BenchOptions): Promise<number> {
   // trip here consumed a third of the preflight window. When OCR comes back
   // thin, the vision read starts in the background and the agent collects it
   // through the attachment-vision tool below.
+  // Vision fallback for web-image uses the runner route; the key stays in OPENAI_API_KEY.
+  process.env.DSH_VISION_BASE_URL = options.baseurl
+  process.env.DSH_VISION_MODEL = options.model
   const logAttachment = (line: string): void => {
     process.stderr.write(`[bench] ${line}\n`)
   }

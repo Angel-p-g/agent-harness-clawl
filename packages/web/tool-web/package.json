@@ -27,7 +27,8 @@
   },
   "dependencies": {
     "@dsh-mini/schemastery": "workspace:*",
-    "@mixmark-io/domino": "^2.2.0"
+    "@mixmark-io/domino": "^2.2.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@dsh-mini/llm": "workspace:*",

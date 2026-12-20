@@ -34,6 +34,8 @@ import {
   DEFAULT_EXTRACT_TIMEOUT_MS,
   WEB_EXTRACT_MAX_OUTPUT_CHARS,
 } from './extract.ts'
+import { applyWebImageTool } from './image.ts'
+import { applyWebPaperTool } from './paper.ts'
 import { PROGRESS_NUDGE_AFTER_SEARCHES, PROGRESS_STOP_AFTER_WEB_CALLS, SearchProgressMonitor } from './progress.ts'
 
 export { WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, applyWebSearchTool, formatSearchOutput, presentSearchCall, presentSearchResult, searchMetaFromValue, searchMetaFromResult } from './search.ts'
@@ -49,12 +51,17 @@ export {
   presentFetchResult,
   fetchMetaFromValue,
   fetchMetaFromResult,
+  markPageRead,
+  pageAlreadyRead,
+  WEB_FETCH_BLOCKED_MESSAGE,
   WEB_FETCH_DEFAULT_MAX_CHARS,
   WEB_FETCH_DUPLICATE_CONTENT_MESSAGE,
   WEB_FETCH_DUPLICATE_MESSAGE,
   WEB_FETCH_EMPTY_CONTENT_MESSAGE,
   WEB_FETCH_MAX_CHARS,
   WEB_FETCH_MIN_CONTENT_CHARS,
+  WEB_FETCH_QUOTA_MESSAGE,
+  WEB_FETCH_TIMEOUT_MESSAGE,
 } from './fetch.ts'
 export type { WebFetchArgs, WebFetchMeta, WebFetchPageKind } from './fetch.ts'
 export {
@@ -81,7 +88,9 @@ export {
 export type { BrowserArgs, BrowserOutput } from './browser.ts'
 export {
   applyWebExtractTool,
+  detectNextPageUrl,
   extractBody,
+  extractDates,
   extractMarkdown,
   extractPage,
   formatExtractOutput,
@@ -98,6 +107,24 @@ export {
   WEB_EXTRACT_MAX_STRUCTURED,
 } from './extract.ts'
 export type { ExtractedContent, ExtractedLink, FollowedPage, WebExtractArgs, WebExtractOutput } from './extract.ts'
+export {
+  applyWebPaperTool,
+  formatPaperOutput,
+  parsePaperArgs,
+  presentPaperCall,
+  searchAcademic,
+} from './paper.ts'
+export type { AuthorRecord, PaperRecord, WebPaperArgs, WebPaperDeps, WebPaperOutput } from './paper.ts'
+export {
+  applyWebImageTool,
+  executeWebImage,
+  formatImageOutput,
+  parseWebImageArgs,
+  presentImageCall,
+  visionFromEnv,
+  WEB_IMAGE_MAX_OUTPUT_CHARS,
+} from './image.ts'
+export type { WebImageArgs, WebImageDeps, WebImageOutput, WebImageVision } from './image.ts'
 export {
   FETCH_WALL_MESSAGE,
   MAX_FETCH_WALL_NOTICES,
@@ -138,6 +165,10 @@ export interface Config {
   extract?: boolean
   /** Register `web-browser`. Defaults to true; the tool stays hidden while no browser provider is usable. */
   browser?: boolean
+  /** Register `web-image` (image URL OCR with optional vision fallback). Defaults to true. */
+  image?: boolean
+  /** Register `web-paper` (free academic metadata APIs). Defaults to true. */
+  paper?: boolean
   /** Upper bound on sources returned by one `web-search` call. Defaults to 10. */
   searchMaxResults?: number
   /** Upper bound on queries accepted by one `web-search` call. Defaults to 10. */
@@ -180,6 +211,8 @@ export const Config: z<Config> = z.object({
   evidence: z.boolean().default(true),
   extract: z.boolean().default(true),
   browser: z.boolean().default(true),
+  image: z.boolean().default(true),
+  paper: z.boolean().default(true),
   searchMaxResults: z.number().default(WEB_SEARCH_MAX_RESULTS),
   searchMaxQueries: z.number().default(WEB_SEARCH_MAX_QUERIES),
   searchSummaryMaxChars: z.number().default(WEB_SEARCH_SUMMARY_MAX_CHARS),
@@ -257,6 +290,8 @@ export function apply(ctx: Context, config: Config): void {
       resolved.fetchTimeoutMs,
     )
   }
+  if (resolved.image) applyWebImageTool(ctx, resolved.fetchTimeoutMs)
+  if (resolved.paper) applyWebPaperTool(ctx, resolved.fetchTimeoutMs)
   if (resolved.browser) {
     applyWebBrowserTool(
       ctx,

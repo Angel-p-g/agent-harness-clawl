@@ -10,7 +10,7 @@ import { WebError } from '@dsh-mini/web'
 import type { WebFetchBody, WebFetchProvider, WebFetchRequest, WebFetchResult } from '@dsh-mini/web'
 import { deadline, timeoutOf } from '@dsh-mini/timeout'
 import type { Dispatcher, Response } from 'undici'
-import { classifyContentType, decoderForCharset, isSameOrigin, parseCharset, validateFetchUrl } from './policy.ts'
+import { classifyContentType, decodeResponseText, isAllowedRedirect, parseCharset, resolveCookieHeader, validateFetchUrl } from './policy.ts'
 
 /** Resolved provider limits (the plugin's schemastery Config supplies defaults). */
 export interface HttpFetchLimits {
@@ -24,6 +24,8 @@ export interface HttpFetchLimits {
   maxRedirects: number
   /** `User-Agent` header sent on every request. */
   userAgent: string
+  /** Environment variable name for the optional host→Cookie JSON map. */
+  cookieEnv?: string
 }
 
 /** Stable id this provider registers under. */
@@ -113,7 +115,7 @@ export class HttpFetchProvider implements WebFetchProvider {
         let validatedTarget: URL
         try {
           validatedTarget = validateFetchUrl(target.toString())
-          if (!isSameOrigin(validatedTarget, currentUrl)) {
+          if (!isAllowedRedirect(currentUrl, validatedTarget)) {
             throw new WebError(
               `cross-origin redirect to ${validatedTarget.origin} is not followed automatically; retry against that URL directly`,
               'WEB_REDIRECT_BLOCKED',
@@ -135,10 +137,14 @@ export class HttpFetchProvider implements WebFetchProvider {
 
   /** Send one GET, routing through the runner-injected proxy when one is configured. */
   private async requestOnce(url: URL, signal: AbortSignal): Promise<Response> {
-    const headers = {
+    const cookie = url.protocol === 'https:' && this.limits.cookieEnv !== undefined
+      ? resolveCookieHeader(url, process.env[this.limits.cookieEnv])
+      : undefined
+    const headers: Record<string, string> = {
       'user-agent': this.limits.userAgent,
       'accept': 'text/html,application/xhtml+xml,text/*;q=0.9,application/json;q=0.8',
       'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      ...cookie === undefined ? {} : { cookie },
     }
     try {
       // Keep the Node-only transport out of browser-worker startup; a real request loads it here.
@@ -156,32 +162,14 @@ export class HttpFetchProvider implements WebFetchProvider {
   /** Read, byte-cap, classify, and decode the final response body. */
   private async readBody(response: Response, finalUrl: URL, signal: AbortSignal): Promise<WebFetchResult> {
     const contentType = response.headers.get('content-type')
-    const kind = classifyContentType(contentType)
+    const kind = classifyContentType(contentType, finalUrl)
     if (kind === undefined) {
       await response.body?.cancel()
       throw new WebError(`unsupported content type "${contentType ?? 'unknown'}"`, 'WEB_UNSUPPORTED_CONTENT_TYPE')
     }
 
-    // Reject unsupported declarations before reading, releasing the response stream.
-    let decoder: TextDecoder
-    try {
-      decoder = decoderForCharset(parseCharset(contentType))
-    } catch (error: unknown) {
-      await response.body?.cancel()
-      throw error
-    }
     const { bytes, truncatedByBytes } = await this.readCapped(response, signal)
-    let decoded: string
-    try {
-      // Only a real byte-cap truncation permits an incomplete UTF-8 suffix.
-      decoded = decoder.decode(bytes, { stream: decoder.fatal && truncatedByBytes })
-    } catch (error: unknown) {
-      throw new WebError(
-        'response body is not valid UTF-8 for the malformed charset declaration',
-        'WEB_UNSUPPORTED_CONTENT_TYPE',
-        { cause: error },
-      )
-    }
+    const decoded = decodeResponseText(bytes, parseCharset(contentType), truncatedByBytes)
     const truncatedByChars = decoded.length > this.limits.maxBodyChars
     const content = truncatedByChars ? decoded.slice(0, this.limits.maxBodyChars) : decoded
     const body: WebFetchBody = kind === 'html' ? { kind: 'html', content } : { kind: 'text', content }

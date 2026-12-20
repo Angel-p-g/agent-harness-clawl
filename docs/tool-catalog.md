@@ -3,7 +3,7 @@
 当前模型可见工具：`read`、`write`、`edit`、`plan`、`subagent`、`web-search`、`web-evidence`、`web-extract`、`web-fetch`、`web-browser`。全部通过 `ctx.tools.register()` 以 effect 形式注册；schema 同时进入系统提示词。`write` 与 `edit` 复用 `ctx.fs` 的原子写入和字面量编辑能力，契约与 `read` 相同：参数与返回值都经过 JSON Schema 校验，基础设施错误转成工具错误。
 
 web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 `web-search`、
-`web-evidence`、`web-extract`、`web-fetch` 与 `web-browser`。provider 包名仍按
+`web-evidence`、`web-extract`、`web-fetch`、`web-image`、`web-paper` 与 `web-browser`。provider 包名仍按
 `web-<能力>-<厂商>` 组织，例如 `web-search-tavily`、`web-fetch-http`、
 `web-browser-playwright`。
 
@@ -266,13 +266,16 @@ provider 仍会注册但不在默认链里，额度恢复后可在 patch 中加�
 模型可见内容固定为：
 
 ```json
-{"status":"error","message":"正文抓取失败，可能遇到反爬或动态渲染，请尝试更换其他URL或直接告知用户。"}
+{"status":"error","message":"正文抓取失败（空壳页、反爬或动态渲染），请更换其他来源或如实告知用户，不要重复抓取同一 URL。"}
 ```
 
-- 原始正文长度：去掉 `script`/`style` 等非内容元素、HTML 标签、常见实体和空白后不足
-  300 个字符——拦截“请启用 JavaScript”或纯脚本填充的空壳。
-- 渲染后正文长度：HTML 转成 Markdown 后模型实际收到的文本不足 300 个字符——拦截
-  只有 `<head>` 元数据、或转换失败只剩占位符的页面。
+- 原始正文长度：去掉 `script`/`style` 等非内容元素、站点导航/页脚/侧栏与高链接密度菜单块、HTML 标签、常见实体和空白后不足 300 个字符——拦截“请启用 JavaScript”、纯脚本填充或只剩导航栏的空壳。
+- 渲染后正文长度：HTML 转成 Markdown 后模型实际收到的文本不足 300 个字符——拦截只有 `<head>` 元数据、或转换失败只剩占位符的页面。渲染前同样剔除导航、页脚和链接密集菜单，避免导航文字被误算成正文。
+
+抓取链失败时按原因返回中性中文提示，且都明确要求不要重复抓取同一 URL：超时
+（`WEB_FETCH_TIMEOUT_MESSAGE`）、额度/限流（`WEB_FETCH_QUOTA_MESSAGE`）、登录墙/反爬/权限
+（`WEB_FETCH_BLOCKED_MESSAGE`）、正文不足（`WEB_FETCH_EMPTY_CONTENT_MESSAGE`）；其他网络错误
+仍带错误码与降级链各 provider 细节。
 
 通过校验的结果再做粗粒度页面类型识别：`article`、`table`、`login`、`captcha`、
 `error`、`unknown`。判定使用确定性信号——HTTP 状态、密码输入框、验证墙/登录墙短语、
@@ -299,22 +302,31 @@ URL 会记入研究守卫的“不可读来源”，模型可以点名该来源�
 
 首选的 `web-fetch-http`（本机匿名直连，Runner 的 HTTPS 校验观察这条 provider 的请求）：
 
-- 直接向目标 URL 发 GET，不带 Cookie 或登录态；不执行 JavaScript。请求头默认携带
+- 直接向目标 URL 发 GET，默认不带 Cookie 或登录态；不执行 JavaScript。请求头默认携带
   桌面 Chrome 的 `User-Agent`（`Chrome/120`，可用 `userAgent` 配置覆盖）和
   `Accept-Language: zh-CN,zh;q=0.9,en;q=0.8`——多数门户/内容站点对产品型 UA 返回
   反爬空壳，浏览器 UA 可直接读到真实正文。
-- 只跟随同源重定向，最多 5 跳；跨域重定向返回 `WEB_REDIRECT_BLOCKED`，需要模型改用
-  最终 URL 重新调用。
-- 支持 HTML、JSON、XML 和纯文本；二进制、PDF 等返回 `WEB_UNSUPPORTED_CONTENT_TYPE`。
+- 可选 Cookie：配置 `cookieEnv`（默认环境变量名 `DSH_WEB_COOKIES`）指向 JSON 映射
+  `{"zhihu.com":"z_c0=...","weibo.com":"SUB=..."}`；按 HTTPS 目标主机最长后缀匹配发送
+  `Cookie` 请求头，仅在本地运行时读取，不写入日志、工具输出或错误。未配置时保持匿名。
+- 只跟随同源重定向及同主机 `http → https`（80→443）升级，最多 5 跳；跨域重定向返回
+  `WEB_REDIRECT_BLOCKED`，需要模型改用最终 URL 重新调用。
+- 支持 HTML、JSON、XML 和纯文本；残缺或 `application/octet-stream` 的 `.psp`/`.htm`
+  等页面仍按 HTML 解析；二进制、PDF 等返回 `WEB_UNSUPPORTED_CONTENT_TYPE`。
+- 字符集按响应头 `charset` → 文档 `<meta charset>`/XML `encoding` → 严格 UTF-8 → GB18030
+  依次解码，兼容无头 GBK 旧式门户页。
 - 原始响应体上限 5,000,000 字节，解码后正文上限 100,000 字符，超时 30 秒。
 - 非 2xx 响应是结果而不是工具错误，`statusCode` 反映真实状态。
 
 兜底的 `@dsh-mini/web-fetch-jina`（Jina Reader，免 Key 可用）：
 
-- 对 `https://r.jina.ai/<目标URL>` 发一次 GET，带 `Accept: text/plain` 与
-  `X-Return-Format: markdown`；配置了 `JINA_API_KEY` 时附带 Bearer 头，未配置则
-  无 Key 调用（按 IP 限速，约 20 RPM，无月度额度）。
+- 对 `https://r.jina.ai/<目标URL>` 发一次 GET，带 `Accept: text/plain`、
+  `X-Return-Format: markdown` 与 `X-With-Generated-Alt: true`（让阅读器为图片生成 alt
+  描述）；配置了 `JINA_API_KEY` 时附带 Bearer 头，未配置则无 Key 调用（按 IP 限速，
+  约 20 RPM，无月度额度）。
 - 返回的正文已是清洗后的 Markdown，映射为 seam 的 `text` body；沿用输出上限截断。
+- 超时只停止等待并返回 `WEB_FETCH_TIMEOUT`，不中止在途请求，避免经代理的 TLS 连接被
+  中途拆除；调用方主动取消仍会取消请求。
 - 单次尝试、无内部重试：任何失败（限速 429、目标被拒、超时、空正文）都是可降级
   失败，由降级链或最终聚合错误收口，不会诱导模型反复抓同一页。
 
@@ -390,6 +402,8 @@ URL 会记入研究守卫的“不可读来源”，模型可以点名该来源�
   `WebError` 错误码。
 - 单页抓取失败（不可达、正文不足、登录/验证码墙）时，该来源回退到搜索结果的
   `summary` 或 `snippet`，其余来源不受影响；所有来源都没有可用文本时工具报错。
+  摘要回退项标记 `snippetOnly: true`，模型可见文本附 `[未验证：仅搜索摘要，未取得页面正文]`，
+  只能作为线索。
 - 路径带二进制或原始数据扩展名（如 `.pdf`、`.docx`、`.zip`、图片、`.jsonl`、`.csv`），
   或带 `download=true` 等显式下载参数的来源不发起抓取，直接按上一条回退到搜索摘要。
 - 工具要求 search 与 fetch provider 同时就绪；任一侧不可用时在该模型步隐藏。
@@ -441,7 +455,10 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
     "link_filter": { "type": "string" },
     "row_filter": { "type": "string" },
     "follow": { "type": "boolean" },
-    "max_pages": { "type": "integer" }
+    "max_pages": { "type": "integer" },
+    "paginate": { "type": "boolean" },
+    "date_from": { "type": "string" },
+    "date_to": { "type": "string" }
   },
   "required": ["url"],
   "additionalProperties": false
@@ -458,6 +475,11 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
 - `follow: true` 必须同时给出 `link_filter`：只有 URL 或锚文本包含该子串的**同源**
   链接会被依次读取，默认 3 页、上限 5 页；每页只返回标题、状态码和 400 字符可见文本
   摘录。过滤词是运行时参数，不是站点规则，因此每次调用都显式表达“我要哪一类页面”。
+- 主页面、`follow` 页面与分页页面都经过与 `web-fetch` 相同的 300 字有效正文校验。
+- `paginate: true` 会自动识别下一页：`rel="next"`、常见“下一页 / 下页 / Next”锚文本，
+  或 `list15_1.htm → list15_2.htm` 这类数字兄弟链接；最多读取 `max_pages` 页，合并链接
+  与同表头表格行。`date_from`/`date_to`（`YYYY-MM-DD`）用于按日期过滤带日期表格行，并在
+  整页日期全部早于 `date_from` 时提前停止翻页；不会平均消耗预算盲翻。
 - 单页读取失败不会中断整次调用，该页以 `statusCode: 0` 和 `error` 返回；主页读取
   失败则工具报错。
 - 工具在 fetch provider 不可用时隐藏；超时预算由 `tool-web.extractTimeoutMs`
@@ -488,6 +510,30 @@ URL 会记入 `web-fetch` 的会话状态：同一 URL 之后再调用 `web-fetc
 “先枚举再判断”的题目（关系图谱、成员列表、排行榜），能减少一次一页的 `web-fetch`
 往返。`follow` 只读同源页面并受页数上限约束，不做站外爬取。该工具与 `web-fetch`
 使用同一个 fetch 降级链，但不共享“已读 URL”去重状态。
+
+## `web-image`
+
+由 `@dsh-mini/tool-web` 注册（`tool-web.image`，默认开启）。对网页中的图片 URL 先本地
+下载（仅 PNG/JPEG/WebP/GIF，上限 5 MB，软超时 15 秒，不中止在途 TLS 请求），再用
+tesseract.js 本地 OCR（`eng` + `chi_sim`）；OCR 可见字符不足 60 或调用方提供 `prompt`
+时，若配置了视觉模型则回退到视觉识别；本地下载失败且配置了视觉模型时，可把原始 URL 交给
+视觉模型。支持 `DSH_VISION_BASE_URL` + `DSH_VISION_API_KEY`（缺省回退 `OPENAI_API_KEY`）
++ `DSH_VISION_MODEL`，或智谱 `ZHIPU_API_KEY`（默认 `glm-4v-flash`）。同一图片 URL 本会话
+只读一次。返回 `{ url, method: "ocr" | "vision", text, note? }`；未识别到文字且无可用视觉
+模型时返回中性失败提示，严禁重复抓取同一 URL。
+
+参数：`url`（必填）、`prompt`（可选视觉问题）。
+
+## `web-paper`
+
+由 `@dsh-mini/tool-web` 注册（`tool-web.paper`，默认开启）。通过免费学术 API
+OpenAlex、Crossref、Semantic Scholar 查询论文与作者元数据，避免裸抓 ScienceDirect、
+ACM、ResearchGate 等出版页；按 OpenAlex → Crossref → Semantic Scholar 顺序在失败或空结果时
+回退。支持 `query`、`doi`、`author`、`limit`（1–20，默认 5）。`doi` 优先走
+OpenAlex 再 Crossref/S2；`author` 同时返回作者元数据（机构、作品数、被引、h-index、ORCID、
+主页）与论文引用记录，输出严格分节并附“论文条目不等于作者身份信息”说明。可用
+`OPENALEX_MAILTO`（OpenAlex polite pool）与 `SEMANTIC_SCHOLAR_API_KEY`。全部 API 无结果时
+返回中性错误且禁止重复抓同一 URL。
 
 ## 检索进度监控
 
@@ -552,7 +598,8 @@ provider 时工具直接隐藏。
   `{ session, action, url?, durationMs, outcome, errorCode? }` 供观测。
 
 **provider**：基础 bundle 只装配 `@dsh-mini/web-browser-playwright`（Playwright 驱动
-的 Chromium，持久化 profile）。浏览器会话携带登录态，因此不像搜索/抓取那样配置
+的 Chromium，持久化 profile）；配置 `mobile: true` 时使用手机视口（390×844）、移动
+User-Agent 与触控能力，用于需要移动端动态渲染的主页。浏览器会话携带登录态，因此不像搜索/抓取那样配置
 自动降级链；`web.browserProvider` 配置一次，整个会话使用同一个 provider。该包需要
 单独的 Chromium 二进制：`pnpm exec playwright-core install chromium`，或用
 `executablePath` 指向本机 Chrome。未安装时 `ready()` 返回 false，`web-browser` 在

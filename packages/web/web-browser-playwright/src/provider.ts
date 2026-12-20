@@ -32,6 +32,8 @@ export interface PlaywrightBrowserConfig {
   readonly loginPollIntervalMs?: number | undefined
   /** Proxy URL for Chromium; defaults to HTTPS_PROXY/HTTP_PROXY/ALL_PROXY. */
   readonly proxy?: string | undefined
+  /** Use a mobile viewport and mobile User-Agent for mobile/dynamic pages. Defaults to false. */
+  readonly mobile?: boolean | undefined
 }
 
 const DEFAULT_PROFILE_DIR = path.join(homedir(), '.dsh', 'browser')
@@ -63,6 +65,7 @@ interface LaunchOptions {
   readonly headless: boolean
   readonly executablePath?: string
   readonly proxy?: PlaywrightProxy
+  readonly mobile: boolean
 }
 
 /** Chromium proxy launch options, with credentials kept out of the server URL. */
@@ -84,6 +87,7 @@ export interface ResolvedPlaywrightBrowserConfig {
   readonly loginTimeoutMs: number
   readonly loginPollIntervalMs: number
   readonly proxy?: PlaywrightProxy
+  readonly mobile: boolean
 }
 
 /**
@@ -125,7 +129,16 @@ function resolveConfig(config: PlaywrightBrowserConfig): ResolvedPlaywrightBrows
     loginTimeoutMs: config.loginTimeoutMs ?? DEFAULT_LOGIN_TIMEOUT_MS,
     loginPollIntervalMs: config.loginPollIntervalMs ?? DEFAULT_LOGIN_POLL_INTERVAL_MS,
     ...proxy === undefined ? {} : { proxy },
+    mobile: config.mobile ?? false,
   }
+}
+
+const MOBILE_USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+
+function browserContextOptions(mobile: boolean): Record<string, unknown> {
+  return mobile
+    ? { viewport: { width: 390, height: 844 }, userAgent: MOBILE_USER_AGENT, isMobile: true, hasTouch: true }
+    : { viewport: { width: 1280, height: 800 } }
 }
 
 function assertHttpUrl(url: string): URL {
@@ -230,7 +243,7 @@ class PlaywrightBrowserSession implements BrowserSession {
       headless: launch.headless,
       ...launch.executablePath !== undefined ? { executablePath: launch.executablePath } : {},
       ...launch.proxy !== undefined ? { proxy: launch.proxy } : {},
-      viewport: { width: 1280, height: 800 },
+      ...browserContextOptions(launch.mobile),
     })
     const page = context.pages()[0] ?? await context.newPage()
     return new PlaywrightBrowserSession(provider, launch, context, page)
@@ -250,7 +263,7 @@ class PlaywrightBrowserSession implements BrowserSession {
       headless: this.launch.headless,
       ...this.launch.executablePath !== undefined ? { executablePath: this.launch.executablePath } : {},
       ...this.launch.proxy !== undefined ? { proxy: this.launch.proxy } : {},
-      viewport: { width: 1280, height: 800 },
+      ...browserContextOptions(this.launch.mobile),
     })
     this.page = this.context.pages()[0] ?? await this.context.newPage()
   }
@@ -487,6 +500,7 @@ export class PlaywrightBrowserProvider implements BrowserProvider {
       headless: options?.headed === true ? false : config.headless,
       ...config.executablePath !== undefined ? { executablePath: config.executablePath } : {},
       ...config.proxy !== undefined ? { proxy: config.proxy } : {},
+      mobile: config.mobile,
     }
     const session = await PlaywrightBrowserSession.open(this, core, launch)
     this.activeProfiles.add(dir)

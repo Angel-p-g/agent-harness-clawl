@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { ToolExecution } from '@dsh-mini/tools'
+import {
+  executeWebImage,
+  formatImageOutput,
+  parseWebImageArgs,
+  visionFromEnv,
+} from '../packages/web/tool-web/src/image.ts'
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+function pngResponse(): Response {
+  return new Response(new Uint8Array(PNG), { status: 200, headers: { 'content-type': 'image/png' } })
+}
+
+function exec(agent?: object): ToolExecution {
+  return { signal: new AbortController().signal, agent } as unknown as ToolExecution
+}
+
+test('web-image downloads an image and returns sufficient local OCR without calling vision', async () => {
+  let visionCalls = 0
+  const result = await executeWebImage(
+    { url: 'https://img.example/chart.png' },
+    exec({}),
+    {
+      fetch: async () => pngResponse(),
+      ocr: async () => '图表文字与数字 '.repeat(20),
+      vision: async () => { visionCalls += 1; return 'should not be used' },
+    },
+  )
+  assert.equal(result.method, 'ocr')
+  assert.match(result.text, /图表文字/u)
+  assert.equal(visionCalls, 0)
+})
+
+test('web-image uses vision when OCR is thin or a visual prompt is given', async () => {
+  let receivedData = false
+  const thin = await executeWebImage(
+    { url: 'https://img.example/dice.png' },
+    exec(),
+    {
+      fetch: async () => pngResponse(),
+      ocr: async () => '噪声',
+      vision: async (image) => { receivedData = image.data !== undefined; return '骰子总数为 5' },
+    },
+  )
+  assert.equal(thin.method, 'vision')
+  assert.equal(thin.text, '骰子总数为 5')
+  assert.equal(receivedData, true)
+
+  const prompted = await executeWebImage(
+    { url: 'https://img.example/chart.png', prompt: '最高柱是多少？' },
+    exec(),
+    {
+      fetch: async () => pngResponse(),
+      ocr: async () => '1 2 3 '.repeat(50),
+      vision: async (_image, prompt) => `回答：${prompt}`,
+    },
+  )
+  assert.equal(prompted.method, 'vision')
+  assert.match(prompted.text, /最高柱是多少/u)
+})
+
+test('web-image falls back to vision by URL when the local download fails', async () => {
+  let seenUrl = ''
+  const result = await executeWebImage(
+    { url: 'https://img.example/protected.png' },
+    exec(),
+    {
+      fetch: async () => new Response('forbidden', { status: 403 }),
+      ocr: async () => '',
+      vision: async (image) => { seenUrl = image.url; return '远程识别文字' },
+    },
+  )
+  assert.equal(result.method, 'vision')
+  assert.equal(seenUrl, 'https://img.example/protected.png')
+})
+
+test('web-image fails neutrally without vision and refuses duplicate URLs', async () => {
+  await assert.rejects(
+    executeWebImage(
+      { url: 'https://img.example/missing.png' },
+      exec(),
+      { fetch: async () => new Response('not found', { status: 404 }), ocr: async () => '' },
+    ),
+    /不要重复抓取同一 URL/u,
+  )
+  const agent = {}
+  await executeWebImage(
+    { url: 'https://img.example/once.png' },
+    exec(agent),
+    { fetch: async () => pngResponse(), ocr: async () => '有效文字 '.repeat(30) },
+  )
+  await assert.rejects(
+    executeWebImage(
+      { url: 'https://img.example/once.png' },
+      exec(agent),
+      { fetch: async () => pngResponse(), ocr: async () => '有效文字 '.repeat(30) },
+    ),
+    /请勿重复抓取/u,
+  )
+})
+
+test('web-image validates arguments and renders the method header', () => {
+  assert.deepEqual(parseWebImageArgs({ url: ' https://img.example/a.png ' }), { url: 'https://img.example/a.png' })
+  assert.throws(() => parseWebImageArgs({ url: 'file:///etc/passwd' }), /HTTP\(S\)/u)
+  assert.throws(() => parseWebImageArgs({ url: 'https://user:pass@img.example/a.png' }), /credentials/u)
+  const rendered = formatImageOutput({ url: 'https://img.example/a.png', method: 'ocr', text: '文字', note: '可能不完整' })
+  assert.match(rendered, /^External web content/u)
+  assert.match(rendered, /# Image \(ocr\)/u)
+  assert.match(rendered, /可能不完整/u)
+})
+
+test('visionFromEnv uses the explicit route with OPENAI_API_KEY and sends a data URL', async () => {
+  const calls: { url: string; init: RequestInit }[] = []
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), init: init ?? {} })
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: '视觉识别结果' } }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  const vision = visionFromEnv({
+    DSH_VISION_BASE_URL: 'https://gateway.example/v1',
+    DSH_VISION_MODEL: 'default',
+    OPENAI_API_KEY: 'runner-secret',
+  } as NodeJS.ProcessEnv, fetchImpl)
+  assert.ok(vision)
+  const text = await vision({ data: new Uint8Array(PNG), mediaType: 'image/png', url: 'https://img.example/a.png' }, '读图')
+  assert.equal(text, '视觉识别结果')
+  assert.equal(calls[0]?.url, 'https://gateway.example/v1/chat/completions')
+  assert.equal(new Headers(calls[0]?.init.headers).get('authorization'), 'Bearer runner-secret')
+  assert.match(String(calls[0]?.init.body), /data:image\/png;base64,/u)
+  assert.equal(visionFromEnv({} as NodeJS.ProcessEnv, fetchImpl), undefined)
+})

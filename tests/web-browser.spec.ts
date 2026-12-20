@@ -361,11 +361,13 @@ test('the Playwright provider resolves documented defaults', () => {
 
   assert.equal(provider.id, 'playwright')
   assert.equal(config.headless, false)
+  assert.equal(config.mobile, false)
   assert.equal(config.navigationTimeoutMs, 30_000)
   assert.equal(config.snapshotMaxChars, 20_000)
   assert.equal(config.maxSnapshotElements, 80)
   assert.equal(config.loginTimeoutMs, 300_000)
   assert.ok(config.profileDir.endsWith('.dsh/browser'))
+  assert.equal(new PlaywrightBrowserProvider(() => ({ mobile: true })).currentConfig().mobile, true)
 })
 
 test('the seam lists browser providers and selects by configured id', async () => {

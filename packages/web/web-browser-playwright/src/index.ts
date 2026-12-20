@@ -41,6 +41,8 @@ export interface Config {
   loginPollIntervalMs: Volatile<number | undefined>
   /** Proxy URL for Chromium; omitted = HTTPS_PROXY/HTTP_PROXY/ALL_PROXY from the environment. */
   proxy: Volatile<string | undefined>
+  /** Mobile viewport and User-Agent for mobile/dynamic pages. Defaults to false. */
+  mobile: Volatile<boolean | undefined>
 }
 
 export const Config = z.object({
@@ -53,6 +55,7 @@ export const Config = z.object({
   loginTimeoutMs: z.number().volatile(),
   loginPollIntervalMs: z.number().volatile(),
   proxy: z.string().volatile(),
+  mobile: z.boolean().volatile(),
 })
 
 /** Register the provider; effect-scoped, unregistered on plugin dispose. */
@@ -67,6 +70,7 @@ export function apply(ctx: Context, config: Config): void {
     loginTimeoutMs: config.loginTimeoutMs.get(),
     loginPollIntervalMs: config.loginPollIntervalMs.get(),
     proxy: config.proxy.get(),
+    mobile: config.mobile.get(),
   })
   ctx.web.registerBrowserProvider(new PlaywrightBrowserProvider(current))
 }

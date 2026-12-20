@@ -7,6 +7,7 @@ import { SessionId } from '@dsh-mini/session'
 import { bootProfile } from '../apps/cli/src/boot.ts'
 import {
   WEB_FETCH_DUPLICATE_MESSAGE,
+  WEB_FETCH_EMPTY_CONTENT_MESSAGE,
   WEB_FETCH_RETRY_EXHAUSTED_MESSAGE,
 } from '../packages/web/tool-web/src/fetch.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
@@ -156,7 +157,7 @@ test('fails web-fetch when the extracted page text is too short', async () => {
         assert.equal(outcome.isError, true)
         assert.equal(
           outcome.content.filter(block => block.type === 'text').map(block => block.text).join('\n'),
-          '{"status":"error","message":"正文抓取失败，可能遇到反爬或动态渲染，请尝试更换其他URL或直接告知用户。"}',
+          JSON.stringify({ status: 'error', message: WEB_FETCH_EMPTY_CONTENT_MESSAGE }),
         )
       } finally {
         toolSet.dispose()

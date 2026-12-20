@@ -97,7 +97,9 @@ test('falls back to the search summary when a page cannot be fetched', async () 
 
   assert.equal(result.items.length, 1)
   assert.equal(result.items[0]?.url, 'https://a.example/one')
+  assert.equal(result.items[0]?.snippetOnly, true)
   assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
+  assert.match(formatEvidenceOutput(result), /未验证：仅搜索摘要/u)
 })
 
 test('does not fetch binary document URLs and keeps their search summary', async () => {
@@ -157,7 +159,7 @@ test('falls back to the search summary when a page is a login wall', async () =>
   assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
 })
 
-test('allows web-fetch to re-read a URL web-evidence already read', async () => {
+test('rejects web-fetch re-reading a URL web-evidence already read', async () => {
   const tools: ToolDefinition[] = []
   const ctx = {
     systemPrompt: {
@@ -188,9 +190,10 @@ test('allows web-fetch to re-read a URL web-evidence already read', async () => 
   assert.ok(evidence !== undefined && fetch !== undefined)
 
   await evidence.execute({ queries: ['alpha'] }, exec(agent))
-  const result = await fetch.execute({ url: 'https://a.example/one' }, exec(agent)) as WebFetchResult
-  assert.equal(result.url, 'https://a.example/one')
-  assert.equal(result.statusCode, 200)
+  await assert.rejects(
+    fetch.execute({ url: 'https://a.example/one' }, exec(agent)),
+    /请勿重复抓取/u,
+  )
 })
 
 test('rethrows the first search failure when every query fails', async () => {

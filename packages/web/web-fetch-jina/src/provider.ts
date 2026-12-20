@@ -77,7 +77,7 @@ export interface JinaFetchInit {
   method: 'GET'
   redirect: 'follow'
   headers: Record<string, string>
-  signal: AbortSignal
+  signal?: AbortSignal
   dispatcher?: unknown
 }
 
@@ -141,48 +141,58 @@ export class JinaFetchProvider implements WebFetchProvider {
     const headers = {
       accept: 'text/plain',
       'x-return-format': 'markdown',
+      'x-with-generated-alt': 'true',
       'user-agent': USER_AGENT,
       ...(apiKey === undefined ? {} : { authorization: `Bearer ${apiKey}` }),
     }
-    let response: JinaFetchResponse
-    try {
+    // Do not wire the deadline signal into the request: aborting an established
+    // proxied TLS request makes the runner fail the task with an HTTPS error.
+    // The deadline only stops waiting; the request finishes in background.
+    const perform = async (): Promise<WebFetchResult> => {
+      let response: JinaFetchResponse
       if (options.fetch !== undefined) {
         response = await options.fetch(endpoint, {
-          method: 'GET', redirect: 'follow', headers, signal: d.signal,
+          method: 'GET', redirect: 'follow', headers,
+          ...(signal === undefined ? {} : { signal }),
         })
       } else {
         // Keep the Node-only transport out of browser-worker startup; a real request loads it here.
         const { fetch: undiciFetch } = await import('undici')
         const dispatcher = await envProxyDispatcherOnce()
         response = await undiciFetch(endpoint, {
-          method: 'GET', redirect: 'follow', headers, signal: d.signal,
+          method: 'GET', redirect: 'follow', headers,
+          ...(signal === undefined ? {} : { signal }),
           ...(dispatcher === undefined ? {} : { dispatcher }),
         })
       }
+
+      if (!response.ok) {
+        const detail = await readErrorDetail(response)
+        throw httpError(response.status, detail, endpoint)
+      }
+
+      const content = (await response.text()).trim()
+      if (content.length === 0) {
+        throw new WebError(`Jina Reader returned no content for ${target.toString()}`, 'WEB_PROVIDER_ERROR')
+      }
+      const truncated = content.length > options.maxContentChars
+      return {
+        url: target.toString(),
+        statusCode: response.status,
+        body: {
+          kind: 'text',
+          content: truncated ? content.slice(0, options.maxContentChars) : content,
+        },
+        truncated,
+      }
+    }
+    try {
+      return await withinDeadline(perform, d.signal)
     } catch (error: unknown) {
       const aborted = abortError(d.signal, signal, error)
       if (aborted !== undefined) throw aborted
+      if (error instanceof WebError) throw error
       throw endpointError(endpoint, `Jina Reader request failed: ${String(error)}`, error)
-    }
-
-    if (!response.ok) {
-      const detail = await readErrorDetail(response, d.signal, signal)
-      throw httpError(response.status, detail, endpoint)
-    }
-
-    const content = (await response.text()).trim()
-    if (content.length === 0) {
-      throw new WebError(`Jina Reader returned no content for ${target.toString()}`, 'WEB_PROVIDER_ERROR')
-    }
-    const truncated = content.length > options.maxContentChars
-    return {
-      url: target.toString(),
-      statusCode: response.status,
-      body: {
-        kind: 'text',
-        content: truncated ? content.slice(0, options.maxContentChars) : content,
-      },
-      truncated,
     }
   }
 
@@ -240,11 +250,7 @@ function validateFetchUrl(input: string): URL {
 }
 
 /** Read the reader's error message, if the body carries one. */
-async function readErrorDetail(
-  response: JinaFetchResponse,
-  deadlineSignal: AbortSignal,
-  callerSignal: AbortSignal | undefined,
-): Promise<string | undefined> {
+async function readErrorDetail(response: JinaFetchResponse): Promise<string | undefined> {
   try {
     const text = (await response.text()).trim()
     const detail = text.length > 0 ? text : undefined
@@ -252,11 +258,34 @@ async function readErrorDetail(
     return detail.length > MAX_ERROR_DETAIL_CHARS
       ? `${detail.slice(0, MAX_ERROR_DETAIL_CHARS)}…`
       : detail
-  } catch (error: unknown) {
-    const aborted = abortError(deadlineSignal, callerSignal, error)
-    if (aborted !== undefined) throw aborted
+  } catch (_error: unknown) {
     return undefined
   }
+}
+
+/** Await one request until the deadline without cancelling its network request. */
+function withinDeadline<T>(start: () => Promise<T>, deadlineSignal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const finish = (): boolean => {
+      if (settled) return false
+      settled = true
+      deadlineSignal.removeEventListener('abort', onAbort)
+      return true
+    }
+    const onAbort = (): void => {
+      if (finish()) reject(deadlineSignal.reason)
+    }
+    if (deadlineSignal.aborted) {
+      reject(deadlineSignal.reason)
+      return
+    }
+    deadlineSignal.addEventListener('abort', onAbort, { once: true })
+    start().then(
+      (value) => { if (finish()) resolve(value) },
+      (error: unknown) => { if (finish()) reject(error) },
+    )
+  })
 }
 
 /** Build the model-facing error for one non-2xx response. */

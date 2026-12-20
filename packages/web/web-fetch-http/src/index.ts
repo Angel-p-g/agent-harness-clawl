@@ -17,6 +17,7 @@ export {
   LOCAL_FETCH_PROVIDER_ID,
   HttpFetchProvider,
 } from './provider.ts'
+export { resolveCookieHeader } from './policy.ts'
 export type { HttpFetchLimits } from './provider.ts'
 
 /** Default `User-Agent`: a desktop-Chrome string. Most large content sites
@@ -42,6 +43,8 @@ export interface Config {
   maxRedirects?: number
   /** `User-Agent` header sent on every request. */
   userAgent?: string
+  /** Environment variable name holding an optional JSON map of host suffix → Cookie header (HTTPS only). */
+  cookieEnv?: string
 }
 
 export const Config: z<Config> = z.object({
@@ -50,6 +53,7 @@ export const Config: z<Config> = z.object({
   timeoutMs: z.number().default(30_000),
   maxRedirects: z.number().default(5),
   userAgent: z.string().default(DEFAULT_USER_AGENT),
+  cookieEnv: z.string().default('DSH_WEB_COOKIES'),
 })
 
 /** Complete config after schemastery applies every field default. */
@@ -91,6 +95,7 @@ export function apply(ctx: Context, config: Config): void {
     timeoutMs: resolved.timeoutMs,
     maxRedirects: resolved.maxRedirects,
     userAgent: resolved.userAgent,
+    cookieEnv: resolved.cookieEnv,
   }
   ctx.web.registerFetchProvider(new HttpFetchProvider(limits))
 }

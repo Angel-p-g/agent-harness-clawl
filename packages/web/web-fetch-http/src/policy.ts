@@ -66,6 +66,16 @@ export function isSameOrigin(a: URL, b: URL): boolean {
   return a.protocol === b.protocol && a.hostname === b.hostname && a.port === b.port
 }
 
+/** Whether a redirect may be followed: same origin, or an HTTP→HTTPS upgrade of the same host. */
+export function isAllowedRedirect(from: URL, to: URL): boolean {
+  if (isSameOrigin(from, to)) return true
+  if (from.protocol !== 'http:' || to.protocol !== 'https:') return false
+  if (from.hostname !== to.hostname) return false
+  const fromPort = from.port === '' ? '80' : from.port
+  const toPort = to.port === '' ? '443' : to.port
+  return fromPort === '80' && toPort === '443'
+}
+
 /**
  * Classify a response `Content-Type` into a decodable body kind, or `undefined`
  * for an unsupported (e.g. binary) type. `text/html` and `application/xhtml+xml`
@@ -75,11 +85,15 @@ export function isSameOrigin(a: URL, b: URL): boolean {
  *   response carries none (unsupported).
  * @returns the decodable kind, or `undefined` for an unsupported type.
  */
-export function classifyContentType(contentType: string | null): FetchableKind | undefined {
+export function classifyContentType(contentType: string | null, url?: URL): FetchableKind | undefined {
   const mime = (contentType ?? '').replace(/;.*$/s, '').trim().toLowerCase()
   if (mime === 'text/html' || mime === 'application/xhtml+xml') return 'html'
   if (mime.startsWith('text/')) return 'text'
   if (mime === 'application/json' || mime === 'application/xml' || mime.endsWith('+json') || mime.endsWith('+xml')) return 'text'
+  // Legacy portal servers sometimes omit Content-Type or send octet-stream for
+  // server-rendered pages such as .psp; the extension still names HTML.
+  if ((mime === '' || mime === 'application/octet-stream') && url !== undefined
+    && /\.(?:psp|html?|xhtml|shtml)$/iu.test(url.pathname)) return 'html'
   return undefined
 }
 
@@ -122,4 +136,91 @@ function isUtf8Label(label: string): boolean {
     // An unsupported label does not authorize UTF-8 recovery.
     return false
   }
+}
+
+/** Read the charset declared in an HTML/XML head without guessing from body text. */
+export function sniffDocumentCharset(bytes: Uint8Array): string | undefined {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 4096))
+  const meta = /<meta\b[^>]*?charset\s*=\s*["']?\s*([a-zA-Z0-9._-]+)/iu.exec(head)
+  if (meta?.[1] !== undefined) return meta[1].toLowerCase()
+  const xml = /<\?xml\b[^>]*?encoding\s*=\s*["']([a-zA-Z0-9._-]+)["']/iu.exec(head)
+  if (xml?.[1] !== undefined) return xml[1].toLowerCase()
+  return undefined
+}
+
+/**
+ * Decode response bytes using the header charset, then a charset declared by the
+ * document itself, then UTF-8 and GB18030. Legacy Chinese portals often serve
+ * GBK/GB2312 bytes with no charset header; a UTF-8 decoder would otherwise turn
+ * the whole page into replacement characters while still looking non-empty.
+ */
+export function decodeResponseText(
+  bytes: Uint8Array,
+  headerCharset: string | undefined,
+  truncatedByBytes: boolean,
+): string {
+  const sniffed = sniffDocumentCharset(bytes)
+  const labels: string[] = []
+  const add = (label: string | undefined): void => {
+    if (label !== undefined && !labels.includes(label)) labels.push(label)
+  }
+  add(headerCharset)
+  add(sniffed)
+  if (headerCharset === undefined || labels.includes('utf-8') || labels.includes('utf8')) add('utf-8')
+  add('gb18030')
+
+  let firstError: unknown
+  for (const label of labels) {
+    let decoder: TextDecoder
+    try {
+      decoder = decoderForCharset(label)
+    } catch (error: unknown) {
+      firstError ??= error
+      continue
+    }
+    try {
+      if (decoder.encoding === 'utf-8') {
+        // Fatal UTF-8 catches header-less GBK; a byte-cap cut leaves an incomplete tail.
+        const utf8 = new TextDecoder('utf-8', { fatal: true })
+        return utf8.decode(bytes, { stream: truncatedByBytes })
+      }
+      return decoder.decode(bytes)
+    } catch (error: unknown) {
+      firstError ??= error
+    }
+  }
+  if (firstError instanceof WebError) throw firstError
+  throw new WebError(
+    'response body could not be decoded with its declared or detected charset',
+    'WEB_UNSUPPORTED_CONTENT_TYPE',
+    { cause: firstError },
+  )
+}
+
+/**
+ * Pick the most specific host-suffix cookie value from a JSON map in an
+ * environment variable. Malformed JSON or non-string values are ignored, and
+ * values are never logged or copied into errors.
+ */
+export function resolveCookieHeader(url: URL, rawEnv: string | undefined): string | undefined {
+  const raw = rawEnv?.trim()
+  if (raw === undefined || raw === '') return undefined
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { return undefined }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+  const host = url.hostname.toLowerCase()
+  let bestKey = ''
+  let bestValue: string | undefined
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof value !== 'string' || value.trim() === '') continue
+    const suffix = key.trim().toLowerCase().replace(/^\./, '')
+    if (suffix === '') continue
+    if (host === suffix || host.endsWith(`.${suffix}`)) {
+      if (suffix.length > bestKey.length) {
+        bestKey = suffix
+        bestValue = value.trim()
+      }
+    }
+  }
+  return bestValue
 }

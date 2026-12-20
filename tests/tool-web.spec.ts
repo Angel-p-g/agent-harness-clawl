@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Context } from '@dsh-mini/cordis'
 import type { ToolDefinition, ToolRunContext } from '@dsh-mini/tools'
+import { WebError } from '@dsh-mini/web'
 import type { WebFetchResult } from '@dsh-mini/web'
 import {
   applyWebEvidenceTool,
@@ -12,8 +13,12 @@ import {
   fetchBodyTextLength,
   fetchMetaFromResult,
   fetchMetaFromValue,
+  WEB_FETCH_BLOCKED_MESSAGE,
   WEB_FETCH_DUPLICATE_CONTENT_MESSAGE,
   WEB_FETCH_MIN_CONTENT_CHARS,
+  WEB_FETCH_QUOTA_MESSAGE,
+  WEB_FETCH_TIMEOUT_MESSAGE,
+  formatFetchOutput,
 } from '../packages/web/tool-web/src/index.ts'
 
 test('registers the web tools under kebab-case command names', () => {
@@ -142,4 +147,36 @@ test('rejects a different URL that returns already-read content', async () => {
     return true
   })
   await tool.execute({ url: 'https://b.example/two' }, exec({}))
+})
+
+test('strips site navigation and footers from rendered page text and length checks', () => {
+  const html = `<body><nav>${'首页 新闻 体育 财经 娱乐 '.repeat(20)}</nav>`
+    + `<main><article><p>${'真正的正文内容。'.repeat(40)}</p></article></main>`
+    + '<footer>版权所有 联系我们</footer></body>'
+  const rendered = formatFetchOutput(page(html), 20_000)
+  assert.ok(rendered.includes('真正的正文内容'))
+  assert.ok(!rendered.includes('首页 新闻'))
+  assert.ok(!rendered.includes('版权所有'))
+  const shellOnly = `<body><nav>${'首页 菜单 '.repeat(100)}</nav><div id="app"></div></body>`
+  assert.ok(fetchBodyTextLength({ kind: 'html', content: shellOnly }) < WEB_FETCH_MIN_CONTENT_CHARS)
+})
+
+test('maps timeout, quota, and blocked fetch chains to neutral no-retry hints', async () => {
+  const run = async (leaf: WebError): Promise<string> => {
+    const tool = captureFetchTool(async () => {
+      throw new WebError('all fetch providers failed', 'WEB_PROVIDER_ERROR', {
+        cause: new AggregateError([leaf], 'all fetch providers failed'),
+        fallbackable: false,
+      })
+    })
+    try {
+      await tool.execute({ url: 'https://blocked.example/page' }, { signal: new AbortController().signal } as ToolRunContext)
+    } catch (error) {
+      return (error as Error).message
+    }
+    throw new Error('expected fetch to fail')
+  }
+  assert.equal(await run(new WebError('timed out', 'WEB_FETCH_TIMEOUT')), WEB_FETCH_TIMEOUT_MESSAGE)
+  assert.equal(await run(new WebError('Firecrawl error (HTTP 402): credits exhausted', 'WEB_PROVIDER_ERROR')), WEB_FETCH_QUOTA_MESSAGE)
+  assert.equal(await run(new WebError('Jina Reader error (HTTP 403): forbidden', 'WEB_PROVIDER_ERROR')), WEB_FETCH_BLOCKED_MESSAGE)
 })
