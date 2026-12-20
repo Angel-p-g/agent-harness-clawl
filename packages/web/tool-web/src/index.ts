@@ -45,6 +45,7 @@ export {
   classifyFetchPage,
   fetchBodyTextLength,
   fetchCharLimit,
+  fetchStartChar,
   formatFetchOutput,
   parseFetchArgs,
   presentFetchCall,

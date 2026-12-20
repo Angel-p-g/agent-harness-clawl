@@ -245,6 +245,10 @@ provider 仍会注册但不在默认链里，额度恢复后可在 patch 中加�
     "max_chars": {
       "type": "integer",
       "description": "Maximum characters of page text to return (500-5000); defaults to 4000."
+    },
+    "start_char": {
+      "type": "integer",
+      "description": "Zero-based character offset into the rendered page body, used with the start_char value from a truncation footer to continue the same page."
     }
   },
   "required": ["url"],
@@ -299,8 +303,12 @@ provider 仍会注册但不在默认链里，额度恢复后可在 patch 中加�
 这条规则防止模型用搜索摘要补写正文细节。系统提示词同时要求：遇到该失败必须如实告知
 用户，不能从摘要捏造。
 
-同一会话内对已经成功读取正文的 URL 再次 `web-fetch`（含并行批次内的重复）会被工具直接
-拒绝并返回错误 `该网页你已经抓取过，请勿重复抓取，请基于现有信息作答或放弃。`。抓取失败
+同一会话内对已经成功读取正文的 URL 再次从开头 `web-fetch`（含并行批次内的重复）会被工具直接
+拒绝并返回错误 `该网页你已经抓取过，请勿重复抓取，请基于现有信息作答或放弃；如需继续读取被截断的正文，请在相同 URL 上传入页尾提示的 start_char 偏移。`。
+成功结果按请求 URL 缓存在会话状态中；正文超出 `max_chars` 时，页尾会给出下一段的
+`start_char=N` 偏移，模型用同一 URL 和 `start_char=N` 再次调用即可直接从缓存续读，
+不重新请求 provider；偏移超出正文末尾时返回 `start_char 超出正文范围`。只有页尾提示
+是抓取源/输出源被截断、本地已无更多正文时才应更换来源。抓取失败
 的 URL 不会被一次记死：失败后允许再试一次，同一 URL 累计 2 次失败后返回
 `该网页已抓取失败 2 次，已停止重试…`；并行批次内仍在执行的重复调用仍立即拒绝。超时、
 登录墙/反爬或空壳页失败会同时把该域名记入本会话的失败域名集合，之后抓取同一域名下其他
@@ -573,7 +581,8 @@ OpenAlex 再 Crossref/S2；`author` 同时返回作者元数据（机构、作�
 
 每个 turn 最多两条进度提醒（外加一条抓取墙提醒）；`turn/start` 重置计数，`turn/end`
 丢弃状态。通知只影响下一步的提示词，不改变工具结果；硬性的联网调用上限
-（bench 内为 12 次）仍由 bench 入口执行。
+（bench 内最多 16 次）与约 100 秒的联网工具起始截止时间仍由 bench 入口执行，
+为最终回答留出 Runner 约 180 秒硬超时前的余量。
 
 ## `web-browser`
 

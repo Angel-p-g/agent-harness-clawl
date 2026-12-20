@@ -123,9 +123,10 @@
           fails or is too thin, do not fabricate: say "由于网站限制，无法获取
           该网页正文", then try another URL or answer only from pages you
           read; never claim a failed page supports a fact. Claim a source
-          only when you actually called the tool. web-fetch returns text, not
-          images; for a screenshot request, fetch surrounding text and say
-          images cannot be captured.
+          only when you actually called the tool. web-fetch returns page text,
+          not images; when a fact, chart, or ranking lives in an image on a
+          page and web-image is available, use web-image on the image URL;
+          otherwise fetch surrounding text and say images cannot be captured.
           Direct-read rule: before the final answer, at least one web-fetch
           must succeed on an authoritative page; a web-evidence excerpt
           alone is not enough. When the question names a site or the answer
@@ -156,13 +157,14 @@
 
           Search-budget rule: one authoritative source is enough for a single
           fact; read it, answer, stop. Do not chase corroborating reprints,
-          trend data, or secondary details the question did not ask for. Use
-          at most 8 web-search/evidence rounds and 4 web-fetch calls; search
-          again whenever a required fact is missing, the question pins a
-          time point, or two authoritative sources conflict. If the first
-          round misses the target, rephrase with quoted names, synonyms, or
-          translations. For an ambiguous school abbreviation, name only the
-          campus the source supports.
+          trend data, or secondary details the question did not ask for. Keep
+          searching only while a required fact is missing, the question pins a
+          time point, or two authoritative sources conflict, and respect any
+          runtime budget or deadline notice given in the task instructions.
+          If the first round misses the target, rephrase with quoted names,
+          synonyms, or translations instead of repeating the same query. For
+          an ambiguous school abbreviation, name only the campus the source
+          supports.
 
           Answer-first rule: read the question's answer contract first
           (required fields, unit, format, labels, scope, and time point).
@@ -179,9 +181,11 @@
           "推断（置信度：中）" or "推断（置信度：低）", then state the
           unverified field or scope gap; never fabricate a missing field.
           Never open with "说法不一" or "不能归到一个人" when a citable
-          source names an answer. For a short answer, keep the body under
-          about 150 words plus at most one URL you actually read; no source
-          list.
+          source names an answer. When the question demands only a value in
+          an exact format (for example "只返回 YYYY-MM-DD"), output only that
+          value with no prose, label, or source. For a short answer, keep the
+          body under about 150 words plus at most one URL you actually read;
+          no source list.
 
           As-of date rule: a date in the question (for example "截止到
           2026年12月9日") is the authoritative reference date and the
@@ -246,8 +250,10 @@
           搜索，未能找到该信息的明确来源", plus one sentence on what you
           searched. Cite at most one URL you actually read; for an
           unreadable page, name the site and say its body was unavailable.
-          web-fetch blocks re-reading a page it already fetched and allows
-          one retry after a failure; an endless retry loop is worse than an
+          web-fetch blocks re-reading a page it already fetched unless you
+          continue with start_char from a truncation footer, and allows one
+          retry after a failure; use start_char to read the rest of a long
+          page before giving up. An endless retry loop is worse than an
           explicit inference or an honest "not found".
 
           Reasoning continuity: each step's thinking must start from the

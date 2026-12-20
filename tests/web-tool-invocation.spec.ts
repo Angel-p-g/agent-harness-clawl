@@ -360,7 +360,9 @@ test('renders the article body even when the HTML source exceeds the output cap'
 })
 
 test('rejects a second fetch of the same URL within one session', async () => {
+  let requests = 0
   const server = createServer((_request, response) => {
+    requests += 1
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
     response.end(
       '<!doctype html><html><body><h1>Dedup article</h1>'
@@ -405,6 +407,12 @@ test('rejects a second fetch of the same URL within one session', async () => {
           toolSet,
         })
         assert.equal(first.results[0]?.result.isError, false)
+        const firstText = first.results[0]?.result.content
+          .filter(block => block.type === 'text')
+          .map(block => block.text)
+          .join('\n') ?? ''
+        const nextOffset = /start_char=(\d+)/u.exec(firstText)?.[1]
+        assert.ok(nextOffset !== undefined, `expected a continuation offset in: ${firstText}`)
 
         const second = await ctx.tools.execute({
           calls: [call('call_web_fetch_second')],
@@ -419,6 +427,27 @@ test('rejects a second fetch of the same URL within one session', async () => {
           outcome.content.filter(block => block.type === 'text').map(block => block.text).join('\n'),
           `Error: ${WEB_FETCH_DUPLICATE_MESSAGE}`,
         )
+
+        const continued = await ctx.tools.execute({
+          calls: [{
+            type: 'tool-call',
+            id: ToolCallId('call_web_fetch_continue'),
+            name: 'web-fetch',
+            arguments: JSON.stringify({ url, start_char: Number(nextOffset) }),
+          }],
+          signal,
+          agent: handle.agent,
+          toolSet,
+        })
+        const continuedOutcome = continued.results[0]?.result
+        assert.ok(continuedOutcome !== undefined)
+        assert.equal(continuedOutcome.isError, false, 'start_char continues the cached page')
+        assert.equal(requests, 1, 'continuation does not refetch the page')
+        const continuedText = continuedOutcome.content
+          .filter(block => block.type === 'text')
+          .map(block => block.text)
+          .join('\n')
+        assert.ok(!continuedText.includes('# Dedup article'), 'continuation starts after already-read text')
       } finally {
         toolSet.dispose()
       }

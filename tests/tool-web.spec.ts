@@ -13,8 +13,11 @@ import {
   fetchBodyTextLength,
   fetchMetaFromResult,
   fetchMetaFromValue,
+  fetchStartChar,
+  parseFetchArgs,
   WEB_FETCH_BLOCKED_MESSAGE,
   WEB_FETCH_DUPLICATE_CONTENT_MESSAGE,
+  WEB_FETCH_DUPLICATE_MESSAGE,
   WEB_FETCH_MIN_CONTENT_CHARS,
   WEB_FETCH_QUOTA_MESSAGE,
   WEB_FETCH_TIMEOUT_MESSAGE,
@@ -60,6 +63,11 @@ test('registers the web tools under kebab-case command names', () => {
     (fetch?.parameters as { properties?: Record<string, { description?: string }> } | undefined)
       ?.properties?.max_chars?.description ?? '',
     /defaults to 4000/u,
+  )
+  assert.match(
+    (fetch?.parameters as { properties?: Record<string, { description?: string }> } | undefined)
+      ?.properties?.start_char?.description ?? '',
+    /start_char value from a truncation footer/u,
   )
 })
 
@@ -190,6 +198,54 @@ test('rejects a different URL that returns already-read content', async () => {
     return true
   })
   await tool.execute({ url: 'https://b.example/two' }, exec({}))
+})
+
+test('continues a truncated page with start_char from the cached result', async () => {
+  let fetches = 0
+  const content = `OPENING_MARKER${'甲'.repeat(600)}UNIQUE_LATER_MARKER${'乙'.repeat(600)}`
+  const tool = captureFetchTool(async request => {
+    fetches += 1
+    return {
+      url: request.url,
+      statusCode: 200,
+      body: { kind: 'text', content },
+      truncated: false,
+    }
+  })
+  const exec = (agent: object): ToolRunContext => ({ agent, signal: new AbortController().signal }) as unknown as ToolRunContext
+  const agent = {}
+  const url = 'https://long.example/article'
+
+  const first = await tool.execute({ url, max_chars: 800 }, exec(agent)) as WebFetchResult
+  const firstText = formatFetchOutput(first, 800)
+  assert.ok(firstText.length <= 800)
+  const match = /start_char=(\d+)/u.exec(firstText)
+  assert.ok(match !== null, `expected a continuation offset in: ${firstText}`)
+  const offset = Number(match[1])
+  assert.ok(offset > 0)
+  assert.ok(!firstText.includes('UNIQUE_LATER_MARKER'))
+
+  const second = await tool.execute({ url, max_chars: 800, start_char: offset }, exec(agent)) as WebFetchResult
+  assert.equal(fetches, 1, 'continuation serves the cached page instead of refetching')
+  const secondText = formatFetchOutput(second, 800, offset)
+  assert.ok(secondText.includes('UNIQUE_LATER_MARKER'))
+  assert.ok(!secondText.includes('OPENING_MARKER'))
+  assert.ok(secondText.length <= 800)
+
+  await assert.rejects(tool.execute({ url, start_char: content.length + 100 }, exec(agent)), /超出正文范围/u)
+  await assert.rejects(tool.execute({ url }, exec(agent)), (error: unknown) => {
+    assert.equal((error as Error).message, WEB_FETCH_DUPLICATE_MESSAGE)
+    return true
+  })
+})
+
+test('validates start_char arguments and keeps replay offsets bounded', () => {
+  assert.equal(fetchStartChar({ start_char: 42 }), 42)
+  assert.equal(fetchStartChar({ start_char: -1 }), 0)
+  assert.equal(fetchStartChar(undefined), 0)
+  assert.equal(parseFetchArgs({ url: 'https://x.example', start_char: 12 }).startChar, 12)
+  assert.throws(() => parseFetchArgs({ url: 'https://x.example', start_char: -1 }), /start_char/u)
+  assert.throws(() => parseFetchArgs({ url: 'https://x.example', start_char: 1.5 }), /start_char/u)
 })
 
 test('strips site navigation and footers from rendered page text and length checks', () => {

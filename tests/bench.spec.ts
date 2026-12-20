@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { BENCH_MODE_PREAMBLE, attachmentToolDenial, collectOutputs, parseBenchArgs, redact, snapshotTree } from '../apps/cli/src/bench.ts'
+import { BENCH_MODE_PREAMBLE, WEB_CALL_BUDGET, WRAPUP_AFTER_MS, attachmentToolDenial, collectOutputs, parseBenchArgs, redact, snapshotTree, webToolGuardMessage } from '../apps/cli/src/bench.ts'
 import { attachmentImageUrls } from '../apps/cli/src/attachment-ocr.ts'
 
 const projectRoot = resolve(import.meta.dirname, '..')
@@ -28,6 +28,17 @@ test('the bench preamble carries answer-contract and failure-routing rules', () 
   assert.match(BENCH_MODE_PREAMBLE, /推断（置信度：中\/低）/u)
   assert.match(BENCH_MODE_PREAMBLE, /抓取失败先归类再换路径/u)
   assert.match(BENCH_MODE_PREAMBLE, /不要重试同一失败页面或同域名其他页面/u)
+  assert.match(BENCH_MODE_PREAMBLE, /start_char=<偏移>/u)
+  assert.match(BENCH_MODE_PREAMBLE, /图片、榜单图、图表或截图链接改用 web-image/u)
+  assert.match(BENCH_MODE_PREAMBLE, /只返回.*只输出该答案本身/u)
+})
+
+test('the web-tool guard stops new calls early enough for the runner deadline', () => {
+  assert.ok(WRAPUP_AFTER_MS <= 105_000, 'a full provider chain must still fit before the 180 s runner kill')
+  assert.equal(webToolGuardMessage(WRAPUP_AFTER_MS - 1, 0), undefined)
+  assert.match(webToolGuardMessage(WRAPUP_AFTER_MS, 0) ?? '', /已停止接受新的联网工具调用/u)
+  assert.equal(webToolGuardMessage(0, WEB_CALL_BUDGET - 1), undefined)
+  assert.match(webToolGuardMessage(0, WEB_CALL_BUDGET) ?? '', /联网检索预算已用完/u)
 })
 
 test('attachmentImageUrls lists markdown image attachments in prompt order', () => {
