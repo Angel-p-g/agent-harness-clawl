@@ -54,13 +54,17 @@ const DIAG_FILE = 'dsh-diag.jsonl'
 const DEFAULT_BENCH_MODEL = 'default'
 const OUTPUT_PREVIEW_CHARS = 120
 /** The runner kills a task at about 180 s; wrap up early enough to write the result. */
-const WRAPUP_AFTER_MS = 140_000
-const HARD_STOP_AFTER_MS = 165_000
+const WRAPUP_AFTER_MS = 130_000
 /** Worst-case web-tool calls per task; the wrap-up guard keeps cache re-sends bounded. */
 const WEB_CALL_BUDGET = 12
 const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser', 'web-image', 'web-paper'])
 const WEB_BUDGET_MESSAGE = `联网检索预算已用完（最多 ${WEB_CALL_BUDGET} 次）。请立即停止调用工具，基于已经读取到正文的来源给出最终答案；只引用实际读过的链接。`
+const WEB_DEADLINE_MESSAGE = '评测时限即将耗尽：已停止接受新的联网工具调用。请立即基于已经读取到正文的来源给出最终答案；只引用你实际读取过的链接。'
 const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有回复你】评测时限即将耗尽：请立即停止调用工具，基于你已经读取到正文的来源给出最终答案。只引用你实际读取过的链接，未读取正文的链接不要写进答案。即使信息不完整也请直接作答，不要再搜索，不要再调用任何工具。'
+// Never cancel an in-flight proxied LLM stream at the deadline: aborting the
+// TLS request makes the runner kill the task with an HTTPS verification error.
+// Instead the tool guard rejects new web calls once wrap-up starts and the turn
+// finishes normally with whatever the model has already read.
 /** Appended to every bench prompt: parallel batching and answer-once-found cut model rounds. */
 const BENCH_MODE_PREAMBLE = [
   '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。',
@@ -456,6 +460,7 @@ export async function runBench(options: BenchOptions): Promise<number> {
       const attachmentDenial = attachmentToolDenial(execution.name, execution.arguments, attachmentUrls)
       if (attachmentDenial !== undefined) return attachmentDenial
       if (!WEB_TOOL_NAMES.has(execution.name)) return undefined
+      if (Date.now() - start >= WRAPUP_AFTER_MS) return WEB_DEADLINE_MESSAGE
       webCalls++
       return webCalls <= WEB_CALL_BUDGET ? undefined : WEB_BUDGET_MESSAGE
     })
@@ -559,9 +564,6 @@ export async function runBench(options: BenchOptions): Promise<number> {
         source: { kind: 'user' },
       }))
       const elapsed = Date.now() - start
-      const hardStop = setTimeout(() => {
-        if (handle.agent.status !== 'idle') handle.agent.cancel({ kind: 'hook', reason: 'bench deadline' })
-      }, Math.max(10_000, HARD_STOP_AFTER_MS - elapsed))
       const wrapUp = setTimeout(() => {
         if (handle.agent.status === 'idle') return
         handle.agent.steer(createUserMessage({
@@ -575,7 +577,6 @@ export async function runBench(options: BenchOptions): Promise<number> {
         runError = error
       } finally {
         clearTimeout(wrapUp)
-        clearTimeout(hardStop)
       }
       runError ??= failure
     } finally {

@@ -8,6 +8,7 @@ import { bootProfile } from '../apps/cli/src/boot.ts'
 import {
   WEB_FETCH_DUPLICATE_MESSAGE,
   WEB_FETCH_EMPTY_CONTENT_MESSAGE,
+  WEB_FETCH_HOST_RETRY_MESSAGE,
   WEB_FETCH_RETRY_EXHAUSTED_MESSAGE,
 } from '../packages/web/tool-web/src/fetch.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
@@ -535,6 +536,10 @@ test('retries a failed URL once and then refuses further attempts', async () => 
         assert.equal((await fetchOnce(down)).isError, true)
         assert.equal((await fetchOnce(down)).text, `Error: ${WEB_FETCH_RETRY_EXHAUSTED_MESSAGE}`)
         assert.equal(requests.get('/down'), 2, 'the exhausted URL is not requested again')
+
+        const other = `${base}/other`
+        assert.equal((await fetchOnce(other)).text, `Error: ${WEB_FETCH_HOST_RETRY_MESSAGE}`)
+        assert.equal(requests.get('/other'), undefined, 'other URLs on a failed domain are refused locally')
       } finally {
         toolSet.dispose()
       }
