@@ -132,3 +132,47 @@ test('visionAttachmentText throws on a prompt without attachments', async () => 
     /no attachment images/,
   )
 })
+
+test('a transient 5xx on the vision call is retried and succeeds', async () => {
+  const originalFetch = globalThis.fetch
+  let visionAttempts = 0
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/chat/completions')) {
+      visionAttempts += 1
+      return visionAttempts === 1
+        ? new Response('bad gateway', { status: 502 })
+        : visionResponse('图中骰子总数为 5')
+    }
+    return pngResponse()
+  }) as typeof fetch
+  try {
+    const text = await visionAttachmentText(PROMPT, { baseurl: GATEWAY, key: 'test-key', model: 'default' }, () => {})
+    assert.ok(text.includes('图中骰子总数为 5'))
+    assert.equal(visionAttempts, 2, 'exactly one retry')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a 4xx from the vision route is not retried', async () => {
+  const originalFetch = globalThis.fetch
+  let visionAttempts = 0
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/chat/completions')) {
+      visionAttempts += 1
+      return new Response('bad request', { status: 400 })
+    }
+    return pngResponse()
+  }) as typeof fetch
+  try {
+    await assert.rejects(
+      () => visionAttachmentText(PROMPT, { baseurl: GATEWAY, key: 'test-key', model: 'default' }, () => {}),
+      /HTTP 400/,
+    )
+    assert.equal(visionAttempts, 1, 'no retry on a client error')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

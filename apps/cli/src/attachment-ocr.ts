@@ -21,6 +21,9 @@ const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
 const IMAGE_FETCH_TIMEOUT_MS = 20_000
 const VISION_TIMEOUT_MS = 25_000
+/** Gateway 5xx bursts hit the preflight's first model call too; the vision
+ *  read must retry instead of caching a transient failure for the whole task. */
+const VISION_RETRY_DELAYS_MS = [1_000, 2_000] as const
 /** OCR output below this many visible characters triggers the vision pre-pass.
  *  The preflight dice image OCRs to ~35 characters of pure noise, so the bar
  *  must stay well above that; real clue cards transcribe hundreds. */
@@ -124,27 +127,45 @@ async function visionCall(
   options: AttachmentVisionOptions,
 ): Promise<string> {
   const url = `${options.baseurl.replace(/\/+$/u, '')}/chat/completions`
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${options.key}`,
-    },
-    body: JSON.stringify({
-      model: options.model,
-      messages: [{ role: 'user', content }],
-      max_tokens: VISION_MAX_TOKENS,
-      // The gateway's thinking channel can consume the whole budget and leave
-      // the answer empty, or run past the runner's deadline; this task is
-      // transcription and counting, so answer directly.
-      thinking: { type: 'disabled' },
-    }),
-    signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
-  })
-  if (!response.ok) throw new Error(`vision model returned HTTP ${response.status}`)
-  const text = completionText(await response.json())
-  if (text.length === 0) throw new Error('vision model returned no text')
-  return text
+  for (let attempt = 0; ; attempt += 1) {
+    let response: Response
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${options.key}`,
+        },
+        body: JSON.stringify({
+          model: options.model,
+          messages: [{ role: 'user', content }],
+          max_tokens: VISION_MAX_TOKENS,
+          // The gateway's thinking channel can consume the whole budget and leave
+          // the answer empty, or run past the runner's deadline; this task is
+          // transcription and counting, so answer directly.
+          thinking: { type: 'disabled' },
+        }),
+        signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
+      })
+    } catch (error) {
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+      if (timedOut || attempt >= VISION_RETRY_DELAYS_MS.length) throw error
+      await new Promise(resolve => setTimeout(resolve, VISION_RETRY_DELAYS_MS[attempt]))
+      continue
+    }
+    if (!response.ok) {
+      const transient = response.status >= 500 || response.status === 429
+      if (transient && attempt < VISION_RETRY_DELAYS_MS.length) {
+        await response.body?.cancel()
+        await new Promise(resolve => setTimeout(resolve, VISION_RETRY_DELAYS_MS[attempt]))
+        continue
+      }
+      throw new Error(`vision model returned HTTP ${response.status}`)
+    }
+    const text = completionText(await response.json())
+    if (text.length === 0) throw new Error('vision model returned no text')
+    return text
+  }
 }
 
 async function visionImageText(

@@ -343,8 +343,8 @@ export async function runBench(options: BenchOptions): Promise<number> {
     // blocking startup, so the agent starts while the vision read is in flight.
     const needsVision = attachmentImageUrls(options.prompt).length > 0 && !isSufficientOcr(ocrText)
     let visionOutcome: Promise<string> | undefined
-    if (needsVision) {
-      visionOutcome = visionAttachmentText(options.prompt, {
+    const startVision = (): Promise<string> => {
+      const pending = visionAttachmentText(options.prompt, {
         baseurl: options.baseurl,
         key,
         model: options.model,
@@ -352,7 +352,12 @@ export async function runBench(options: BenchOptions): Promise<number> {
         process.stderr.write(`[bench] ${line}\n`)
       })
       // If the agent never calls the tool the rejection must stay handled.
-      visionOutcome.catch(() => undefined)
+      pending.catch(() => undefined)
+      return pending
+    }
+    if (needsVision) {
+      visionOutcome = startVision()
+      let visionRetried = false
       ctx.tools.register(defineTool({
         name: 'attachment-vision',
         description: '读取任务附件图片：用视觉模型转写图片中的全部文字，并逐个描述可数物体（颜色、位置、可见特征，包括被遮挡的）后给出总数。本地 OCR 无法识别附件内容时使用它。',
@@ -364,7 +369,16 @@ export async function runBench(options: BenchOptions): Promise<number> {
         timeoutMs: 60_000,
         isConcurrencySafe: () => true,
         async execute() {
-          return { text: await visionOutcome! }
+          try {
+            return { text: await visionOutcome! }
+          } catch (error) {
+            // The background read may have burned its attempts before the
+            // gateway recovered; give a later tool call one fresh round.
+            if (visionRetried) throw error
+            visionRetried = true
+            visionOutcome = startVision()
+            return { text: await visionOutcome }
+          }
         },
       }))
     }
