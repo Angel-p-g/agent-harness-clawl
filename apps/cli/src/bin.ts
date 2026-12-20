@@ -2,6 +2,7 @@
 /** Executable entry point: parse options, boot the profile, run the TUI. @module */
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
+import { appendFileSync } from 'node:fs'
 import path from 'node:path'
 import chalk from 'chalk'
 import { Marked } from 'marked'
@@ -85,9 +86,51 @@ function selectModel(options: CliOptions): ModelSelection {
   return { provider, model }
 }
 
+/**
+ * Record process lifecycle and heartbeat lines to DSH_DIAG_FILE in bench mode
+ * so a runner-side kill leaves a timestamped trail next to the web events.
+ */
+function installBenchDiagnostics(): void {
+  const file = process.env.DSH_DIAG_FILE
+  if (file === undefined || file.length === 0) return
+  const keyIndex = process.argv.indexOf('--key')
+  const key = keyIndex >= 0 ? process.argv[keyIndex + 1] ?? '' : ''
+  const redact = (text: string): string => key.length === 0 ? text : text.split(key).join('***')
+  const record = (event: string, extra: Record<string, unknown> = {}): void => {
+    try {
+      appendFileSync(file, `${JSON.stringify({ time: new Date().toISOString(), event, ...extra })}\n`)
+    } catch {
+      // Diagnostics must never break the run.
+    }
+  }
+  record('proc-start', { pid: process.pid })
+  setInterval(() => record('proc-alive'), 2_000).unref()
+  process.on('exit', (code) => record('proc-exit', { code }))
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => {
+      record('proc-signal', { signal })
+      process.removeAllListeners(signal)
+      process.kill(process.pid, signal)
+    })
+  }
+  const fatal = (event: string) => (error: unknown): void => {
+    const message = redact(error instanceof Error ? error.message : String(error))
+    record(event, {
+      name: error instanceof Error ? error.name : 'Error',
+      message,
+      stack: redact(error instanceof Error ? error.stack ?? '' : ''),
+    })
+    process.stderr.write(`dsh-mini: ${message}\n`)
+    process.exit(1)
+  }
+  process.on('uncaughtException', fatal('proc-uncaught'))
+  process.on('unhandledRejection', fatal('proc-unhandled-rejection'))
+}
+
 async function main(): Promise<void> {
   const bench = parseBenchArgs(process.argv.slice(2))
   if (bench !== undefined) {
+    installBenchDiagnostics()
     process.exitCode = await runBench(bench)
     return
   }

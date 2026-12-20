@@ -182,33 +182,38 @@ export function extractEvidenceExcerpt(text: string, queries: readonly string[],
   return `${prefix}${truncateWithoutSplittingSurrogatePair(normalized.slice(start, end), budget)}${suffix}`
 }
 
-/** Extensions of binary documents the page-text fetch chain cannot read. */
+/** Extensions of binary or raw-data documents the page-text fetch chain cannot read. */
 const BINARY_DOCUMENT_EXTENSIONS = [
   '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
   '.zip', '.rar', '.7z', '.tar', '.gz',
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico',
   '.mp3', '.mp4', '.mov', '.avi', '.webm', '.wav',
   '.woff', '.woff2', '.ttf', '.otf',
+  '.jsonl', '.ndjson', '.json', '.csv', '.tsv', '.parquet', '.sqlite', '.db',
 ] as const
 
-/** Whether the URL path names a binary document instead of a text page. */
+/** Whether the URL names a binary/data document or an explicit download instead of a text page. */
 function isBinaryDocumentUrl(url: string): boolean {
-  let pathname: string
+  let parsed: URL
   try {
-    pathname = new URL(url).pathname.toLowerCase()
+    parsed = new URL(url)
   } catch (_invalidUrl) {
     return false
   }
-  return BINARY_DOCUMENT_EXTENSIONS.some(extension => pathname.endsWith(extension))
+  const pathname = parsed.pathname.toLowerCase()
+  if (BINARY_DOCUMENT_EXTENSIONS.some(extension => pathname.endsWith(extension))) return true
+  const download = parsed.searchParams.get('download')
+  return download !== null && (download === '' || download === '1' || download.toLowerCase() === 'true')
 }
 
 /**
  * Read every selected page in parallel. A page that cannot be fetched, yields
  * too little text, or is a login/captcha/error wall falls back to the search
  * provider's summary or snippet, so one walled source does not discard the rest
- * of the evidence. Binary document links (PDF and friends) are not fetched:
- * the text fetch chain rejects them anyway, and a direct attempt at some file
- * CDNs trips the runner's HTTPS verification.
+ * of the evidence. Binary, raw-data, and explicit-download links are not
+ * fetched: the text fetch chain rejects them anyway, they are often large or
+ * slow to render, and a direct attempt at some file CDNs trips the runner's
+ * HTTPS verification.
  */
 async function collectEvidence(
   ctx: Context,

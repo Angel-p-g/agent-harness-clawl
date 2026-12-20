@@ -122,6 +122,29 @@ test('does not fetch binary document URLs and keeps their search summary', async
   assert.match(result.items[0]?.excerpt ?? '', /pdf summary/u)
 })
 
+test('does not fetch raw-data or explicit-download URLs and keeps their search summary', async () => {
+  const fetched: string[] = []
+  const sources: WebSearchSource[] = [
+    { url: 'https://data.example/test/metadata.jsonl?download=true', title: 'Data', summary: 'data summary' },
+    { url: 'https://files.example/export?download=true', title: 'Export', summary: 'export summary' },
+    ...SOURCES,
+  ]
+  const { tool } = setup({
+    search: async () => searchResult(sources),
+    fetch: async (url) => {
+      fetched.push(url)
+      return page(url, `${'intro '.repeat(80)}alpha evidence ${'tail '.repeat(80)}`)
+    },
+  })
+
+  const result = await tool.execute({ queries: ['alpha'] }, exec()) as WebEvidenceOutput
+
+  assert.deepEqual(fetched, ['https://a.example/one'])
+  assert.equal(result.items.length, 3)
+  assert.match(result.items[0]?.excerpt ?? '', /data summary/u)
+  assert.match(result.items[1]?.excerpt ?? '', /export summary/u)
+})
+
 test('falls back to the search summary when a page is a login wall', async () => {
   const { tool } = setup({
     search: async () => searchResult([SOURCES[0] as WebSearchSource]),

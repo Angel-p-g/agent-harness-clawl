@@ -217,15 +217,17 @@ function benchPatch(options: BenchOptions): string {
     // Cloud scrapers go first: the runner's HTTPS inspection has aborted
     // tasks when the agent connected directly to some target hosts (file
     // CDNs, douyin, 36kr), while server-side scrapes only touch the provider
-    // API. Direct HTTP remains as a fast fallback for pages the scrapers
-    // cannot read; Jina Reader is the last resort. Search pins Serper with
-    // Tavily as fallback.
+    // API. Tavily is left out of the chain: the only time it was reached in a
+    // run (after Firecrawl timed out), the runner aborted right as the first
+    // Tavily API request started. Jina Reader stays as a cloud fallback, with
+    // direct HTTP last for pages the cloud readers cannot handle. Search pins
+    // Serper.
     id: 'web',
     config: {
       searchProvider: 'serper',
-      searchFallbacks: ['tavily'],
+      searchFallbacks: [],
       fetchProvider: 'firecrawl',
-      fetchFallbacks: ['tavily', 'http', 'jina'],
+      fetchFallbacks: ['jina', 'http'],
     },
   }, {
     // The platform's network inspection drops a share of direct connections
@@ -258,8 +260,11 @@ function benchPatch(options: BenchOptions): string {
     id: 'web-search-tavily',
     config: { apiKeyEnv: 'TAVILY_API_KEY_2', timeoutMs: 10_000 },
   }, {
+    // Slow document scrapes (like Scribd's viewer) need 25 s or more; a
+    // shorter deadline aborts the in-flight proxied request and the runner
+    // has aborted the task right after such aborts.
     id: 'web-fetch-firecrawl',
-    config: { apiKeyEnv: 'FIRECRAWL_API_KEY_2', maxContentChars: 100_000, timeoutMs: 15_000 },
+    config: { apiKeyEnv: 'FIRECRAWL_API_KEY_2', maxContentChars: 100_000, timeoutMs: 45_000 },
   }, {
     id: 'web-fetch-tavily',
     config: { apiKeyEnv: 'TAVILY_API_KEY_2', maxContentChars: 100_000, timeoutMs: 10_000 },
