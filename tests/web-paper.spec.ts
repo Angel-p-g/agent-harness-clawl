@@ -145,6 +145,36 @@ test('query search falls through OpenAlex and Crossref to Semantic Scholar', asy
   assert.equal(result.works[0]?.doi, '10.4000/s2')
 })
 
+test('academic API failures drain response bodies instead of cancelling them', async () => {
+  const responses: { response: Response; isCancelled: () => boolean }[] = []
+  const fetchImpl = (async () => {
+    let cancelled = false
+    let pulls = 0
+    const response = new Response(new ReadableStream({
+      pull(controller) {
+        pulls += 1
+        if (pulls <= 2) controller.enqueue(new Uint8Array([1]))
+        else controller.close()
+      },
+      cancel() {
+        cancelled = true
+      },
+    }), { status: 503 })
+    responses.push({ response, isCancelled: () => cancelled })
+    return response
+  }) as typeof fetch
+
+  await assert.rejects(
+    searchAcademic({ query: 'nothing' }, { fetch: fetchImpl, env: {} as NodeJS.ProcessEnv }),
+    /学术 API 未返回结果.*不要重复抓取同一 URL/u,
+  )
+  assert.equal(responses.length > 0, true)
+  for (const { response, isCancelled } of responses) {
+    assert.equal(isCancelled(), false)
+    assert.equal(response.bodyUsed, true)
+  }
+})
+
 test('all academic API failures produce a neutral no-retry error', async () => {
   const fetchImpl = (async () => new Response('down', { status: 503 })) as typeof fetch
   await assert.rejects(

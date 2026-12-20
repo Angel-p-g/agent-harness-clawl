@@ -205,6 +205,37 @@ test('rejects invalid and oversized URLs before dispatch', async () => {
   assert.equal(calls, 0)
 })
 
+test('times out without aborting the request and drains its late response', async () => {
+  let calls = 0
+  let requestSignal: AbortSignal | null | undefined
+  let lateBody: Response | undefined
+  const late = Promise.withResolvers<Response>()
+  const provider = makeProvider({
+    apiKey: 'tvly-test',
+    timeoutMs: 20,
+    maxRetries: 2,
+    fetch: async (_endpoint, init) => {
+      calls++
+      requestSignal = init.signal
+      return late.promise
+    },
+  })
+
+  await assert.rejects(provider.fetch({ url: 'https://example.com/a' }), (error: unknown) => {
+    assert.ok(error instanceof WebError)
+    assert.equal(error.code, 'WEB_FETCH_TIMEOUT')
+    assert.match(error.message, /timed out after 20ms/u)
+    return true
+  })
+  assert.equal(calls, 1)
+  assert.equal(requestSignal?.aborted ?? false, false)
+
+  lateBody = jsonResponse({ results: [{ url: 'https://example.com/a', raw_content: 'late body' }] })
+  late.resolve(lateBody)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(lateBody.bodyUsed, true)
+})
+
 test('apply registers a ready provider with the expected identity', async () => {
   const ctx = {
     get: () => undefined,

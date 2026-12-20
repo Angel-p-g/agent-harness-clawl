@@ -15,7 +15,7 @@ import { defineTool } from '@dsh-mini/tools'
 import type { GenericCallView, ToolExecution } from '@dsh-mini/tools'
 import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retention'
 import { markPageRead, pageAlreadyRead } from './fetch.ts'
-import { beforeTimeout, SoftTimeoutError } from './timeout.ts'
+import { beforeTimeout, drainResponseBody, SoftTimeoutError } from './timeout.ts'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
 const OCR_LANGUAGES = ['eng', 'chi_sim'] as const
@@ -91,7 +91,7 @@ async function downloadImage(url: string, fetchImpl: typeof fetch, timeoutMs: nu
   const operation = (async () => {
     const response = await fetchImpl(url, { redirect: 'follow' })
     if (!response.ok) {
-      await response.body?.cancel()
+      await drainResponseBody(response)
       throw new Error(`图片下载失败（HTTP ${response.status}）；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
     }
     const buffer = new Uint8Array(await response.arrayBuffer())
@@ -188,7 +188,7 @@ export function visionFromEnv(env: NodeJS.ProcessEnv = process.env, fetchImpl: t
         }),
       })
       if (!response.ok) {
-        await response.body?.cancel()
+        await drainResponseBody(response)
         throw new Error(`视觉模型返回 HTTP ${response.status}`)
       }
       const text = completionText(JSON.parse(await response.text()))

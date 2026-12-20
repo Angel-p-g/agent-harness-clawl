@@ -10,7 +10,7 @@ import type { Context } from '@dsh-mini/cordis'
 import { defineTool } from '@dsh-mini/tools'
 import type { GenericCallView } from '@dsh-mini/tools'
 import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retention'
-import { beforeTimeout } from './timeout.ts'
+import { beforeTimeout, drainResponseBody } from './timeout.ts'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
 const DEFAULT_TIMEOUT_MS = 12_000
@@ -128,7 +128,7 @@ async function fetchJson(
   const operation = (async () => {
     const response = await fetchImpl(url, { method: 'GET', headers: { accept: 'application/json', ...headers } })
     if (!response.ok) {
-      await response.body?.cancel()
+      await drainResponseBody(response)
       throw new Error(`HTTP ${response.status}`)
     }
     return JSON.parse(await response.text()) as unknown

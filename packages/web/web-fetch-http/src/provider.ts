@@ -14,7 +14,7 @@ import { classifyContentType, decodeResponseText, isAllowedRedirect, parseCharse
 
 /** Resolved provider limits (the plugin's schemastery Config supplies defaults). */
 export interface HttpFetchLimits {
-  /** Maximum response body size in bytes (read is aborted past this). */
+  /** Maximum response body size in bytes (bytes past this are drained and discarded). */
   maxResponseBytes: number
   /** Maximum decoded body length in characters (truncated past this). */
   maxBodyChars: number
@@ -82,14 +82,14 @@ export class HttpFetchProvider implements WebFetchProvider {
   async fetch(request: WebFetchRequest, signal?: AbortSignal): Promise<WebFetchResult> {
     if (signal?.aborted) throw new WebError('web fetch aborted', 'WEB_ABORTED')
 
-    // One signal stops both the request and body read. The deadline's TimeoutReason later
-    // distinguishes this provider's timeout from caller or outer-deadline cancellation.
+    // The deadline stops waiting without aborting the proxied TLS request:
+    // aborting it has made the runner reject the task with an HTTPS error.
     using d = deadline(signal, this.limits.timeoutMs, 'WEB_FETCH_TIMEOUT')
-    return await this.followAndRead(request.url, d.signal)
+    return await withinDeadline(() => this.followAndRead(request.url, signal), d.signal)
   }
 
   /** Follow same-origin redirects up to the hop cap, then read the final response. */
-  private async followAndRead(initialUrl: string, signal: AbortSignal): Promise<WebFetchResult> {
+  private async followAndRead(initialUrl: string, signal: AbortSignal | undefined): Promise<WebFetchResult> {
     let currentUrl = validateFetchUrl(initialUrl)
     let redirectsFollowed = 0
 
@@ -98,14 +98,14 @@ export class HttpFetchProvider implements WebFetchProvider {
       if (isRedirectStatus(response.status)) {
         // Enforce the redirect budget before validating the next hop.
         if (redirectsFollowed >= this.limits.maxRedirects) {
-          await response.body?.cancel()
+          await drainResponse(response)
           throw new WebError(`exceeded the maximum of ${this.limits.maxRedirects} redirects`, 'WEB_REDIRECT_BLOCKED')
         }
         const location = response.headers.get('location')
         if (location === null) {
-          // A redirect status with no Location is not a usable resource. Cancel
-          // the (possibly streaming) body before throwing so no socket leaks.
-          await response.body?.cancel()
+          // A redirect status with no Location is not a usable resource. Drain
+          // the body before throwing instead of cancelling the TLS stream.
+          await drainResponse(response)
           throw new WebError(`redirect response (HTTP ${response.status}) without a Location header`, 'WEB_PROVIDER_ERROR')
         }
         const target = resolveRedirect(location, currentUrl)
@@ -122,10 +122,10 @@ export class HttpFetchProvider implements WebFetchProvider {
             )
           }
         } catch (error: unknown) {
-          await response.body?.cancel()
+          await drainResponse(response)
           throw error
         }
-        await response.body?.cancel()
+        await drainResponse(response)
         currentUrl = validatedTarget
         redirectsFollowed++
         continue
@@ -136,7 +136,7 @@ export class HttpFetchProvider implements WebFetchProvider {
   }
 
   /** Send one GET, routing through the runner-injected proxy when one is configured. */
-  private async requestOnce(url: URL, signal: AbortSignal): Promise<Response> {
+  private async requestOnce(url: URL, signal: AbortSignal | undefined): Promise<Response> {
     const cookie = url.protocol === 'https:' && this.limits.cookieEnv !== undefined
       ? resolveCookieHeader(url, process.env[this.limits.cookieEnv])
       : undefined
@@ -151,7 +151,7 @@ export class HttpFetchProvider implements WebFetchProvider {
       const { fetch } = await import('undici')
       const dispatcher = await envProxyDispatcherOnce()
       return await fetch(url, {
-        method: 'GET', redirect: 'manual', headers, signal,
+        method: 'GET', redirect: 'manual', headers,
         ...(dispatcher === undefined ? {} : { dispatcher }),
       })
     } catch (error: unknown) {
@@ -160,11 +160,11 @@ export class HttpFetchProvider implements WebFetchProvider {
   }
 
   /** Read, byte-cap, classify, and decode the final response body. */
-  private async readBody(response: Response, finalUrl: URL, signal: AbortSignal): Promise<WebFetchResult> {
+  private async readBody(response: Response, finalUrl: URL, signal: AbortSignal | undefined): Promise<WebFetchResult> {
     const contentType = response.headers.get('content-type')
     const kind = classifyContentType(contentType, finalUrl)
     if (kind === undefined) {
-      await response.body?.cancel()
+      await drainResponse(response)
       throw new WebError(`unsupported content type "${contentType ?? 'unknown'}"`, 'WEB_UNSUPPORTED_CONTENT_TYPE')
     }
 
@@ -188,12 +188,12 @@ export class HttpFetchProvider implements WebFetchProvider {
    * past the cap is cut short (`truncatedByBytes`) rather than rejected, so a
    * server that under-reports still yields a bounded usable body.
    */
-  private async readCapped(response: Response, signal: AbortSignal): Promise<{ bytes: Uint8Array; truncatedByBytes: boolean }> {
+  private async readCapped(response: Response, signal: AbortSignal | undefined): Promise<{ bytes: Uint8Array; truncatedByBytes: boolean }> {
     const declared = response.headers.get('content-length')
     if (declared !== null) {
       const length = Number(declared)
       if (Number.isFinite(length) && length > this.limits.maxResponseBytes) {
-        await response.body?.cancel()
+        await drainResponse(response)
         throw new WebError(`response exceeds the maximum of ${this.limits.maxResponseBytes} bytes`, 'WEB_FETCH_TOO_LARGE')
       }
     }
@@ -204,12 +204,14 @@ export class HttpFetchProvider implements WebFetchProvider {
     const chunks: Uint8Array[] = []
     let total = 0
     let truncatedByBytes = false
+    let delegatedDrain = false
     // Undici exposes response chunks as `any`; Fetch guarantees body chunks are Uint8Array.
     const reader = response.body.getReader() as ReadableStreamDefaultReader<Uint8Array>
     try {
       for (;;) {
         const { done, value } = await reader.read()
         if (done) break
+        if (truncatedByBytes) continue
         const remaining = this.limits.maxResponseBytes - total
         // Only DROPPED bytes count as truncation: a chunk that exactly fills the
         // remaining capacity keeps all its bytes and we read on to observe EOF,
@@ -218,6 +220,10 @@ export class HttpFetchProvider implements WebFetchProvider {
           chunks.push(value.subarray(0, remaining))
           total += remaining
           truncatedByBytes = true
+          // Return the capped body now while draining the rest in background;
+          // cancelling the stream would abort the proxied TLS connection.
+          void drainReader(reader)
+          delegatedDrain = true
           break
         }
         chunks.push(value)
@@ -227,11 +233,7 @@ export class HttpFetchProvider implements WebFetchProvider {
       /* v8 ignore next -- mid-stream read fault needs a network drop after headers; translate path covered by request-phase tests. */
       throw translateAbortOrNetwork(error, signal)
     } finally {
-      /* v8 ignore next 4 -- cancel() after a completed/broken read settles without rejecting; unobserved best-effort cleanup. */
-      await reader.cancel().catch(() => {
-        // Cancel after a successful read (or after we broke past the cap) is
-        // best-effort cleanup; the bytes we need are already collected.
-      })
+      if (!delegatedDrain) reader.releaseLock()
     }
 
     const bytes = new Uint8Array(total)
@@ -242,6 +244,74 @@ export class HttpFetchProvider implements WebFetchProvider {
     }
     return { bytes, truncatedByBytes }
   }
+}
+
+/** Discard a response body without cancelling its proxied TLS stream. */
+async function drainResponse(response: Response): Promise<void> {
+  const reader = response.body?.getReader()
+  if (reader === undefined) return
+  await drainReader(reader)
+}
+
+async function drainReader(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+  try {
+    for (;;) {
+      const { done } = await reader.read()
+      if (done) break
+    }
+  } catch {
+    // Already closed or errored; never cancel.
+  } finally {
+    reader.releaseLock()
+  }
+}
+
+/**
+ * Await one attempt until the deadline without cancelling its network request.
+ * A late attempt keeps reading in the background so the TLS stream closes cleanly.
+ */
+function withinDeadline<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const onAbort = (): void => {
+      if (settled) return
+      settled = true
+      const timeout = timeoutOf(signal, 'WEB_FETCH_TIMEOUT')
+      reject(timeout !== undefined
+        ? new WebError(`web fetch timed out after ${timeout.timeoutMs}ms`, 'WEB_FETCH_TIMEOUT')
+        : new WebError('web fetch aborted', 'WEB_ABORTED'))
+    }
+    if (signal.aborted) {
+      onAbort()
+      return
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    let operation: Promise<T>
+    try {
+      operation = start()
+    } catch (error: unknown) {
+      if (!settled) {
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      }
+      return
+    }
+    operation.then(
+      (value) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error: unknown) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
 }
 
 /** HTTP redirect status codes that carry a `Location`. */
@@ -269,9 +339,9 @@ function resolveRedirect(location: string, base: URL): URL {
  * nesting — is `WEB_ABORTED`; a throw with the signal NOT aborted is a
  * transport/network failure (`WEB_PROVIDER_ERROR`).
  */
-function translateAbortOrNetwork(error: unknown, signal: AbortSignal): WebError {
-  const timeout = timeoutOf(signal, 'WEB_FETCH_TIMEOUT')
+function translateAbortOrNetwork(error: unknown, signal: AbortSignal | undefined): WebError {
+  const timeout = signal === undefined ? undefined : timeoutOf(signal, 'WEB_FETCH_TIMEOUT')
   if (timeout !== undefined) return new WebError('web fetch timed out', 'WEB_FETCH_TIMEOUT', { cause: timeout })
-  if (signal.aborted) return new WebError('web fetch aborted', 'WEB_ABORTED', { cause: error })
+  if (signal?.aborted === true) return new WebError('web fetch aborted', 'WEB_ABORTED', { cause: error })
   return new WebError(`web fetch failed: ${String(error)}`, 'WEB_PROVIDER_ERROR', { cause: error })
 }

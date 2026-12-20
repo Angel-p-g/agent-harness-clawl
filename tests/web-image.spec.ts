@@ -65,6 +65,33 @@ test('web-image uses vision when OCR is thin or a visual prompt is given', async
   assert.match(prompted.text, /最高柱是多少/u)
 })
 
+test('web-image drains a non-OK response body instead of cancelling it', async () => {
+  let cancelled = false
+  let pulls = 0
+  const response = new Response(new ReadableStream({
+    pull(controller) {
+      pulls += 1
+      if (pulls <= 2) controller.enqueue(new Uint8Array([1]))
+      else controller.close()
+    },
+    cancel() {
+      cancelled = true
+    },
+  }), { status: 404 })
+
+  await assert.rejects(
+    executeWebImage(
+      { url: 'https://img.example/missing.png' },
+      exec(),
+      { fetch: async () => response, ocr: async () => '' },
+    ),
+    /不要重复抓取同一 URL/u,
+  )
+  assert.equal(cancelled, false)
+  assert.equal(response.bodyUsed, true)
+  assert.equal(pulls, 3)
+})
+
 test('web-image falls back to vision by URL when the local download fails', async () => {
   let seenUrl = ''
   const result = await executeWebImage(

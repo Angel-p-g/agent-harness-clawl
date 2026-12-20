@@ -145,23 +145,19 @@ export class TavilySearchProvider implements WebSearchProvider {
     for (let attempt = 0; attempt < attempts; attempt++) {
       throwIfAborted(d.signal, signal)
 
-      let response: Response
+      let outcome: TavilySearchAttempt
       try {
-        response = await fetchImpl(endpoint, {
-          method: 'POST',
-          redirect: 'error',
-          headers: {
-            authorization: `Bearer ${apiKey}`,
-            'content-type': 'application/json',
-            accept: 'application/json',
-            'user-agent': USER_AGENT,
-          },
-          body: payload,
-          signal: d.signal,
-        })
+        // Do not wire the deadline signal into the network request: aborting an
+        // established proxied TLS request has made the runner abort the task.
+        // The deadline only stops waiting; the request finishes in background.
+        outcome = await withinDeadline(
+          () => requestSearch(fetchImpl, endpoint, payload, apiKey, signal),
+          d.signal,
+        )
       } catch (error: unknown) {
         const aborted = abortError(d.signal, signal, error)
         if (aborted !== undefined) throw aborted
+        if (error instanceof WebError) throw error
         if (attempt + 1 < attempts) {
           await waitBeforeRetry(sleep, backoffMs(attempt), d.signal, signal)
           continue
@@ -169,13 +165,10 @@ export class TavilySearchProvider implements WebSearchProvider {
         throw endpointError(endpoint, `Tavily Search API request failed: ${String(error)}`, error)
       }
 
-      if (response.ok) {
+      if (outcome.kind === 'ok') {
         try {
-          const parsed = await response.json() as TavilySearchResponse
-          return mapTavilySearchResponse(parsed)
+          return mapTavilySearchResponse(outcome.parsed)
         } catch (error: unknown) {
-          const aborted = abortError(d.signal, signal, error)
-          if (aborted !== undefined) throw aborted
           if (error instanceof WebError) throw error
           throw endpointError(
             endpoint,
@@ -185,10 +178,9 @@ export class TavilySearchProvider implements WebSearchProvider {
         }
       }
 
-      const status = response.status
-      const detail = await readErrorDetail(response, d.signal, signal)
+      const { status, detail, retryAfter } = outcome
       if (isRetryableStatus(status) && attempt + 1 < attempts) {
-        await waitBeforeRetry(sleep, retryAfterMs(response) ?? backoffMs(attempt), d.signal, signal)
+        await waitBeforeRetry(sleep, retryAfter ?? backoffMs(attempt), d.signal, signal)
         continue
       }
       throw httpError(status, detail, endpoint)
@@ -310,10 +302,92 @@ function retryAfterMs(response: Response): number | undefined {
   return Math.min(Math.max(0, date - Date.now()), RETRY_AFTER_MAX_MS)
 }
 
+type TavilySearchAttempt =
+  | { kind: 'ok'; parsed: TavilySearchResponse }
+  | { kind: 'http'; status: number; detail: string | undefined; retryAfter: number | undefined }
+
+async function requestSearch(
+  fetchImpl: TavilySearchFetch,
+  endpoint: string,
+  payload: string,
+  apiKey: string,
+  callerSignal: AbortSignal | undefined,
+): Promise<TavilySearchAttempt> {
+  const response = await fetchImpl(endpoint, {
+    method: 'POST',
+    redirect: 'error',
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'user-agent': USER_AGENT,
+    },
+    body: payload,
+    ...callerSignal === undefined ? {} : { signal: callerSignal },
+  })
+
+  if (response.ok) {
+    let parsed: TavilySearchResponse
+    try {
+      parsed = await response.json() as TavilySearchResponse
+    } catch (error: unknown) {
+      if (callerSignal?.aborted === true) throw error
+      throw endpointError(
+        endpoint,
+        'Tavily Search API returned an unprocessable response body',
+        error,
+      )
+    }
+    return { kind: 'ok', parsed }
+  }
+
+  const status = response.status
+  const retryAfter = retryAfterMs(response)
+  const detail = await readErrorDetail(response, callerSignal)
+  return { kind: 'http', status, detail, retryAfter }
+}
+
+/**
+ * Await one attempt until the deadline without cancelling its network request.
+ * A late attempt keeps reading its response in the background so the TLS
+ * connection ends cleanly; its settlement is observed and never rejected unhandled.
+ */
+function withinDeadline<T>(start: () => Promise<T>, deadlineSignal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const onAbort = (): void => {
+      if (settled) return
+      settled = true
+      reject(deadlineSignal.reason)
+    }
+    if (deadlineSignal.aborted) {
+      onAbort()
+      return
+    }
+    deadlineSignal.addEventListener('abort', onAbort, { once: true })
+    const settle = (action: () => void): void => {
+      if (settled) return
+      settled = true
+      deadlineSignal.removeEventListener('abort', onAbort)
+      action()
+    }
+    let operation: Promise<T>
+    try {
+      operation = start()
+    } catch (error: unknown) {
+      settle(() => { reject(error) })
+      return
+    }
+    operation.then(
+      (value) => { settle(() => { resolve(value) }) },
+      (error: unknown) => { settle(() => { reject(error) }) },
+    )
+  })
+}
+
 /** Read the API's error message, if the body carries one. */
 async function readErrorDetail(
   response: Response,
-  deadlineSignal: AbortSignal,
   callerSignal: AbortSignal | undefined,
 ): Promise<string | undefined> {
   try {
@@ -324,8 +398,9 @@ async function readErrorDetail(
       ? `${detail.slice(0, MAX_ERROR_DETAIL_CHARS)}…`
       : detail
   } catch (error: unknown) {
-    const aborted = abortError(deadlineSignal, callerSignal, error)
-    if (aborted !== undefined) throw aborted
+    if (callerSignal?.aborted === true) {
+      throw new WebError('Tavily search aborted', 'WEB_ABORTED', { cause: callerSignal.reason })
+    }
     return undefined
   }
 }
