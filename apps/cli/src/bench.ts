@@ -10,6 +10,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { appendFileSync } from 'node:fs'
 import { mkdtemp, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -105,6 +106,32 @@ export function parseBenchArgs(argv: readonly string[]): BenchOptions | undefine
   }
   if (baseurl === undefined || key === undefined || prompt === undefined) return undefined
   return { baseurl, key, prompt, model: process.env.DSH_BENCH_MODEL ?? DEFAULT_BENCH_MODEL }
+}
+
+/** Input preview characters for tool diagnostics. */
+const TOOL_DIAG_PREVIEW_CHARS = 300
+
+/** Append one incremental diagnostic line when the wrapper provides a log path. */
+function diagBench(event: Record<string, unknown>): void {
+  const file = process.env.DSH_DIAG_FILE
+  if (file === undefined || file.length === 0) return
+  try {
+    appendFileSync(file, `${JSON.stringify({ time: new Date().toISOString(), ...event })}\n`)
+  } catch {
+    // Diagnostics must never break the task path.
+  }
+}
+
+/**
+ * Tools allowed a URL equal to a task attachment image URL. Those images are
+ * already fetched/OCR'd at startup or handled by attachment-vision; letting a
+ * web tool fetch them again repeats the slow vision round trip in preflight.
+ */
+export function attachmentToolDenial(tool: string, args: unknown, attachmentUrls: ReadonlySet<string>): string | undefined {
+  if (!WEB_TOOL_NAMES.has(tool)) return undefined
+  const url = (args as { url?: unknown } | null | undefined)?.url
+  if (typeof url !== 'string' || !attachmentUrls.has(url.trim())) return undefined
+  return '该 URL 是任务附件图片，已由本地 OCR 或 attachment-vision 处理；不要再用网页/图片工具重复读取同一附件，请基于已有结果或网页检索继续作答。'
 }
 
 /** Remove the per-task credential from text bound for logs, traces, or stdout. */
@@ -349,6 +376,7 @@ export async function runBench(options: BenchOptions): Promise<number> {
     process.stderr.write(`[bench] ${line}\n`)
   }
   const imageUrls = attachmentImageUrls(options.prompt)
+  const attachmentUrls = new Set(imageUrls)
   // One download shared by startup OCR and the attachment-vision tool: a
   // second fetch to the signed image URL hung once and its 20 s abort tripped
   // the runner's HTTPS verification.
@@ -409,7 +437,10 @@ export async function runBench(options: BenchOptions): Promise<number> {
             // A timeout means the gateway is already slow; waiting a second
             // full timeout would consume the 60 s preflight budget before the
             // web fallback can run. Only upstream errors get a fresh round.
-            if (visionRetried || isAttachmentTimeout(error)) throw error
+            if (isAttachmentTimeout(error)) {
+              throw new Error('附件视觉识别请求超时；请勿重复调用图片工具读取同一附件，立即基于已有结果或网页检索作答。')
+            }
+            if (visionRetried) throw error
             visionRetried = true
             visionOutcome = startVision()
             return { text: await visionOutcome }
@@ -419,6 +450,8 @@ export async function runBench(options: BenchOptions): Promise<number> {
     }
     let webCalls = 0
     ctx.tools.guard((execution) => {
+      const attachmentDenial = attachmentToolDenial(execution.name, execution.arguments, attachmentUrls)
+      if (attachmentDenial !== undefined) return attachmentDenial
       if (!WEB_TOOL_NAMES.has(execution.name)) return undefined
       webCalls++
       return webCalls <= WEB_CALL_BUDGET ? undefined : WEB_BUDGET_MESSAGE
@@ -464,6 +497,11 @@ export async function runBench(options: BenchOptions): Promise<number> {
           if (process.env.DSH_BENCH_DEBUG === '1') {
             process.stderr.write(`[bench] tool-call ${event.data.name} ${redact(JSON.stringify(args), key)}\n`)
           }
+          diagBench({
+            event: 'tool-start',
+            name: event.data.name,
+            args: redact(JSON.stringify(args), key).slice(0, TOOL_DIAG_PREVIEW_CHARS),
+          })
           const record: TraceRecord = {
             seq: records.length,
             turn,
@@ -484,6 +522,11 @@ export async function runBench(options: BenchOptions): Promise<number> {
             process.stderr.write(`[bench] tool-result ${redact(text, key).slice(0, 1200)}\n`)
           }
           const record = pending.get(callId)
+          diagBench({
+            event: 'tool-end',
+            name: record?.name ?? 'unknown',
+            ...(record === undefined ? {} : { ms: Date.now() - record.time }),
+          })
           if (record !== undefined) {
             record.result = text
             pending.delete(callId)

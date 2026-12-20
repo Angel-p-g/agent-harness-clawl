@@ -131,8 +131,11 @@ async function main(): Promise<void> {
   const bench = parseBenchArgs(process.argv.slice(2))
   if (bench !== undefined) {
     installBenchDiagnostics()
-    process.exitCode = await runBench(bench)
-    return
+    const code = await runBench(bench)
+    // A soft-timed-out vision request can stay in flight without keeping the
+    // task alive; flush the result block before forcing the event loop closed.
+    await new Promise<void>((resolve) => { process.stdout.write('', () => resolve()) })
+    process.exit(code)
   }
   const options = parseArgs(process.argv.slice(2))
   if (options.help) {

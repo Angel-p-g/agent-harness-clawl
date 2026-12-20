@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { collectOutputs, parseBenchArgs, redact, snapshotTree } from '../apps/cli/src/bench.ts'
+import { attachmentToolDenial, collectOutputs, parseBenchArgs, redact, snapshotTree } from '../apps/cli/src/bench.ts'
 import { attachmentImageUrls } from '../apps/cli/src/attachment-ocr.ts'
 
 const projectRoot = resolve(import.meta.dirname, '..')
@@ -40,6 +40,16 @@ test('parseBenchArgs leaves ordinary CLI runs alone', () => {
     () => parseBenchArgs(['--baseurl', 'http://x/v1', '--key', 'k', 'prompt', 'q', '--verbose']),
     /does not accept/u,
   )
+})
+
+test('attachmentToolDenial blocks web tools from re-reading attachment image URLs', () => {
+  const attachments = new Set(['https://host/a.png?ticket=x'])
+  assert.match(
+    attachmentToolDenial('web-image', { url: 'https://host/a.png?ticket=x' }, attachments) ?? '',
+    /任务附件图片/u,
+  )
+  assert.equal(attachmentToolDenial('web-image', { url: 'https://host/b.png' }, attachments), undefined)
+  assert.equal(attachmentToolDenial('web-search', { queries: ['x'] }, attachments), undefined)
 })
 
 test('redact removes the per-task credential from every artifact', () => {
