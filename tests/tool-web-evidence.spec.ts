@@ -159,8 +159,9 @@ test('falls back to the search summary when a page is a login wall', async () =>
   assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
 })
 
-test('rejects web-fetch re-reading a URL web-evidence already read', async () => {
+test('serves a URL web-evidence read once from cache, then rejects re-reading it', async () => {
   const tools: ToolDefinition[] = []
+  let fetchCalls = 0
   const ctx = {
     systemPrompt: {
       getSectionOrder: () => 0,
@@ -175,8 +176,10 @@ test('rejects web-fetch re-reading a URL web-evidence already read', async () =>
     },
     web: {
       search: async () => searchResult([SOURCES[0] as WebSearchSource]),
-      fetch: async (request: { url: string }) =>
-        page(request.url, `${'alpha evidence '.repeat(40)}tail`),
+      fetch: async (request: { url: string }) => {
+        fetchCalls += 1
+        return page(request.url, `${'alpha evidence '.repeat(40)}tail`)
+      },
       searchReady: async () => true,
       fetchReady: async () => true,
     },
@@ -190,6 +193,10 @@ test('rejects web-fetch re-reading a URL web-evidence already read', async () =>
   assert.ok(evidence !== undefined && fetch !== undefined)
 
   await evidence.execute({ queries: ['alpha'] }, exec(agent))
+  assert.equal(fetchCalls, 1)
+  const cached = await fetch.execute({ url: 'https://a.example/one#section' }, exec(agent))
+  assert.ok(cached !== undefined)
+  assert.equal(fetchCalls, 1, 'cached evidence body must not hit the network again')
   await assert.rejects(
     fetch.execute({ url: 'https://a.example/one' }, exec(agent)),
     /请勿重复抓取/u,

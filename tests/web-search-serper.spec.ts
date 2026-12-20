@@ -188,13 +188,18 @@ test('a response without an organic array is a provider error', async () => {
 })
 
 test('HTTP 400 is not fallbackable; 401 and 429 are', async () => {
-  const providerFor = (status: number): SerperSearchProvider => makeProvider({
+  const providerFor = (status: number, message = 'nope'): SerperSearchProvider => makeProvider({
     apiKey: 'serper-test',
-    fetch: async () => jsonResponse({ message: 'nope' }, status),
+    fetch: async () => jsonResponse({ message }, status),
   })
 
   const invalid = await providerFor(400).search({ query: 'x' }).catch(error => error as WebError) as WebError
   assert.equal(invalid.fallbackable, false)
+
+  const planRestricted = await providerFor(400, 'Query pattern not allowed for free accounts.')
+    .search({ query: 'x' }).catch(error => error as WebError) as WebError
+  assert.equal(planRestricted.fallbackable, true)
+  assert.match(planRestricted.message, /account plan rejected this query pattern/u)
 
   for (const status of [401, 429, 500]) {
     const error = await providerFor(status).search({ query: 'x' }).catch(candidate => candidate as WebError) as WebError

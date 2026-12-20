@@ -173,6 +173,49 @@ test('web-image fails neutrally without vision and refuses duplicate URLs', asyn
   )
 })
 
+test('web-image allows one retry with a different prompt and reuses the downloaded bytes', async () => {
+  let downloads = 0
+  const prompts: string[] = []
+  const agent = {}
+  const deps = {
+    fetch: async () => { downloads += 1; return pngResponse() },
+    ocr: async () => '',
+    vision: async (_image: unknown, prompt: string) => {
+      prompts.push(prompt)
+      return prompt === 'first' ? '分析过程被截断' : '最终答案 B'
+    },
+  }
+  const first = await executeWebImage(
+    { url: 'https://img.example/chart.png', prompt: 'first' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(first.text, '分析过程被截断')
+  const second = await executeWebImage(
+    { url: 'https://img.example/chart.png#fragment', prompt: 'second' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(second.text, '最终答案 B')
+  assert.equal(downloads, 1)
+  assert.deepEqual(prompts, ['first', 'second'])
+
+  await assert.rejects(
+    executeWebImage({ url: 'https://img.example/chart.png', prompt: 'third' }, exec(agent), deps),
+    /请勿重复抓取/u,
+  )
+  const sameAgent = {}
+  await executeWebImage(
+    { url: 'https://img.example/same.png', prompt: 'same' },
+    exec(sameAgent),
+    deps,
+  )
+  await assert.rejects(
+    executeWebImage({ url: 'https://img.example/same.png', prompt: 'same' }, exec(sameAgent), deps),
+    /请勿重复抓取/u,
+  )
+})
+
 test('web-image validates arguments and renders the method header', () => {
   assert.deepEqual(parseWebImageArgs({ url: ' https://img.example/a.png ' }), { url: 'https://img.example/a.png' })
   assert.throws(() => parseWebImageArgs({ url: 'file:///etc/passwd' }), /HTTP\(S\)/u)

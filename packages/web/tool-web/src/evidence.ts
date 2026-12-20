@@ -244,7 +244,7 @@ async function collectEvidence(
       if (pageKind !== 'login' && pageKind !== 'captcha' && pageKind !== 'error') {
         const urls = outcome.value.url === source.url ? [source.url] : [source.url, outcome.value.url]
         for (const url of urls) pageUrls.add(url)
-        markPageRead(agent, urls)
+        markPageRead(agent, urls, outcome.value)
         items.push({
           url: outcome.value.url,
           ...title,

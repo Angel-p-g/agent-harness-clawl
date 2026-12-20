@@ -14,7 +14,7 @@ import type { Context } from '@dsh-mini/cordis'
 import { defineTool } from '@dsh-mini/tools'
 import type { GenericCallView, ToolExecution } from '@dsh-mini/tools'
 import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retention'
-import { markPageRead, pageAlreadyRead } from './fetch.ts'
+import { markPageRead, pageAlreadyRead, pageStateKey } from './fetch.ts'
 import { beforeTimeout, drainResponseBody, SoftTimeoutError } from './timeout.ts'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
@@ -28,6 +28,7 @@ const IMAGE_FETCH_TIMEOUT_MS = 15_000
 const OCR_TIMEOUT_MS = 25_000
 const VISION_TIMEOUT_MS = 25_000
 const OCR_MIN_CHARS = 60
+const MAX_IMAGE_URL_CALLS = 2
 export const WEB_IMAGE_MAX_OUTPUT_CHARS = 6_000
 const MAX_OUTPUT_CHARS = WEB_IMAGE_MAX_OUTPUT_CHARS
 const DEFAULT_VISION_PROMPT = '请识别图片中的文字与关键视觉信息（表格、数字、图表、人物或物体），按原样转写数字和专有名词，不要编造；只输出识别结果。'
@@ -48,6 +49,20 @@ type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
 interface DownloadedImage {
   data: Uint8Array
   mediaType: ImageMediaType
+}
+interface ImageUrlState {
+  calls: number
+  prompts: Set<string>
+  image?: DownloadedImage
+}
+const imageStatesByAgent = new WeakMap<object, Map<string, ImageUrlState>>()
+function imageStates(agent: object): Map<string, ImageUrlState> {
+  let states = imageStatesByAgent.get(agent)
+  if (states === undefined) {
+    states = new Map()
+    imageStatesByAgent.set(agent, states)
+  }
+  return states
 }
 export type WebImageVision = (
   image: { data?: Uint8Array; mediaType?: ImageMediaType; url: string },
@@ -250,21 +265,39 @@ export async function executeWebImage(
   deps: WebImageDeps = {},
 ): Promise<WebImageOutput> {
   const args = parseWebImageArgs(rawArgs)
-  if (pageAlreadyRead(exec.agent, args.url)) {
-    throw new Error('该图片 URL 已经读取过，请勿重复抓取，请基于现有信息作答或更换来源。')
+  let urlState: ImageUrlState | undefined
+  if (exec.agent !== undefined) {
+    const states = imageStates(exec.agent)
+    const key = pageStateKey(args.url)
+    urlState = states.get(key)
+    const promptKey = args.prompt ?? ''
+    if (urlState === undefined) {
+      if (pageAlreadyRead(exec.agent, args.url)) {
+        throw new Error('该图片 URL 已经读取过，请勿重复抓取，请基于现有信息作答或更换来源。')
+      }
+      urlState = { calls: 0, prompts: new Set() }
+      states.set(key, urlState)
+    } else if (urlState.calls >= MAX_IMAGE_URL_CALLS || urlState.prompts.has(promptKey)) {
+      throw new Error('该图片 URL 已经读取过，请勿重复抓取，请基于现有信息作答或更换来源。')
+    }
+    urlState.calls += 1
+    urlState.prompts.add(promptKey)
+    markPageRead(exec.agent, args.url)
   }
-  markPageRead(exec.agent, args.url)
   const fetchImpl = deps.fetch ?? fetch
   const timeoutMs = deps.timeoutMs ?? IMAGE_FETCH_TIMEOUT_MS
   const vision = deps.vision ?? visionFromEnv(process.env, fetchImpl)
   const visionPrompt = args.prompt ?? DEFAULT_VISION_PROMPT
 
-  let image: DownloadedImage | undefined
+  let image: DownloadedImage | undefined = urlState?.image
   let downloadError: unknown
-  try {
-    image = await downloadImage(args.url, fetchImpl, timeoutMs)
-  } catch (error) {
-    downloadError = error
+  if (image === undefined) {
+    try {
+      image = await downloadImage(args.url, fetchImpl, timeoutMs)
+      if (urlState !== undefined) urlState.image = image
+    } catch (error) {
+      downloadError = error
+    }
   }
 
   if (image === undefined) {

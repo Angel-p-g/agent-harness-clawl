@@ -251,10 +251,13 @@
           searched. Cite at most one URL you actually read; for an
           unreadable page, name the site and say its body was unavailable.
           web-fetch blocks re-reading a page it already fetched unless you
-          continue with start_char from a truncation footer, and allows one
-          retry after a failure; use start_char to read the rest of a long
-          page before giving up. An endless retry loop is worse than an
-          explicit inference or an honest "not found".
+          continue with start_char from a truncation footer (a page first read
+          only as a web-evidence excerpt can be opened once from cache), and
+          allows one retry after a failure; use start_char to read the rest of
+          a long page before giving up. A web-image result cut off mid-analysis
+          may be re-asked once on the same URL with a shorter, more specific
+          prompt. An endless retry loop is worse than an explicit inference or
+          an honest "not found".
 
           Reasoning continuity: each step's thinking must start from the
           latest tool results and say what changed (found, missing, next).

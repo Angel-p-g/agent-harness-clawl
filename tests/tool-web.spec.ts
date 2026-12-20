@@ -22,6 +22,7 @@ import {
   WEB_FETCH_QUOTA_MESSAGE,
   WEB_FETCH_TIMEOUT_MESSAGE,
   formatFetchOutput,
+  markPageRead,
 } from '../packages/web/tool-web/src/index.ts'
 
 test('registers the web tools under kebab-case command names', () => {
@@ -233,6 +234,42 @@ test('continues a truncated page with start_char from the cached result', async 
   assert.ok(secondText.length <= 800)
 
   await assert.rejects(tool.execute({ url, start_char: content.length + 100 }, exec(agent)), /超出正文范围/u)
+  await assert.rejects(tool.execute({ url }, exec(agent)), (error: unknown) => {
+    assert.equal((error as Error).message, WEB_FETCH_DUPLICATE_MESSAGE)
+    return true
+  })
+})
+
+test('serves a page first read by web-evidence from cache once, including fragment continuations', async () => {
+  let fetches = 0
+  const content = `EVIDENCE_START${'甲'.repeat(600)}EVIDENCE_LATER${'乙'.repeat(600)}`
+  const cached: WebFetchResult = {
+    url: 'https://long.example/page',
+    statusCode: 200,
+    body: { kind: 'text', content },
+    truncated: false,
+  }
+  const tool = captureFetchTool(async () => {
+    fetches += 1
+    throw new Error('cached evidence page must not be refetched')
+  })
+  const exec = (agent: object): ToolRunContext => ({ agent, signal: new AbortController().signal }) as unknown as ToolRunContext
+  const agent = {}
+  const url = 'https://long.example/page'
+  markPageRead(agent, url, cached)
+
+  const first = await tool.execute({ url: `${url}#section`, max_chars: 800 }, exec(agent)) as WebFetchResult
+  assert.equal(fetches, 0)
+  assert.equal(first.body.content, content)
+  const firstText = formatFetchOutput(first, 800)
+  const match = /start_char=(\d+)/u.exec(firstText)
+  assert.ok(match !== null, `expected a continuation offset in: ${firstText}`)
+  const offset = Number(match[1])
+
+  const second = await tool.execute({ url, max_chars: 800, start_char: offset }, exec(agent)) as WebFetchResult
+  assert.equal(fetches, 0)
+  assert.ok(formatFetchOutput(second, 800, offset).includes('EVIDENCE_LATER'))
+
   await assert.rejects(tool.execute({ url }, exec(agent)), (error: unknown) => {
     assert.equal((error as Error).message, WEB_FETCH_DUPLICATE_MESSAGE)
     return true

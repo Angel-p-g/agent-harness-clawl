@@ -56,11 +56,11 @@ const DEFAULT_BENCH_MODEL = 'default'
 const OUTPUT_PREVIEW_CHARS = 120
 /**
  * The runner kills a task at about 180 s. A web tool started just before this
- * cutoff can still run one full provider chain (search 10 s + Firecrawl 30 s +
- * Jina 10 s + HTTP 10 s = 60 s); 100 s leaves roughly 20 s for the final LLM
- * answer before the runner's hard kill.
+ * cutoff can still run one full provider chain (search 8 s + Tavily 8 s +
+ * Firecrawl 30 s + Jina 10 s + HTTP 10 s = 66 s); 95 s leaves roughly 19 s for
+ * the final LLM answer before the runner's hard kill.
  */
-export const WRAPUP_AFTER_MS = 100_000
+export const WRAPUP_AFTER_MS = 95_000
 /** Worst-case web-tool calls per task; the wrap-up guard keeps cache re-sends bounded. */
 export const WEB_CALL_BUDGET = 16
 const WEB_TOOL_NAMES = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extract', 'web-browser', 'web-image', 'web-paper'])
@@ -275,15 +275,13 @@ function benchPatch(options: BenchOptions): string {
     // Cloud scrapers go first: the runner's HTTPS inspection has aborted
     // tasks when the agent connected directly to some target hosts (file
     // CDNs, douyin, 36kr), while server-side scrapes only touch the provider
-    // API. Tavily is left out of the chain: the only time it was reached in a
-    // run (after Firecrawl timed out), the runner aborted right as the first
-    // Tavily API request started. Jina Reader stays as a cloud fallback, with
-    // direct HTTP last for pages the cloud readers cannot handle. Search pins
-    // Serper.
+    // API. Jina Reader stays as a cloud fallback, with direct HTTP last for
+    // pages the cloud readers cannot handle. Serper is the search primary;
+    // Tavily backs it up for account-plan rejections and timeouts.
     id: 'web',
     config: {
       searchProvider: 'serper',
-      searchFallbacks: [],
+      searchFallbacks: ['tavily'],
       fetchProvider: 'firecrawl',
       fetchFallbacks: ['jina', 'http'],
     },
@@ -310,13 +308,13 @@ function benchPatch(options: BenchOptions): string {
     id: 'web-search-serper',
     config: {
       apiKeyEnv: 'SERPER_API_KEY',
-      timeoutMs: 10_000,
+      timeoutMs: 8_000,
     },
   }, {
     // Both _1 keys are dead (Tavily 432 exhausted, Firecrawl 402 zero credits
     // until 2027-01); the _2 keys serve everything until they drain.
     id: 'web-search-tavily',
-    config: { apiKeyEnv: 'TAVILY_API_KEY_2', timeoutMs: 10_000 },
+    config: { apiKeyEnv: 'TAVILY_API_KEY_2', timeoutMs: 8_000 },
   }, {
     // Slow document scrapes (like Scribd's viewer) need 25 s or more, but one
     // web-evidence call may still try Jina and HTTP after Firecrawl. Keeping

@@ -411,12 +411,21 @@ async function readErrorDetail(
   }
 }
 
+/** Whether a 400 response reflects an account-plan restriction rather than a malformed query. */
+function isAccountPlanRestriction(status: number, detail: string | undefined): boolean {
+  return status === 400 && detail !== undefined
+    && /not allowed for free accounts?|query pattern not allowed|free (?:account|plan)\b[^\n]{0,80}(?:not allowed|restricted)/iu.test(detail)
+}
+
 /** Build the model-facing error for one non-2xx response. */
 function httpError(status: number, detail: string | undefined, endpoint: string): WebError {
   let message = `Serper Search API error (HTTP ${status})`
   if (detail !== undefined) message += `: ${detail}`
+  const accountRestriction = isAccountPlanRestriction(status, detail)
   if (status === 400 || status === 422) {
-    message += '\n\nThe request was rejected as invalid. Check the generated query and parameters; a different search backend would likely reject the same request.'
+    message += accountRestriction
+      ? '\n\nThe provider account plan rejected this query pattern; the query may be valid for another search backend.'
+      : '\n\nThe request was rejected as invalid. Check the generated query and parameters; a different search backend would likely reject the same request.'
   } else if (status === 401 || status === 403) {
     message += '\n\nThe Serper API key was rejected. Check SERPER_API_KEY or the web-search-serper apiKey setting.'
   } else if (status === 429) {
@@ -424,8 +433,9 @@ function httpError(status: number, detail: string | undefined, endpoint: string)
   }
   message += `\n\nThe request used endpoint ${JSON.stringify(endpoint)}. Only the user should choose or change the endpoint.`
   return new WebError(message, 'WEB_PROVIDER_ERROR', {
-    // Another backend would reject the same malformed request.
-    fallbackable: status !== 400 && status !== 413 && status !== 422,
+    // Another backend would reject the same malformed request, but not every
+    // request the primary provider's account plan refuses.
+    fallbackable: accountRestriction || (status !== 400 && status !== 413 && status !== 422),
   })
 }
 
