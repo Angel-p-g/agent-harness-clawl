@@ -56,7 +56,7 @@ const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有�
 /** Appended to every bench prompt: parallel batching and answer-once-found cut model rounds. */
 const BENCH_MODE_PREAMBLE = [
   '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。',
-  '尽早用 web-fetch 直连读取公开页面，不要只依赖检索摘要；web-fetch 只使用检索结果或题干中出现的真实完整链接，只抓 https:// 的 HTML 公开页面，不要猜测或拼接路径，不要抓图片、PDF 等二进制资源或 http:// 明文链接。',
+  '尽早用 web-fetch 读取公开页面正文，不要只依赖检索摘要；web-fetch 只使用检索结果或题干中出现的真实完整链接，只抓 https:// 的 HTML 公开页面，不要猜测或拼接路径，不要抓图片、PDF 等二进制资源或 http:// 明文链接。',
   '检索预算充足：为核实关键事实可以多读几个来源、追到原始出处正文，不要因为省预算而提前收束。',
   '作答前逐条核对题干限定条件（时间范围、统计口径、条目或编号、大小写与格式），确认所引数据正是题目所问。',
   '某个 URL 抓取失败（提示反爬或动态渲染）后，不重试该域名，也不借道镜像站或存档站绕路：',
@@ -214,16 +214,18 @@ function benchPatch(options: BenchOptions): string {
       models: [{ id: options.model, name: options.model, contextWindow: 128_000 }],
     },
   }, {
-    // Direct HTTP stays the primary fetch (fast and proxy-verifiable); the
-    // paid cloud providers follow for pages that resist a direct fetch
-    // (anti-bot walls render there), and Jina Reader is the keyless last
-    // resort. Search pins Serper with Tavily as fallback.
+    // Cloud scrapers go first: the runner's HTTPS inspection has aborted
+    // tasks when the agent connected directly to some target hosts (file
+    // CDNs, douyin, 36kr), while server-side scrapes only touch the provider
+    // API. Direct HTTP remains as a fast fallback for pages the scrapers
+    // cannot read; Jina Reader is the last resort. Search pins Serper with
+    // Tavily as fallback.
     id: 'web',
     config: {
       searchProvider: 'serper',
       searchFallbacks: ['tavily'],
-      fetchProvider: 'http',
-      fetchFallbacks: ['firecrawl', 'tavily', 'jina'],
+      fetchProvider: 'firecrawl',
+      fetchFallbacks: ['tavily', 'http', 'jina'],
     },
   }, {
     // The platform's network inspection drops a share of direct connections

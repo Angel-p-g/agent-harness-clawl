@@ -6,6 +6,7 @@
  * @module @dsh-mini/web
  */
 
+import { appendFileSync } from 'node:fs'
 import { Context, Service, type Volatile } from '@dsh-mini/cordis'
 import z from '@dsh-mini/schemastery'
 import type {
@@ -22,6 +23,21 @@ import type {
   WebSearchResult,
 } from './types.ts'
 import { WebError } from './types.ts'
+
+/**
+ * Append one JSON line to DSH_DIAG_FILE when set, else no-op. The bench workdir
+ * survives a runner-side kill, so per-attempt web records show which provider
+ * and target URL were in flight when the runner aborted the task.
+ */
+function diagWeb(event: Record<string, unknown>): void {
+  const file = process.env.DSH_DIAG_FILE
+  if (file === undefined || file.length === 0) return
+  try {
+    appendFileSync(file, `${JSON.stringify({ time: new Date().toISOString(), ...event })}\n`)
+  } catch {
+    // Diagnostics must never break the request path.
+  }
+}
 
 export {
   WebError,
@@ -320,8 +336,10 @@ export class WebRuntime extends Service {
       const provider = plan.providers[index]!
       try {
         const startedAt = Date.now()
+        diagWeb({ event: 'web-search-start', provider: provider.id, query: request.query })
         const result = await provider.search(request, signal)
         const capped = capSources(result, request.maxResults)
+        diagWeb({ event: 'web-search-ok', provider: provider.id, ms: Date.now() - startedAt })
         this.emitSearchResult(provider.id, Date.now() - startedAt, capped)
         return capped
       } catch (error: unknown) {
@@ -329,6 +347,7 @@ export class WebRuntime extends Service {
           throw new WebError('web search aborted', 'WEB_ABORTED', { cause: signal.reason })
         }
         const failure = asWebError(error, provider.id, 'search')
+        diagWeb({ event: 'web-search-error', provider: provider.id, code: failure.code })
         failures.push({ provider: provider.id, error: failure })
         const next = plan.providers[index + 1]
         if (next === undefined || !failure.fallbackable) throw aggregateProviderFailure(failures, 'search')
@@ -520,6 +539,8 @@ export class WebRuntime extends Service {
       }
       const provider = plan.providers[index]!
       try {
+        const startedAt = Date.now()
+        diagWeb({ event: 'web-fetch-start', provider: provider.id, url: request.url })
         const result = await provider.fetch(request, signal)
         if (accept !== undefined && !accept(result)) {
           throw new WebError(
@@ -527,12 +548,14 @@ export class WebRuntime extends Service {
             'WEB_FETCH_INSUFFICIENT_CONTENT',
           )
         }
+        diagWeb({ event: 'web-fetch-ok', provider: provider.id, url: request.url, ms: Date.now() - startedAt })
         return result
       } catch (error: unknown) {
         if (signal?.aborted) {
           throw new WebError('web fetch aborted', 'WEB_ABORTED', { cause: signal.reason })
         }
         const failure = asWebError(error, provider.id, 'fetch')
+        diagWeb({ event: 'web-fetch-error', provider: provider.id, url: request.url, code: failure.code })
         failures.push({ provider: provider.id, error: failure })
         const next = plan.providers[index + 1]
         if (next === undefined || !failure.fallbackable) throw aggregateProviderFailure(failures, 'fetch')
