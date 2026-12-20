@@ -124,7 +124,7 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 `serper`，即 Serper Google 搜索；`tavily`，即 Tavily Search API，仍会注册但不在
 默认链里，额度恢复后可在 patch 中加回 `searchFallbacks`）。
 一次调用可以提交多个 query；每个 query 独立调用
-一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。
+一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。某个 query 失败不会取消同批其他 query；并发搜索全部结束后再抛出首个失败，避免中止经代理的在途 TLS 请求。
 
 如果部署配置了 `ctx.web.searchFallbacks`，单个 query 在主 provider 的超时、网络、
 5xx、重试耗尽或凭据缺失等可降级失败后，会按声明顺序尝试下一个 provider；全部失败

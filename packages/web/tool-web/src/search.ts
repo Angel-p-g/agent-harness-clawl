@@ -251,9 +251,10 @@ export function presentSearchResult(args: WebSearchArgs, result: ToolResult): We
 /**
  * Run one or more searches through the web seam. A single query keeps the
  * provider's exact result; multiple queries run concurrently and are merged
- * into one normalized result capped at `maxResults`. A failed search aborts
- * its siblings, and this function waits for every search to settle before
- * rethrowing the first failure.
+ * into one normalized result capped at `maxResults`. A failed search does not
+ * cancel its siblings: aborting an in-flight proxied TLS request has made the
+ * runner kill the task for HTTPS verification failure. Wait for every search
+ * to settle before rethrowing the first failure.
  *
  * @param ctx - context whose `web` service performs the searches.
  * @param queries - validated non-empty queries.
@@ -270,16 +271,13 @@ async function runSearchQueries(
   if (queries.length === 1) {
     return ctx.web.search({ query: queries[0] as string, maxResults }, signal)
   }
-  const controller = new AbortController()
-  const batchSignal = AbortSignal.any([signal, controller.signal])
   let firstFailure: { error: unknown } | undefined
   const results: WebSearchResult[] = []
   const searches = queries.map(async (query, index) => {
     try {
-      results[index] = await ctx.web.search({ query, maxResults }, batchSignal)
+      results[index] = await ctx.web.search({ query, maxResults }, signal)
     } catch (error) {
       if (firstFailure === undefined) firstFailure = { error }
-      controller.abort(error)
       throw error
     }
   })

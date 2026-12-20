@@ -63,6 +63,49 @@ test('registers the web tools under kebab-case command names', () => {
   )
 })
 
+test('multi-query web-search does not abort sibling requests on failure', async () => {
+  const tools: ToolDefinition[] = []
+  const signals: AbortSignal[] = []
+  let releaseSlow: ((result: { sources: { url: string; title: string }[]; truncated: boolean }) => void) | undefined
+  const ctx = {
+    systemPrompt: {
+      getSectionOrder: () => 0,
+      section: () => () => {},
+    },
+    tools: {
+      get: () => undefined,
+      register: (tool: ToolDefinition) => {
+        tools.push(tool)
+        return () => {}
+      },
+    },
+    web: {
+      search: async (request: { query: string }, signal: AbortSignal) => {
+        signals.push(signal)
+        if (request.query === 'bad') throw new WebError('bad query', 'WEB_PROVIDER_ERROR')
+        return await new Promise<{ sources: { url: string; title: string }[]; truncated: boolean }>((resolve) => {
+          releaseSlow = resolve
+        })
+      },
+    },
+  } as unknown as Context
+  applyWebSearchTool(ctx, 5, 10, 800, 30_000, true)
+  const tool = tools.find(candidate => candidate.name === 'web-search')
+  assert.ok(tool)
+
+  const pending = tool.execute(
+    { queries: ['bad', 'slow'] },
+    { signal: new AbortController().signal } as ToolRunContext,
+  )
+  const rejected = assert.rejects(pending, /bad query/u)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(signals.length, 2)
+  assert.equal(signals.some(signal => signal.aborted), false)
+  assert.ok(releaseSlow !== undefined)
+  releaseSlow({ sources: [{ url: 'https://ok.example', title: 'OK' }], truncated: false })
+  await rejected
+})
+
 test('measures effective plain text instead of markup volume', () => {
   const shell = '<html><head><script>' + 'x'.repeat(5000) + '</script></head>'
     + '<body><h1>App shell</h1><div id="app"></div></body></html>'
