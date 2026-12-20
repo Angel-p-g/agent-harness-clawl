@@ -65,6 +65,47 @@ test('web-image uses vision when OCR is thin or a visual prompt is given', async
   assert.match(prompted.text, /最高柱是多少/u)
 })
 
+test('web-image upgrades HTTP URLs under a proxy and drains redirects', async () => {
+  const proxyNames = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy'] as const
+  const previous = Object.fromEntries(proxyNames.map(name => [name, process.env[name]]))
+  for (const name of proxyNames) delete process.env[name]
+  process.env.HTTPS_PROXY = 'http://127.0.0.1:9'
+  try {
+    let redirectCancelled = false
+    const redirectResponse = new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1]))
+        controller.close()
+      },
+      cancel() {
+        redirectCancelled = true
+      },
+    }), { status: 302, headers: { location: 'http://cdn.example/image.png' } })
+    const seen: string[] = []
+    const result = await executeWebImage(
+      { url: 'http://img.example/start.png' },
+      exec(),
+      {
+        fetch: async (input) => {
+          seen.push(String(input))
+          return seen.length === 1 ? redirectResponse : pngResponse()
+        },
+        ocr: async () => '有效文字 '.repeat(30),
+      },
+    )
+    assert.deepEqual(seen, ['https://img.example/start.png', 'https://cdn.example/image.png'])
+    assert.equal(redirectCancelled, false)
+    assert.equal(redirectResponse.bodyUsed, true)
+    assert.equal(result.method, 'ocr')
+  } finally {
+    for (const name of proxyNames) {
+      const value = previous[name]
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+})
+
 test('web-image drains a non-OK response body instead of cancelling it', async () => {
   let cancelled = false
   let pulls = 0

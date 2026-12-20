@@ -523,7 +523,9 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
   提醒，165 秒仍未结束时取消本轮并用已有内容作答，避免整题被判超时。
 - 所有网络工具对在途代理 TLS 请求只设本地软超时，不中止底层请求；非成功响应、
   重定向、超限响应体均读完/排空（不调用 `body.cancel()` 或 `reader.cancel()`），
-  避免 Runner 因连接被中途取消而报“无法验证 HTTPS 连接”。
+  避免 Runner 因连接被中途取消而报“无法验证 HTTPS 连接”。代理环境下 `web-image`
+  会把明文 HTTP 图片 URL 及重定向目标升级为 HTTPS，避免 Node 全局 fetch 对明文
+  HTTP 也走 CONNECT 隧道而被 Runner 的 TLS 校验代理终止。
 
 入口显式传入 `--tsconfig`，因为 `tsx` 默认从当前目录查找 `tsconfig.json`；
 Runner 的临时目录里没有该文件，`@dsh-mini/*` 源码路径映射会丢失，导致 agent

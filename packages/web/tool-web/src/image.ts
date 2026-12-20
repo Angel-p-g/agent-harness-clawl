@@ -22,6 +22,8 @@ const OCR_LANGUAGES = ['eng', 'chi_sim'] as const
 const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
 const IMAGE_MAX_BYTES = 5 * 1024 * 1024
+const MAX_IMAGE_REDIRECTS = 5
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 const IMAGE_FETCH_TIMEOUT_MS = 15_000
 const OCR_TIMEOUT_MS = 25_000
 const VISION_TIMEOUT_MS = 25_000
@@ -87,22 +89,65 @@ export function parseWebImageArgs(raw: WebImageArgs): WebImageArgs {
   return { url, ...prompt === undefined || prompt === '' ? {} : { prompt } }
 }
 
+function proxyEnvConfigured(): boolean {
+  for (const name of ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy']) {
+    const value = process.env[name]
+    if (value !== undefined && value.trim() !== '') return true
+  }
+  return false
+}
+
+/**
+ * Under the runner's MITM proxy, Node's global fetch tunnels even plain HTTP
+ * through CONNECT, which the TLS-verifying proxy rejects. Upgrade plain HTTP
+ * image URLs to HTTPS so the download stays on the TLS-verified path.
+ */
+function normalizeDownloadUrl(url: string): string {
+  if (!proxyEnvConfigured()) return url
+  const parsed = new URL(url)
+  if (parsed.protocol === 'http:') {
+    parsed.protocol = 'https:'
+    if (parsed.port === '80') parsed.port = ''
+  }
+  return parsed.toString()
+}
+
 async function downloadImage(url: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<DownloadedImage> {
   const operation = (async () => {
-    const response = await fetchImpl(url, { redirect: 'follow' })
-    if (!response.ok) {
-      await drainResponseBody(response)
-      throw new Error(`图片下载失败（HTTP ${response.status}）；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
+    let currentUrl = url
+    for (let redirects = 0; ; redirects++) {
+      const requestUrl = normalizeDownloadUrl(currentUrl)
+      const response = await fetchImpl(requestUrl, { redirect: 'manual' })
+      if (REDIRECT_STATUSES.has(response.status)) {
+        const location = response.headers.get('location')
+        await drainResponseBody(response)
+        if (location === null) {
+          throw new Error(`图片下载失败（重定向响应 HTTP ${response.status} 缺少 Location）；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
+        }
+        if (redirects >= MAX_IMAGE_REDIRECTS) {
+          throw new Error('图片下载重定向次数过多，未处理；请更换来源或如实告知用户，不要重复抓取同一 URL。')
+        }
+        const next = new URL(location, requestUrl)
+        if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+          throw new Error(`图片下载重定向到不支持的协议 ${next.protocol}；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
+        }
+        currentUrl = next.toString()
+        continue
+      }
+      if (!response.ok) {
+        await drainResponseBody(response)
+        throw new Error(`图片下载失败（HTTP ${response.status}）；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
+      }
+      const buffer = new Uint8Array(await response.arrayBuffer())
+      if (buffer.byteLength > IMAGE_MAX_BYTES) {
+        throw new Error('图片超过大小上限，未处理；请更换来源或如实告知用户，不要重复抓取同一 URL。')
+      }
+      const mediaType = sniffMediaType(buffer, response.headers.get('content-type'))
+      if (mediaType === undefined) {
+        throw new Error('该 URL 返回的不是受支持的图片（PNG/JPEG/WebP/GIF），未处理；请更换来源，不要重复抓取同一 URL。')
+      }
+      return { data: buffer, mediaType }
     }
-    const buffer = new Uint8Array(await response.arrayBuffer())
-    if (buffer.byteLength > IMAGE_MAX_BYTES) {
-      throw new Error('图片超过大小上限，未处理；请更换来源或如实告知用户，不要重复抓取同一 URL。')
-    }
-    const mediaType = sniffMediaType(buffer, response.headers.get('content-type'))
-    if (mediaType === undefined) {
-      throw new Error('该 URL 返回的不是受支持的图片（PNG/JPEG/WebP/GIF），未处理；请更换来源，不要重复抓取同一 URL。')
-    }
-    return { data: buffer, mediaType }
   })()
   try {
     return await beforeTimeout(operation, timeoutMs, '图片下载超时，未取得图片；请更换来源或如实告知用户，不要重复抓取同一 URL。')
