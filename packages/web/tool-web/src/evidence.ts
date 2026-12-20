@@ -182,11 +182,33 @@ export function extractEvidenceExcerpt(text: string, queries: readonly string[],
   return `${prefix}${truncateWithoutSplittingSurrogatePair(normalized.slice(start, end), budget)}${suffix}`
 }
 
+/** Extensions of binary documents the page-text fetch chain cannot read. */
+const BINARY_DOCUMENT_EXTENSIONS = [
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  '.zip', '.rar', '.7z', '.tar', '.gz',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico',
+  '.mp3', '.mp4', '.mov', '.avi', '.webm', '.wav',
+  '.woff', '.woff2', '.ttf', '.otf',
+] as const
+
+/** Whether the URL path names a binary document instead of a text page. */
+function isBinaryDocumentUrl(url: string): boolean {
+  let pathname: string
+  try {
+    pathname = new URL(url).pathname.toLowerCase()
+  } catch (_invalidUrl) {
+    return false
+  }
+  return BINARY_DOCUMENT_EXTENSIONS.some(extension => pathname.endsWith(extension))
+}
+
 /**
  * Read every selected page in parallel. A page that cannot be fetched, yields
  * too little text, or is a login/captcha/error wall falls back to the search
  * provider's summary or snippet, so one walled source does not discard the rest
- * of the evidence.
+ * of the evidence. Binary document links (PDF and friends) are not fetched:
+ * the text fetch chain rejects them anyway, and a direct attempt at some file
+ * CDNs trips the runner's HTTPS verification.
  */
 async function collectEvidence(
   ctx: Context,
@@ -196,7 +218,9 @@ async function collectEvidence(
   signal: AbortSignal,
 ): Promise<CollectedEvidence> {
   const settled = await Promise.allSettled(
-    sources.map(source => ctx.web.fetch({ url: source.url }, signal, hasSufficientContent)),
+    sources.map(source => isBinaryDocumentUrl(source.url)
+      ? Promise.reject(new WebError(`binary document link is not fetched: ${source.url}`, 'WEB_UNSUPPORTED_CONTENT_TYPE'))
+      : ctx.web.fetch({ url: source.url }, signal, hasSufficientContent)),
   )
   if (signal.aborted) throw new WebError('web evidence aborted', 'WEB_ABORTED', { cause: signal.reason })
   const items: WebEvidenceItem[] = []

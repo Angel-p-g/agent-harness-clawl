@@ -100,6 +100,28 @@ test('falls back to the search summary when a page cannot be fetched', async () 
   assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
 })
 
+test('does not fetch binary document URLs and keeps their search summary', async () => {
+  const fetched: string[] = []
+  const sources: WebSearchSource[] = [
+    { url: 'https://file.cdn.example/report.PDF?token=1', title: 'Report', summary: 'pdf summary' },
+    ...SOURCES,
+  ]
+  const { tool } = setup({
+    search: async () => searchResult(sources),
+    fetch: async (url) => {
+      fetched.push(url)
+      return page(url, `${'intro '.repeat(80)}alpha evidence ${'tail '.repeat(80)}`)
+    },
+  })
+
+  const result = await tool.execute({ queries: ['alpha'] }, exec()) as WebEvidenceOutput
+
+  assert.deepEqual(fetched, ['https://a.example/one', 'https://b.example/two'])
+  assert.equal(result.items.length, 3)
+  assert.equal(result.items[0]?.url, 'https://file.cdn.example/report.PDF?token=1')
+  assert.match(result.items[0]?.excerpt ?? '', /pdf summary/u)
+})
+
 test('falls back to the search summary when a page is a login wall', async () => {
   const { tool } = setup({
     search: async () => searchResult([SOURCES[0] as WebSearchSource]),
