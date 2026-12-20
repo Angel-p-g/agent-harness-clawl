@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attachmentImageUrls, attachedImageText, isSufficientOcr, visionAttachmentText } from '../apps/cli/src/attachment-ocr.ts'
+import {
+  attachmentImageUrls,
+  attachedImageText,
+  isSufficientOcr,
+  loadAttachmentImages,
+  visionAttachmentText,
+} from '../apps/cli/src/attachment-ocr.ts'
 
 /** A valid 1×1 PNG; OCR over it yields no legible text, which is fine here. */
 const TINY_PNG = Buffer.from(
@@ -89,6 +95,60 @@ test('when both the download and the vision fallback fail the section is undefin
   try {
     const result = await attachedImageText(PROMPT, { baseurl: GATEWAY, key: 'test-key', model: 'default' }, () => {})
     assert.equal(result, undefined)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('a download timeout stops waiting without aborting and drains the late response', async t => {
+  const originalFetch = globalThis.fetch
+  const late = Promise.withResolvers<Response>()
+  let requestSignal: AbortSignal | null | undefined
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    requestSignal = init?.signal
+    return await late.promise
+  }) as typeof fetch
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const log: string[] = []
+    const pending = loadAttachmentImages(PROMPT, line => log.push(line))
+    await Promise.resolve()
+    assert.equal(requestSignal ?? undefined, undefined, 'no timeout abort signal is passed')
+    t.mock.timers.tick(20_000)
+    assert.equal(await pending, undefined)
+    assert.ok(log.some(line => line.includes('timed out after 20000ms')))
+    const lateResponse = pngResponse()
+    late.resolve(lateResponse)
+    await new Promise(resolve => setImmediate(resolve))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(lateResponse.bodyUsed, true, 'late response body is still consumed')
+  } finally {
+    t.mock.timers.reset()
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('visionAttachmentText reuses a prepared download instead of fetching the image again', async () => {
+  const originalFetch = globalThis.fetch
+  let imageFetches = 0
+  const visionBodies: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('/chat/completions')) {
+      const body = JSON.parse(String(init?.body)) as { messages: { content: { type: string; image_url?: { url: string } }[] }[] }
+      visionBodies.push(body.messages[0]?.content.find(part => part.type === 'image_url')?.image_url?.url ?? '')
+      return visionResponse('图中骰子总数为 5')
+    }
+    imageFetches += 1
+    assert.equal(init?.signal ?? undefined, undefined, 'download passes no abort signal')
+    return pngResponse()
+  }) as typeof fetch
+  try {
+    const prepared = loadAttachmentImages(PROMPT, () => {})
+    const text = await visionAttachmentText(PROMPT, { baseurl: GATEWAY, key: 'test-key', model: 'default' }, () => {}, prepared)
+    assert.ok(text.includes('图中骰子总数为 5'))
+    assert.equal(imageFetches, 1, 'prepared download is reused')
+    assert.ok(visionBodies[0]?.startsWith('data:image/png;base64,'))
   } finally {
     globalThis.fetch = originalFetch
   }

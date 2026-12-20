@@ -17,7 +17,13 @@ import { createUserMessage } from '@dsh-mini/llm'
 import type { AssistantMessage, ToolResultMessage, UserMessage } from '@dsh-mini/llm'
 import { SessionId } from '@dsh-mini/session'
 import { defineTool } from '@dsh-mini/tools'
-import { attachmentImageUrls, attachedImageText, isSufficientOcr, visionAttachmentText } from './attachment-ocr.ts'
+import {
+  attachmentImageUrls,
+  attachmentTextFromImages,
+  isSufficientOcr,
+  loadAttachmentImages,
+  visionAttachmentText,
+} from './attachment-ocr.ts'
 import { bootProfile, projectRoot } from './boot.ts'
 import { loadDotEnv } from './env.ts'
 import { splitThink } from './present.ts'
@@ -331,9 +337,23 @@ export async function runBench(options: BenchOptions): Promise<number> {
   // trip here consumed a third of the preflight window. When OCR comes back
   // thin, the vision read starts in the background and the agent collects it
   // through the attachment-vision tool below.
-  const attachmentText = attachedImageText(options.prompt, undefined, line => {
+  const logAttachment = (line: string): void => {
     process.stderr.write(`[bench] ${line}\n`)
-  }).catch(() => undefined)
+  }
+  const imageUrls = attachmentImageUrls(options.prompt)
+  // One download shared by startup OCR and the attachment-vision tool: a
+  // second fetch to the signed image URL hung once and its 20 s abort tripped
+  // the runner's HTTPS verification.
+  const imagesPromise = imageUrls.length === 0
+    ? undefined
+    : loadAttachmentImages(options.prompt, logAttachment)
+  const attachmentText = imagesPromise === undefined
+    ? Promise.resolve(undefined)
+    : imagesPromise
+      .then(images => images === undefined
+        ? undefined
+        : attachmentTextFromImages(images, undefined, logAttachment))
+      .catch(() => undefined)
   let prompt = options.prompt
 
   const patchDir = await mkdtemp(path.join(tmpdir(), 'dsh-bench-'))
@@ -349,16 +369,14 @@ export async function runBench(options: BenchOptions): Promise<number> {
     // OCR below the sufficiency bar (for example the preflight dice card) can
     // only be rescued by the vision route; expose it as a tool instead of
     // blocking startup, so the agent starts while the vision read is in flight.
-    const needsVision = attachmentImageUrls(options.prompt).length > 0 && !isSufficientOcr(ocrText)
+    const needsVision = imageUrls.length > 0 && !isSufficientOcr(ocrText)
     let visionOutcome: Promise<string> | undefined
     const startVision = (): Promise<string> => {
       const pending = visionAttachmentText(options.prompt, {
         baseurl: options.baseurl,
         key,
         model: options.model,
-      }, line => {
-        process.stderr.write(`[bench] ${line}\n`)
-      })
+      }, logAttachment, imagesPromise)
       // If the agent never calls the tool the rejection must stay handled.
       pending.catch(() => undefined)
       return pending

@@ -222,6 +222,65 @@ test('available() tracks the credential and settings sanity', () => {
   assert.equal(badTimeout.available(), false)
 })
 
+test('times out without aborting the request and drains its late response', async () => {
+  let calls = 0
+  let requestSignal: AbortSignal | null | undefined
+  let lateBody: Response | undefined
+  const late = Promise.withResolvers<Response>()
+  const provider = makeProvider({
+    apiKey: 'serper-test',
+    timeoutMs: 20,
+    maxRetries: 2,
+    fetch: async (_endpoint, init) => {
+      calls += 1
+      requestSignal = init.signal
+      return await late.promise
+    },
+  })
+
+  await assert.rejects(provider.search({ query: 'x' }), (error: unknown) => {
+    assert.ok(error instanceof WebError)
+    assert.match(error.message, /timed out after 20ms/u)
+    return true
+  })
+  assert.equal(calls, 1)
+  assert.equal(requestSignal?.aborted ?? false, false)
+
+  lateBody = jsonResponse(organicResponse())
+  late.resolve(lateBody)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(lateBody.bodyUsed, true)
+})
+
+test('aborts the request when the caller cancels', async () => {
+  let requestSignal: AbortSignal | null | undefined
+  const started = Promise.withResolvers<void>()
+  const provider = makeProvider({
+    apiKey: 'serper-test',
+    timeoutMs: 1_000,
+    fetch: async (_endpoint, init) => {
+      requestSignal = init.signal
+      started.resolve()
+      return await new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'))
+        }, { once: true })
+      })
+    },
+  })
+  const controller = new AbortController()
+  const pending = provider.search({ query: 'x' }, controller.signal)
+  await started.promise
+  controller.abort(new Error('stop'))
+
+  await assert.rejects(pending, (error: unknown) => {
+    assert.ok(error instanceof WebError)
+    assert.equal(error.code, 'WEB_ABORTED')
+    return true
+  })
+  assert.equal(requestSignal?.aborted, true)
+})
+
 test('registers a ready-checked provider through the plugin apply', async () => {
   const registered: WebSearchProvider[] = []
   const ctx = {

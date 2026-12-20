@@ -131,7 +131,8 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 时错误消息会列出每个候选的失败原因。查询参数错误（400/413/422）和调用取消不会触发
 降级。未配置 fallback 时行为不变。`searchOrder: quality` 时候选顺序由质量自适应
 排序动态调整（快速命中、结果被 `web-fetch` 采信的后端优先，详见
-`docs/web-search-backends.md`）。
+`docs/web-search-backends.md`）。provider 超时只停止等待并返回错误，不中断在途请求
+（调用方取消仍会中止请求）。
 
 参数：
 
