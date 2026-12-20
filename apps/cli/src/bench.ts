@@ -260,9 +260,10 @@ function benchPatch(options: BenchOptions): string {
     id: 'web-search-tavily',
     config: { apiKeyEnv: 'TAVILY_API_KEY_2', timeoutMs: 10_000 },
   }, {
-    // Slow document scrapes (like Scribd's viewer) need 25 s or more; a
-    // shorter deadline aborts the in-flight proxied request and the runner
-    // has aborted the task right after such aborts.
+    // Slow document scrapes (like Scribd's viewer) need 25 s or more. The
+    // provider only stops waiting at this deadline and lets the in-flight
+    // request finish in background, so this bounds how long one page can hold
+    // up evidence without tearing down a proxied TLS request.
     id: 'web-fetch-firecrawl',
     config: { apiKeyEnv: 'FIRECRAWL_API_KEY_2', maxContentChars: 100_000, timeoutMs: 45_000 },
   }, {

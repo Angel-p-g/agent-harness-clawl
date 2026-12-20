@@ -227,6 +227,66 @@ test('reports a 402 credit exhaustion as a fallbackable error', async () => {
   })
 })
 
+test('times out without aborting the request and drains its late response', async () => {
+  let calls = 0
+  let requestSignal: AbortSignal | null | undefined
+  let lateBody: Response | undefined
+  const late = Promise.withResolvers<Response>()
+  const provider = makeProvider({
+    apiKey: 'fc-test',
+    timeoutMs: 20,
+    maxRetries: 2,
+    fetch: async (_endpoint, init) => {
+      calls++
+      requestSignal = init.signal
+      return late.promise
+    },
+  })
+
+  await assert.rejects(provider.fetch({ url: 'https://example.com/a' }), (error: unknown) => {
+    assert.ok(error instanceof WebError)
+    assert.equal(error.code, 'WEB_FETCH_TIMEOUT')
+    assert.match(error.message, /20ms/)
+    return true
+  })
+  assert.equal(calls, 1)
+  assert.equal(requestSignal?.aborted ?? false, false)
+
+  lateBody = jsonResponse(scrapeResponse('late body'))
+  late.resolve(lateBody)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(lateBody.bodyUsed, true)
+})
+
+test('aborts the request when the caller cancels', async () => {
+  let requestSignal: AbortSignal | null | undefined
+  const started = Promise.withResolvers<void>()
+  const provider = makeProvider({
+    apiKey: 'fc-test',
+    timeoutMs: 1_000,
+    fetch: async (_endpoint, init) => {
+      requestSignal = init.signal
+      started.resolve()
+      return await new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'))
+        }, { once: true })
+      })
+    },
+  })
+  const controller = new AbortController()
+  const pending = provider.fetch({ url: 'https://example.com/a' }, controller.signal)
+  await started.promise
+  controller.abort(new Error('stop'))
+
+  await assert.rejects(pending, (error: unknown) => {
+    assert.ok(error instanceof WebError)
+    assert.equal(error.code, 'WEB_ABORTED')
+    return true
+  })
+  assert.equal(requestSignal?.aborted, true)
+})
+
 test('apply registers a ready provider with the expected identity', async () => {
   const ctx = {
     get: () => undefined,

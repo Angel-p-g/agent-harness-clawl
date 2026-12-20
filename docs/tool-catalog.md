@@ -327,6 +327,8 @@ URL 会记入研究守卫的“不可读来源”，模型可以点名该来源�
 - 爬虫抓取失败时 Firecrawl 仍返回 HTTP 200，`success: false` 与失败原因在响应体内；
   provider 将其转成可降级的 `WEB_PROVIDER_ERROR`，不会当成空正文。
 - URL 必须是 HTTP(S)、不含内嵌凭据、长度不超过 2,048 字符。
+- 超时只停止等待并返回 `WEB_FETCH_TIMEOUT`，不中断在途请求；被放弃的请求在后台读完响应，
+  避免中途拆除经代理建立的 TLS 连接（调用方主动取消仍会中止请求）。
 
 第二级的 `@dsh-mini/web-fetch-tavily`（Tavily Extract）：
 

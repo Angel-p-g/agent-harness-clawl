@@ -138,23 +138,19 @@ export class FirecrawlFetchProvider implements WebFetchProvider {
     for (let attempt = 0; attempt < attempts; attempt++) {
       throwIfAborted(d.signal, signal)
 
-      let response: Response
+      let outcome: ScrapeAttempt
       try {
-        response = await fetchImpl(endpoint, {
-          method: 'POST',
-          redirect: 'error',
-          headers: {
-            authorization: `Bearer ${apiKey}`,
-            'content-type': 'application/json',
-            accept: 'application/json',
-            'user-agent': USER_AGENT,
-          },
-          body: payload,
-          signal: d.signal,
-        })
+        // Do not wire the deadline signal into the network request: aborting an
+        // established proxied TLS request has made the runner abort the task.
+        // The deadline only stops waiting; the request finishes in background.
+        outcome = await withinDeadline(
+          () => requestScrape(fetchImpl, endpoint, payload, apiKey, signal),
+          d.signal,
+        )
       } catch (error: unknown) {
         const aborted = abortError(d.signal, signal, error)
         if (aborted !== undefined) throw aborted
+        if (error instanceof WebError) throw error
         if (attempt + 1 < attempts) {
           await waitBeforeRetry(sleep, backoffMs(attempt), d.signal, signal)
           continue
@@ -162,13 +158,10 @@ export class FirecrawlFetchProvider implements WebFetchProvider {
         throw endpointError(endpoint, `Firecrawl Scrape API request failed: ${String(error)}`, error)
       }
 
-      if (response.ok) {
+      if (outcome.kind === 'ok') {
         try {
-          const parsed = await response.json() as FirecrawlScrapeResponse
-          return mapFirecrawlScrapeResponse(parsed, target.toString(), options.maxContentChars)
+          return mapFirecrawlScrapeResponse(outcome.parsed, target.toString(), options.maxContentChars)
         } catch (error: unknown) {
-          const aborted = abortError(d.signal, signal, error)
-          if (aborted !== undefined) throw aborted
           if (error instanceof WebError) throw error
           throw endpointError(
             endpoint,
@@ -178,10 +171,9 @@ export class FirecrawlFetchProvider implements WebFetchProvider {
         }
       }
 
-      const status = response.status
-      const detail = await readErrorDetail(response, d.signal, signal)
+      const { status, detail } = outcome
       if (isRetryableStatus(status) && attempt + 1 < attempts) {
-        await waitBeforeRetry(sleep, retryAfterMs(response) ?? backoffMs(attempt), d.signal, signal)
+        await waitBeforeRetry(sleep, outcome.retryAfter ?? backoffMs(attempt), d.signal, signal)
         continue
       }
       throw httpError(status, detail, endpoint)
@@ -230,6 +222,96 @@ export class FirecrawlFetchProvider implements WebFetchProvider {
       'WEB_PROVIDER_CREDENTIAL_MISSING',
     )
   }
+}
+
+/** One scrape attempt with its body already read, settled under the deadline. */
+type ScrapeAttempt =
+  | { readonly kind: 'ok'; readonly parsed: FirecrawlScrapeResponse }
+  | {
+    readonly kind: 'http'
+    readonly status: number
+    readonly detail: string | undefined
+    readonly retryAfter: number | undefined
+  }
+
+/** Send one scrape request and read its response body; cancellation stays on the caller signal. */
+async function requestScrape(
+  fetchImpl: FirecrawlFetchFetch,
+  endpoint: string,
+  payload: string,
+  apiKey: string,
+  callerSignal: AbortSignal | undefined,
+): Promise<ScrapeAttempt> {
+  const response = await fetchImpl(endpoint, {
+    method: 'POST',
+    redirect: 'error',
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'user-agent': USER_AGENT,
+    },
+    body: payload,
+    ...callerSignal === undefined ? {} : { signal: callerSignal },
+  })
+
+  if (response.ok) {
+    let parsed: FirecrawlScrapeResponse
+    try {
+      parsed = await response.json() as FirecrawlScrapeResponse
+    } catch (error: unknown) {
+      if (callerSignal?.aborted === true) throw error
+      throw endpointError(
+        endpoint,
+        'Firecrawl Scrape API returned an unprocessable response body',
+        error,
+      )
+    }
+    return { kind: 'ok', parsed }
+  }
+
+  const status = response.status
+  const retryAfter = retryAfterMs(response)
+  const detail = await readErrorDetail(response, callerSignal)
+  return { kind: 'http', status, detail, retryAfter }
+}
+
+/**
+ * Await one attempt until the deadline without cancelling its network request.
+ * A late attempt keeps reading its response in the background so the TLS
+ * connection ends cleanly; its settlement is observed and never rejected unhandled.
+ */
+function withinDeadline<T>(start: () => Promise<T>, deadlineSignal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false
+    const onAbort = (): void => {
+      if (settled) return
+      settled = true
+      reject(deadlineSignal.reason)
+    }
+    if (deadlineSignal.aborted) {
+      onAbort()
+      return
+    }
+    deadlineSignal.addEventListener('abort', onAbort, { once: true })
+    const settle = (action: () => void): void => {
+      if (settled) return
+      settled = true
+      deadlineSignal.removeEventListener('abort', onAbort)
+      action()
+    }
+    let operation: Promise<T>
+    try {
+      operation = start()
+    } catch (error: unknown) {
+      settle(() => { reject(error) })
+      return
+    }
+    operation.then(
+      (value) => { settle(() => { resolve(value) }) },
+      (error: unknown) => { settle(() => { reject(error) }) },
+    )
+  })
 }
 
 /**
@@ -346,7 +428,6 @@ function retryAfterMs(response: Response): number | undefined {
 /** Read the API's error message, if the body carries one. */
 async function readErrorDetail(
   response: Response,
-  deadlineSignal: AbortSignal,
   callerSignal: AbortSignal | undefined,
 ): Promise<string | undefined> {
   try {
@@ -357,8 +438,9 @@ async function readErrorDetail(
       ? `${detail.slice(0, MAX_ERROR_DETAIL_CHARS)}…`
       : detail
   } catch (error: unknown) {
-    const aborted = abortError(deadlineSignal, callerSignal, error)
-    if (aborted !== undefined) throw aborted
+    if (callerSignal?.aborted === true) {
+      throw new WebError('Firecrawl fetch aborted', 'WEB_ABORTED', { cause: callerSignal.reason })
+    }
     return undefined
   }
 }
