@@ -173,7 +173,7 @@ test('web-image fails neutrally without vision and refuses duplicate URLs', asyn
   )
 })
 
-test('web-image allows one retry with a different prompt and reuses the downloaded bytes', async () => {
+test('web-image allows up to two follow-up reads with different prompts and reuses the downloaded bytes', async () => {
   let downloads = 0
   const prompts: string[] = []
   const agent = {}
@@ -182,7 +182,7 @@ test('web-image allows one retry with a different prompt and reuses the download
     ocr: async () => '',
     vision: async (_image: unknown, prompt: string) => {
       prompts.push(prompt)
-      return prompt === 'first' ? '分析过程被截断' : '最终答案 B'
+      return prompt === 'first' ? '分析过程被截断' : `最终答案 ${prompt}`
     },
   }
   const first = await executeWebImage(
@@ -196,12 +196,18 @@ test('web-image allows one retry with a different prompt and reuses the download
     exec(agent),
     deps,
   )
-  assert.equal(second.text, '最终答案 B')
+  assert.equal(second.text, '最终答案 second')
+  const third = await executeWebImage(
+    { url: 'https://img.example/chart.png', prompt: 'third' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(third.text, '最终答案 third')
   assert.equal(downloads, 1)
-  assert.deepEqual(prompts, ['first', 'second'])
+  assert.deepEqual(prompts, ['first', 'second', 'third'])
 
   await assert.rejects(
-    executeWebImage({ url: 'https://img.example/chart.png', prompt: 'third' }, exec(agent), deps),
+    executeWebImage({ url: 'https://img.example/chart.png', prompt: 'fourth' }, exec(agent), deps),
     /请勿重复抓取/u,
   )
   const sameAgent = {}
@@ -248,8 +254,14 @@ test('web-image upgrades low-resolution variants immediately and reuses higher-r
   assert.equal(downloads, 1)
   assert.equal(visionBytes[1], PNG.byteLength)
   assert.equal(refreshed.text, 'answer large')
+  const original = await executeWebImage(
+    { url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'original' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(original.text, 'answer original')
   await assert.rejects(
-    executeWebImage({ url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'original' }, exec(agent), deps),
+    executeWebImage({ url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'extra' }, exec(agent), deps),
     /请勿重复抓取/u,
   )
 })
