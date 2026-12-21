@@ -124,7 +124,7 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 `serper`，即 Serper Google 搜索；`tavily`，即 Tavily Search API，仍会注册但不在
 默认链里，额度恢复后可在 patch 中加回 `searchFallbacks`）。
 一次调用可以提交多个 query；每个 query 独立调用
-一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。某个 query 失败不会取消同批其他 query；并发搜索全部结束后再抛出首个失败，避免中止经代理的在途 TLS 请求。
+一次 provider，结果按轮转顺序合并、按 URL 去重，最后截到部署级上限。某个 query 失败不会取消同批其他 query；并发搜索全部结束后，只要至少一个 query 成功，就返回成功 query 的合并结果，只有全部失败才抛出首个错误，避免中止经代理的在途 TLS 请求。
 
 配置了 `web-fetch` 时，系统提示词会说明：题干直接给出标准号、文档编号或官网名称
 且其官方规范 URL 能按通用规则推导时，可在同一轮与 `web-search` 并行调用
@@ -219,8 +219,10 @@ agent-loop 还有一道取证 guard：本轮 `web-search` 成功，最终回答�
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider。fetch 与搜索一样支持
 显式的有序降级链（`fetchProvider` + `fetchFallbacks`）；基础 bundle 配置为本机匿名
 HTTP（`http`）优先——Runner 的 HTTPS 校验观察的正是这条直连——Jina Reader
-（`jina`，免 Key 可用，`JINA_API_KEY` 可提高限额）兜底反爬页。Firecrawl 与 Tavily
-provider 仍会注册但不在默认链里，额度恢复后可在 patch 中加回 `fetchFallbacks`。
+（`jina`，免 Key 可用，`JINA_API_KEY` 可提高限额）兜底反爬页；bench 入口则按
+Firecrawl（`firecrawl`）→ Tavily Extract（`tavily`）→ 本机 HTTP（`http`）降级，
+避免匿名 Jina 在 Runner 中连续超时占用时间。Firecrawl 与 Tavily provider 均会注册，
+部署可在 patch 中按可用凭据调整 `fetchFallbacks`。
 单个后端返回 HTTP 200 但有效正文不足 300 字符时，也按可降级失败处理，
 继续尝试下一个后端；整条链都取不到正文才算失败。超时和输出上限是部署配置，不是模型
 参数。工具描述明确要求模型在需要深度阅读文章或核对事实时使用它，而不是只依赖搜索
@@ -545,10 +547,15 @@ URL 及抓取结果会记入 `web-fetch` 的会话状态：同一 URL 之后第�
 tesseract.js 本地 OCR（`eng` + `chi_sim`）；OCR 可见字符不足 60 或调用方提供 `prompt`
 时，若配置了视觉模型则回退到视觉识别；本地下载失败且配置了视觉模型时，可把原始 URL 交给
 视觉模型。支持 `DSH_VISION_BASE_URL` + `DSH_VISION_API_KEY`（缺省回退 `OPENAI_API_KEY`）
-+ `DSH_VISION_MODEL`，或智谱 `ZHIPU_API_KEY`（默认 `glm-4v-flash`）。同一图片 URL 本会话
-最多读取两次，且第二次必须更换 `prompt`，并复用第一次下载的图片字节，避免视觉输出被截断
-后无法追问；相同 `prompt` 或第三次读取会被拒绝。返回 `{ url, method: "ocr" | "vision", text, note? }`；
-未识别到文字且无可用视觉模型时返回中性失败提示，严禁重复抓取同一 URL。
++ `DSH_VISION_MODEL`，或智谱 `ZHIPU_API_KEY`（默认 `glm-4v-flash`）。视觉请求带简洁
+系统指令（只输出可见事实、禁止输出思考过程），`max_tokens` 为 4096，软超时 30 秒；
+只接受最终 `content`，不会把内部的 `reasoning_content` 当作答案返回，输出达到长度上限时
+报错以便更换更短问题重试，避免把截断的长推理写进上下文。同一图片本会话最多读取两次，
+且第二次必须更换 `prompt`；URL 按图片身份归一化，忽略片段、临时签名参数和常见尺寸路径
+（如 `/middle/`、`/large/`、`/original/`）及宽高查询参数，第二次若指向更高分辨率变体会
+重新下载更清晰字节，否则复用已下载字节；相同 `prompt` 或第三次读取会被拒绝。返回
+`{ url, method: "ocr" | "vision", text, note? }`；未识别到文字且无可用视觉模型时返回
+中性失败提示，严禁重复抓取同一 URL。
 
 参数：`url`（必填）、`prompt`（可选视觉问题）。
 
@@ -571,7 +578,8 @@ OpenAlex 再 Crossref/S2；`author` 同时返回作者元数据（机构、作�
 
 - 第 3 轮 `web-search` / `web-evidence`（`researchNudgeAfterSearches` 可配置），或同一轮内
   出现规范化后完全相同的 query：提醒模型不要重复同一组查询，改用引号、同义词、英文名、
-  `site:` 限定、反向查找，或改用 `web-browser` 打开被反爬的页面。
+  `site:` 限定、反向查找；若 `web-browser` 可用也可用它打开被反爬的页面，否则改用其他
+  公开来源。
 - 第 8 次联网工具调用（`researchStopAfterWebCalls` 可配置，含 `web-extract`、
   `web-browser`）：提醒停止大范围检索，最多再换一个来源，然后基于已读正文作答。
 - `web-fetch` 成功返回但页面被分类为登录墙、人机验证或错误/受限页（结果 meta 的

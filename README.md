@@ -98,9 +98,9 @@ dsh-mini/
 │   ├── web/web/                 # search/fetch provider seam
 │   ├── web/web-fetch-http/      # 本机匿名 HTTP fetch provider（首选抓取，Runner 校验观察对象）
 │   ├── web/web-fetch-jina/      # Jina Reader provider（抓取兜底，免 Key 可用，可选 JINA_API_KEY）
-│   ├── web/web-fetch-firecrawl/ # Firecrawl v2 Scrape provider（已注册未入链，需 API Key）
-│   ├── web/web-fetch-tavily/    # Tavily Extract provider（已注册未入链，需 API Key）
-│   ├── web/web-search-tavily/   # Tavily Search API provider（已注册未入链，需 API Key）
+│   ├── web/web-fetch-firecrawl/ # Firecrawl v2 Scrape provider（需 API Key，可配置入链）
+│   ├── web/web-fetch-tavily/    # Tavily Extract provider（需 API Key，可配置入链）
+│   ├── web/web-search-tavily/   # Tavily Search API provider（需 API Key，可配置为搜索备选）
 │   ├── web/web-search-serper/   # Serper（Google）Search API provider（冷启动默认）
 │   ├── web/web-search-quality/  # 质量自适应搜索排序（EWMA + 检索命中归因）
 │   ├── web/web-fetch-experience/ # 跨会话按域名的抓取失败经验与 prompt 提醒
@@ -284,6 +284,7 @@ source ./scripts/env.sh
 `web/provider-fallback` 事件。fallback 包必须在该 composition 中实际加载。
 
 `web-fetch` 与搜索一样支持显式的有序 provider 降级。基础 bundle 配置为
+`fetchProvider: http` + `fetchFallbacks: [jina]`；bench 入口则配置为
 `fetchProvider: firecrawl` + `fetchFallbacks: [tavily, http]`：优先由
 `@dsh-mini/web-fetch-firecrawl`（Firecrawl v2 Scrape，需 `FIRECRAWL_API_KEY`）代抓，
 返回干净的正文章 Markdown，能穿过多数反爬与动态渲染页；Firecrawl 失败（配额耗尽、
@@ -539,14 +540,16 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 - Runner 对单题约 180 秒超时；入口在 95 秒时注入一次“停止工具调用、立即作答”的
   提醒，并从此拒绝新的联网工具调用。收尾只阻塞新调用，绝不取消在途的代理 LLM 请求，
   避免中止 TLS 流触发 Runner 的 HTTPS 校验错误。联网单次调用最多 16 次；评测搜索以
-  Serper 为主、Tavily 兜底（各 8 秒软超时），抓取链将 Firecrawl 超时收紧到 30 秒，
-  使收尾前刚启动的完整降级链（搜索 16 秒 + 抓取链 50 秒）仍能在 Runner 硬超时前结束
-  并留出最终作答时间。
+  Serper 为主、Tavily 兜底（各 8 秒软超时），抓取链为 Firecrawl（30 秒）→ Tavily（10 秒）
+  → 本机 HTTP（10 秒），使收尾前刚启动的完整降级链（搜索 16 秒 + 抓取链 50 秒）仍能在 Runner
+  硬超时前结束并留出最终作答时间。
 - 所有网络工具对在途代理 TLS 请求只设本地软超时，不中止底层请求；非成功响应、
   重定向、超限响应体均读完/排空（不调用 `body.cancel()` 或 `reader.cancel()`），
   避免 Runner 因连接被中途取消而报“无法验证 HTTPS 连接”。代理环境下 `web-image`
   会把明文 HTTP 图片 URL 及重定向目标升级为 HTTPS，避免 Node 全局 fetch 对明文
-  HTTP 也走 CONNECT 隧道而被 Runner 的 TLS 校验代理终止。
+  HTTP 也走 CONNECT 隧道而被 Runner 的 TLS 校验代理终止；同一图片的不同尺寸路径
+  （如 `/middle/`、`/large/`、`/original/`）共享会话去重状态，第二次读取高分辨率变体时
+  会刷新下载并使用更清晰的字节，避免复用小图造成识别错误。
 
 入口显式传入 `--tsconfig`，因为 `tsx` 默认从当前目录查找 `tsconfig.json`；
 Runner 的临时目录里没有该文件，`@dsh-mini/*` 源码路径映射会丢失，导致 agent

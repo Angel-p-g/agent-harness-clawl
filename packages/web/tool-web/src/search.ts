@@ -254,7 +254,8 @@ export function presentSearchResult(args: WebSearchArgs, result: ToolResult): We
  * into one normalized result capped at `maxResults`. A failed search does not
  * cancel its siblings: aborting an in-flight proxied TLS request has made the
  * runner kill the task for HTTPS verification failure. Wait for every search
- * to settle before rethrowing the first failure.
+ * to settle; keep merged sources from the queries that succeeded, and rethrow
+ * the first failure only when every query failed.
  *
  * @param ctx - context whose `web` service performs the searches.
  * @param queries - validated non-empty queries.
@@ -272,35 +273,35 @@ async function runSearchQueries(
     return ctx.web.search({ query: queries[0] as string, maxResults }, signal)
   }
   let firstFailure: { error: unknown } | undefined
-  const results: WebSearchResult[] = []
+  const results: ({ query: string; result: WebSearchResult } | undefined)[] = []
   const searches = queries.map(async (query, index) => {
     try {
-      results[index] = await ctx.web.search({ query, maxResults }, signal)
+      results[index] = { query, result: await ctx.web.search({ query, maxResults }, signal) }
     } catch (error) {
       if (firstFailure === undefined) firstFailure = { error }
       throw error
     }
   })
   await Promise.allSettled(searches)
-  if (firstFailure !== undefined) throw firstFailure.error
-  return mergeSearchResults(queries, results, maxResults)
+  const fulfilled = results.filter((entry): entry is { query: string; result: WebSearchResult } => entry !== undefined)
+  if (fulfilled.length === 0) throw firstFailure?.error ?? new Error('all search queries failed')
+  return mergeSearchResults(fulfilled, maxResults)
 }
 
 /** Merge per-query results into one deduplicated, round-robin, capped result. */
 function mergeSearchResults(
-  queries: string[],
-  results: WebSearchResult[],
+  entries: { query: string; result: WebSearchResult }[],
   maxResults: number,
 ): WebSearchResult {
   const seen = new Set<string>()
   const sources: WebSearchSource[] = []
   let sourceRanks = 0
-  for (const result of results) {
+  for (const { result } of entries) {
     sourceRanks = Math.max(sourceRanks, result.sources.length)
   }
   let droppedSource = false
   merge: for (let rank = 0; rank < sourceRanks; rank++) {
-    for (const result of results) {
+    for (const { result } of entries) {
       const source = result.sources[rank]
       if (source !== undefined && !seen.has(source.url)) {
         seen.add(source.url)
@@ -312,14 +313,14 @@ function mergeSearchResults(
       }
     }
   }
-  const contents = results.flatMap((result, index) => {
+  const contents = entries.flatMap(({ query, result }) => {
     if (result.content === undefined || result.content.length === 0) return []
-    return [`### ${queries[index]}\n\n${result.content}`]
+    return [`### ${query}\n\n${result.content}`]
   })
   return {
     ...contents.length > 0 ? { content: contents.join('\n\n') } : {},
     sources,
-    truncated: results.some(result => result.truncated) || droppedSource,
+    truncated: entries.some(({ result }) => result.truncated) || droppedSource,
   }
 }
 

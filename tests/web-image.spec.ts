@@ -216,6 +216,89 @@ test('web-image allows one retry with a different prompt and reuses the download
   )
 })
 
+test('web-image treats size variants as one image and refreshes to higher-resolution bytes', async () => {
+  const agent = {}
+  const secondImage = Buffer.concat([PNG, Buffer.from([42])])
+  let downloads = 0
+  const visionBytes: number[] = []
+  const deps = {
+    fetch: async () => {
+      downloads += 1
+      const data = downloads === 1 ? PNG : secondImage
+      return new Response(new Uint8Array(data), { status: 200, headers: { 'content-type': 'image/png' } })
+    },
+    ocr: async () => '',
+    vision: async (image: { data?: Uint8Array }, prompt: string) => {
+      visionBytes.push(image.data?.byteLength ?? 0)
+      return `answer ${prompt}`
+    },
+  }
+  await executeWebImage(
+    { url: 'http://wx1.sinaimg.cn/middle/abc.jpg', prompt: 'middle' },
+    exec(agent),
+    deps,
+  )
+  const refreshed = await executeWebImage(
+    { url: 'https://wx1.sinaimg.cn/large/abc.jpg', prompt: 'large' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(downloads, 2)
+  assert.equal(visionBytes[1], secondImage.byteLength)
+  assert.equal(refreshed.text, 'answer large')
+  await assert.rejects(
+    executeWebImage({ url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'original' }, exec(agent), deps),
+    /请勿重复抓取/u,
+  )
+})
+
+test('web-image canonicalizes signed transform variants without merging distinct images', async () => {
+  const agent = {}
+  let downloads = 0
+  const deps = {
+    fetch: async () => { downloads += 1; return pngResponse() },
+    ocr: async () => '',
+    vision: async (_image: unknown, prompt: string) => `answer ${prompt}`,
+  }
+  await executeWebImage(
+    { url: 'https://wx1.sinaimg.cn/middle/a.jpg?Expires=1&ssig=first', prompt: 'first' },
+    exec(agent),
+    deps,
+  )
+  await executeWebImage(
+    { url: 'https://wx1.sinaimg.cn/middle/a.jpg?Expires=2&ssig=second', prompt: 'second' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(downloads, 1)
+  await executeWebImage(
+    { url: 'https://wx1.sinaimg.cn/middle/b.jpg', prompt: 'distinct' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(downloads, 2)
+})
+
+test('web-image surfaces a vision failure once instead of retrying or hiding it behind empty OCR', async () => {
+  let visionCalls = 0
+  await assert.rejects(
+    executeWebImage(
+      { url: 'https://img.example/truncated.png', prompt: '读榜单' },
+      exec(),
+      {
+        fetch: async () => pngResponse(),
+        ocr: async () => '',
+        vision: async () => {
+          visionCalls += 1
+          throw new Error('视觉模型输出达到长度上限被截断，请用更短、更具体的问题重试一次')
+        },
+      },
+    ),
+    /视觉识别失败：.*长度上限.*更短、更具体/u,
+  )
+  assert.equal(visionCalls, 1)
+})
+
 test('web-image validates arguments and renders the method header', () => {
   assert.deepEqual(parseWebImageArgs({ url: ' https://img.example/a.png ' }), { url: 'https://img.example/a.png' })
   assert.throws(() => parseWebImageArgs({ url: 'file:///etc/passwd' }), /HTTP\(S\)/u)
@@ -244,6 +327,25 @@ test('visionFromEnv uses the explicit route with OPENAI_API_KEY and sends a data
   assert.equal(text, '视觉识别结果')
   assert.equal(calls[0]?.url, 'https://gateway.example/v1/chat/completions')
   assert.equal(new Headers(calls[0]?.init.headers).get('authorization'), 'Bearer runner-secret')
+  const body = JSON.parse(String(calls[0]?.init.body)) as {
+    max_tokens?: number
+    messages?: { role?: string; content?: unknown }[]
+  }
+  assert.equal(body.messages?.[0]?.role, 'system')
+  assert.equal(body.max_tokens, 4096)
   assert.match(String(calls[0]?.init.body), /data:image\/png;base64,/u)
   assert.equal(visionFromEnv({} as NodeJS.ProcessEnv, fetchImpl), undefined)
+
+  const reasoningOnly = visionFromEnv({
+    DSH_VISION_BASE_URL: 'https://gateway.example/v1',
+    DSH_VISION_MODEL: 'default',
+    OPENAI_API_KEY: 'runner-secret',
+  } as NodeJS.ProcessEnv, (async () => new Response(JSON.stringify({
+    choices: [{ message: { content: '', reasoning_content: '很长的内部推理，但还没有给出最终答案' } }],
+  }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch)
+  assert.ok(reasoningOnly)
+  await assert.rejects(
+    reasoningOnly({ url: 'https://img.example/a.png' }, '读图'),
+    /未返回最终回答/u,
+  )
 })

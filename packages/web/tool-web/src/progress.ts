@@ -49,10 +49,10 @@ const WEB_TOOLS = new Set(['web-search', 'web-fetch', 'web-evidence', 'web-extra
 const RESEARCH_TOOLS = new Set(['web-search', 'web-evidence'])
 
 /** Exact instruction for the first interruption. */
-export const PROGRESS_ANGLE_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你已经进行了多轮联网检索。如果题目所需事实已经在已读正文中，请立即作答；否则不要再重复同一组查询。换一个角度：改用引号、同义词、英文名或原文措辞，加 site: 限定，从已知实体反向查找，或改用 web-browser 打开被反爬或需要脚本渲染的页面。实时计数（关注者、回答数、粉丝数）必须读平台当前主页或公开接口，旧文章里的数字只是快照。最多再尝试 2 次，不要继续堆叠同类查询。'
+export const PROGRESS_ANGLE_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你已经进行了多轮联网检索。如果题目所需事实已经在已读正文中，请立即作答；否则不要再重复同一组查询。换一个角度：改用引号、同义词、英文名或原文措辞，加 site: 限定，从已知实体反向查找；若 web-browser 可用，也可用它打开被反爬或需要脚本渲染的页面，否则改用其他公开来源。实时计数（关注者、回答数、粉丝数）必须读平台当前主页或公开接口，旧文章里的数字只是快照。最多再尝试 2 次，不要继续堆叠同类查询。'
 
 /** Exact instruction for the final interruption. */
-export const PROGRESS_STOP_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】联网调用已经很多。停止大范围检索，只允许再尝试一个与前面不同的来源或 web-browser；如果仍没有直接证据，请基于已经读到正文的来源，第一行给出最可信候选并标注“推断（置信度：中/低）”，再用一句话说明未核实字段；不要只写“无法确定”。不要再重复已经失败或已经读过的页面。'
+export const PROGRESS_STOP_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】联网调用已经很多。停止大范围检索，只允许再尝试一个与前面不同的来源（或可用的 web-browser）；如果仍没有直接证据，请基于已经读到正文的来源，第一行给出最可信候选并标注“推断（置信度：中/低）”，再用一句话说明未核实字段；不要只写“无法确定”。不要再重复已经失败或已经读过的页面。'
 
 /** Exact instruction when a fetch lands on a login, verification, or access-limited page. */
 export const FETCH_WALL_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】刚才抓取的页面被归类为登录墙、人机验证或错误/访问受限页，不是有效正文。下一步请换公开来源核实（检索摘要只能作线索，改读同一主题的其他公开页面或公开接口），不要重试该页面、同域名其他页面或它跳转到的链接，也不要绕过登录、验证码或权限限制；无法取得时说明被拦截并基于已读来源作答。'

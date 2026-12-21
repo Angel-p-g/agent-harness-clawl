@@ -72,10 +72,10 @@ test('registers the web tools under kebab-case command names', () => {
   )
 })
 
-test('multi-query web-search does not abort sibling requests on failure', async () => {
+test('multi-query web-search keeps results from successful siblings when another query fails', async () => {
   const tools: ToolDefinition[] = []
   const signals: AbortSignal[] = []
-  let releaseSlow: ((result: { sources: { url: string; title: string }[]; truncated: boolean }) => void) | undefined
+  let releaseSlow: ((result: { content?: string; sources: { url: string; title: string }[]; truncated: boolean }) => void) | undefined
   const ctx = {
     systemPrompt: {
       getSectionOrder: () => 0,
@@ -92,7 +92,7 @@ test('multi-query web-search does not abort sibling requests on failure', async 
       search: async (request: { query: string }, signal: AbortSignal) => {
         signals.push(signal)
         if (request.query === 'bad') throw new WebError('bad query', 'WEB_PROVIDER_ERROR')
-        return await new Promise<{ sources: { url: string; title: string }[]; truncated: boolean }>((resolve) => {
+        return await new Promise<{ content?: string; sources: { url: string; title: string }[]; truncated: boolean }>((resolve) => {
           releaseSlow = resolve
         })
       },
@@ -106,13 +106,41 @@ test('multi-query web-search does not abort sibling requests on failure', async 
     { queries: ['bad', 'slow'] },
     { signal: new AbortController().signal } as ToolRunContext,
   )
-  const rejected = assert.rejects(pending, /bad query/u)
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.equal(signals.length, 2)
   assert.equal(signals.some(signal => signal.aborted), false)
   assert.ok(releaseSlow !== undefined)
-  releaseSlow({ sources: [{ url: 'https://ok.example', title: 'OK' }], truncated: false })
-  await rejected
+  releaseSlow({ content: 'slow answer', sources: [{ url: 'https://ok.example', title: 'OK' }], truncated: false })
+  const result = await pending as { content?: string; sources: { url: string }[] }
+  assert.deepEqual(result.sources.map(source => source.url), ['https://ok.example'])
+  assert.match(result.content ?? '', /### slow\n\nslow answer/u)
+
+  const failingTools: ToolDefinition[] = []
+  const failingCtx = {
+    systemPrompt: {
+      getSectionOrder: () => 0,
+      section: () => () => {},
+    },
+    tools: {
+      get: () => undefined,
+      register: (tool: ToolDefinition) => {
+        failingTools.push(tool)
+        return () => {}
+      },
+    },
+    web: {
+      search: async (request: { query: string }) => {
+        throw new WebError(`${request.query} failed`, 'WEB_PROVIDER_ERROR')
+      },
+    },
+  } as unknown as Context
+  applyWebSearchTool(failingCtx, 5, 10, 800, 30_000, true)
+  const failingTool = failingTools.find(candidate => candidate.name === 'web-search')
+  assert.ok(failingTool)
+  await assert.rejects(
+    failingTool.execute({ queries: ['first', 'second'] }, { signal: new AbortController().signal } as ToolRunContext),
+    /first failed/u,
+  )
 })
 
 test('measures effective plain text instead of markup volume', () => {

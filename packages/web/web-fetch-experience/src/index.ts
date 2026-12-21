@@ -119,7 +119,7 @@ export function renderFetchExperience(hosts: readonly FailingHost[]): string {
   if (hosts.length === 0) return ''
   const lines = hosts.map(host => `- ${host.host}：近期抓取失败 ${host.fail} 次，成功 ${host.ok} 次`)
   return [
-    '以下域名近期 web-fetch 失败较多。优先更换来源；若页面依赖脚本渲染或需要登录，改用 web-browser。',
+    '以下域名近期 web-fetch 失败较多。优先更换来源；若页面依赖脚本渲染或需要登录且 web-browser 可用，可改用 web-browser，否则更换其他公开来源。',
     EXPERIENCE_DISCLAIMER,
     ...lines,
   ].join('\n')
@@ -128,7 +128,7 @@ export function renderFetchExperience(hosts: readonly FailingHost[]): string {
 /** Same-turn correction text for one host that just crossed the threshold. */
 export function renderFetchCorrection(host: string, evidence: HostExperience): string {
   return `web-fetch 在 ${host} 近期反复失败（失败 ${evidence.fail} 次，成功 ${evidence.ok} 次）。`
-    + `请更换公开来源或换检索维度；若页面依赖脚本渲染，改用 web-browser 或其他公开来源，不要绕过登录、验证码或权限限制。${EXPERIENCE_DISCLAIMER}`
+    + `请更换公开来源或换检索维度；若页面依赖脚本渲染且 web-browser 可用，可改用 web-browser，否则更换其他公开来源，不要绕过登录、验证码或权限限制。${EXPERIENCE_DISCLAIMER}`
 }
 
 /** Same-turn correction text for a host that keeps failing within one turn. */

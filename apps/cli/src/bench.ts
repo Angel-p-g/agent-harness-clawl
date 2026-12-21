@@ -275,15 +275,17 @@ function benchPatch(options: BenchOptions): string {
     // Cloud scrapers go first: the runner's HTTPS inspection has aborted
     // tasks when the agent connected directly to some target hosts (file
     // CDNs, douyin, 36kr), while server-side scrapes only touch the provider
-    // API. Jina Reader stays as a cloud fallback, with direct HTTP last for
-    // pages the cloud readers cannot handle. Serper is the search primary;
-    // Tavily backs it up for account-plan rejections and timeouts.
+    // API. Tavily Extract backs up Firecrawl with a keyed cloud path; Jina
+    // anonymous timing out in every traced call is not in the bench chain, and
+    // direct HTTP stays last for pages cloud readers cannot handle. Serper is
+    // the search primary; Tavily backs it up for account-plan rejections and
+    // timeouts.
     id: 'web',
     config: {
       searchProvider: 'serper',
       searchFallbacks: ['tavily'],
       fetchProvider: 'firecrawl',
-      fetchFallbacks: ['jina', 'http'],
+      fetchFallbacks: ['tavily', 'http'],
     },
   }, {
     // The platform's network inspection drops a share of direct connections
