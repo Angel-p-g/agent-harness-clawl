@@ -254,7 +254,7 @@ URL 解析为绝对地址，保留图文页面的图片线索；带分页控件�
     },
     "max_chars": {
       "type": "integer",
-      "description": "Maximum characters of page text to return (500-5000); defaults to 4000."
+      "description": "Maximum characters of page text to return (500-6000); defaults to 4000."
     },
     "start_char": {
       "type": "integer",
@@ -396,7 +396,7 @@ URL 会记入研究守卫的“不可读来源”，模型可以点名该来源�
 - 只允许 `http:` / `https:`；非 2xx 响应是结果而不是工具错误。
 - provider 负责重定向、响应体大小上限、超时和内容类型分类。
 - 工具输出整体受 `tool-web.fetchMaxOutputChars`（基础 bundle 为 50,000）限制；单次
-  调用默认只返回前 4,000 字符，模型可通过 `max_chars` 在 500–5,000 之间调整，
+  调用默认只返回前 4,000 字符，模型可通过 `max_chars` 在 500–6,000 之间调整，
   避免单个网页撑爆上下文。HTML→Markdown 转换最多处理 100,000 字符源码（与 provider
   的解码正文上限一致，真实文章页通常远大于输出上限，只转 `max_chars` 那一段会把正文
   全部丢在 `<head>` 后面）。
@@ -559,7 +559,7 @@ tesseract.js 本地 OCR（`eng` + `chi_sim`）；OCR 可见字符不足 60 或�
 + `DSH_VISION_MODEL`，或智谱 `ZHIPU_API_KEY`（默认 `glm-4v-flash`）。视觉请求带简洁
 系统指令（只输出可见事实、禁止输出思考过程），`max_tokens` 为 4096，软超时 45 秒；
 只接受最终 `content`，不会把内部的 `reasoning_content` 当作答案返回，输出达到长度上限时
-报错以便更换更短问题重试，避免把截断的长推理写进上下文。同一图片本会话最多读取三次，
+报错以便更换更短问题重试，避免把截断的长推理写进上下文。同一图片本会话最多读取五次，
 且后续每次必须更换 `prompt`；URL 按图片身份归一化，忽略片段、临时签名参数和常见尺寸路径
 （如 `/middle/`、`/large/`、`/original/`）及宽高查询参数，后续读取若指向更高分辨率变体会
 重新下载更清晰字节，否则复用已下载字节；低分辨率尺寸路径（如 `middle`/`small`）在首次下载

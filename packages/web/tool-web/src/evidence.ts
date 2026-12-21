@@ -12,7 +12,7 @@ import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retentio
 import { WebError } from '@dsh-mini/web'
 import type { WebSearchSource } from '@dsh-mini/web'
 import type {} from '@dsh-mini/web'
-import { classifyFetchPage, fetchBodyVisibleText, hasSufficientContent, markPageRead, pageAlreadyRead } from './fetch.ts'
+import { classifyFetchPage, fetchBodyVisibleText, fetchHostBlocked, hasSufficientContent, markFetchHostFailed, markPageRead, pageAlreadyRead } from './fetch.ts'
 import { parseSearchArgs } from './search.ts'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
@@ -230,9 +230,21 @@ async function collectEvidence(
       ? Promise.reject(new WebError(`binary document link is not fetched: ${source.url}`, 'WEB_UNSUPPORTED_CONTENT_TYPE'))
       : pageAlreadyRead(agent, source.url)
         ? Promise.reject(new WebError(`page already read in this session: ${source.url}`, 'WEB_FETCH_DUPLICATE_URL'))
-        : ctx.web.fetch({ url: source.url }, signal, hasSufficientContent)),
+        : fetchHostBlocked(agent, source.url)
+          ? Promise.reject(new WebError(`host already failed a fetch in this session: ${source.url}`, 'WEB_FETCH_HOST_BLOCKED'))
+          : ctx.web.fetch({ url: source.url }, signal, hasSufficientContent)),
   )
   if (signal.aborted) throw new WebError('web evidence aborted', 'WEB_ABORTED', { cause: signal.reason })
+  // One dead host must not cost every later source and tool call: evidence
+  // failures of the same classes the web-fetch guard blocks on mark the host
+  // here too, so the next web-fetch/web-evidence call skips it immediately.
+  for (let index = 0; index < sources.length; index += 1) {
+    const outcome = settled[index]
+    const code = outcome?.status === 'rejected' && outcome.reason instanceof WebError ? outcome.reason.code : undefined
+    if (code === 'WEB_FETCH_TIMEOUT' || code === 'WEB_FETCH_INSUFFICIENT_CONTENT' || code === 'WEB_REDIRECT_BLOCKED') {
+      markFetchHostFailed(agent, (sources[index] as WebSearchSource).url)
+    }
+  }
   const items: WebEvidenceItem[] = []
   const pageUrls = new Set<string>()
   for (let index = 0; index < sources.length; index += 1) {

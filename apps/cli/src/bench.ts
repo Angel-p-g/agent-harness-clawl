@@ -97,6 +97,7 @@ export const BENCH_MODE_PREAMBLE = [
   '最终回答第一行直接给出题目要求的最小答案（按题目要求的字段、格式、单位或标签），覆盖全部必需字段，先结论后证据；不要把检索过程、方法说明或不确定说明放在开头。',
   '题干要求类别、领域、行业或类型标签时，优先保留来源中的原始标签名称，不要替换成更宽泛或近义的类别。',
   '最终回答保持简洁，只写所求结论与必要依据，不逐字复述页面中的暴力、血腥或敏感标题与描述。',
+  '最终答案只输出一次：结论给出后立即结束，不要再发一条重复或换措辞的相同结论。',
   '题目明确要求“只返回”、纯日期/数字/名称或固定格式时，最终回答只输出该答案本身，不要附加解释、证据、来源或格式外文字。',
   '证据只能支持最可能候选、或数据口径与题干不完全一致时，仍先给最佳候选并标注“推断（置信度：中/低）”，再用一句话说明未核实字段或口径差异；不要只写“无法确定”或长篇拒答，也不得编造缺失字段。',
   '抓取失败先归类再换路径：登录墙/验证码、反爬或拒绝访问、空壳页/动态渲染、超时、额度受限、页面可达但缺所需字段、附件无法辨认，分别改用其他公开来源、换检索维度或基于已读内容作答；不要重试同一失败页面或同域名其他页面，不要绕过登录、验证码或权限限制，也不要用检索摘要冒充正文。',
@@ -286,17 +287,25 @@ function benchPatch(options: BenchOptions): string {
     // Cloud extraction goes first: the runner's HTTPS inspection has aborted
     // tasks when the agent connected directly to some target hosts (file
     // CDNs, douyin, 36kr), while server-side scrapes only touch the provider
-    // API. Firecrawl keys are exhausted (HTTP 402 zero credits until 2027-01),
-    // so Tavily Extract is primary and direct HTTP stays last for pages cloud
-    // readers cannot handle. Serper is the search primary; Tavily backs it up
-    // for account-plan rejections and timeouts.
+    // API. Firecrawl succeeded 67% of fetches against Tavily Extract's 45%
+    // while its credits lasted (drained 2026-12-21 ~02:00, both keys 402); a
+    // rejected 402 is free and fast, so Firecrawl stays primary and the chain
+    // recovers automatically when credits return. Tavily Extract backs it up
+    // for now; direct HTTP stays last for plain pages and keeps the preflight
+    // direct-read path alive. Serper is the search primary; Tavily backs it up.
     id: 'web',
     config: {
       searchProvider: 'serper',
       searchFallbacks: ['tavily'],
-      fetchProvider: 'tavily',
-      fetchFallbacks: ['http'],
+      fetchProvider: 'firecrawl',
+      fetchFallbacks: ['tavily', 'http'],
     },
+  }, {
+    id: 'web-fetch-firecrawl',
+    config: { apiKeyEnv: 'FIRECRAWL_API_KEY_2', maxContentChars: 100_000, timeoutMs: 45_000 },
+  }, {
+    id: 'web-fetch-tavily',
+    config: { apiKeyEnv: 'TAVILY_API_KEY_2', maxContentChars: 100_000, timeoutMs: 10_000 },
   }, {
     // The platform's network inspection drops a share of direct connections
     // (rfc-editor.org sampled 200 / ETIMEDOUT / 200 seconds apart), so every
@@ -323,13 +332,11 @@ function benchPatch(options: BenchOptions): string {
       timeoutMs: 8_000,
     },
   }, {
-    // Both _1 keys are dead (Tavily 432 exhausted, Firecrawl 402 zero credits
-    // until 2027-01); the _2 keys serve everything until they drain.
+    // Tavily _1 is 432-exhausted; the _2 key serves search and fetch backup.
+    // Both Firecrawl keys drained to 402 on 2026-12-21 ~02:00 and recover
+    // only when credits return; the chain tolerates their absence.
     id: 'web-search-tavily',
     config: { apiKeyEnv: 'TAVILY_API_KEY_2', timeoutMs: 8_000 },
-  }, {
-    id: 'web-fetch-tavily',
-    config: { apiKeyEnv: 'TAVILY_API_KEY_2', maxContentChars: 100_000, timeoutMs: 10_000 },
   }, {
     // Search tasks never read arbitrary files or extract page structures, but
     // the runner contract does include file-output questions (e.g. "write the
@@ -357,7 +364,7 @@ function benchPatch(options: BenchOptions): string {
       searchMaxResults: 5,
       searchSummaryMaxChars: 400,
       evidenceExcerptChars: 600,
-      fetchMaxOutputChars: 4_000,
+      fetchMaxOutputChars: 6_000,
       // Tool-level budgets are metadata only; the 10 s provider timeouts above
       // bound the actual wait.
       fetchTimeoutMs: 20_000,

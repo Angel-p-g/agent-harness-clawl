@@ -173,7 +173,7 @@ test('web-image fails neutrally without vision and refuses duplicate URLs', asyn
   )
 })
 
-test('web-image allows up to two follow-up reads with different prompts and reuses the downloaded bytes', async () => {
+test('web-image blocks repeated prompts but allows distinct-prompt follow-ups up to the read cap', async () => {
   let downloads = 0
   const prompts: string[] = []
   const agent = {}
@@ -203,11 +203,23 @@ test('web-image allows up to two follow-up reads with different prompts and reus
     deps,
   )
   assert.equal(third.text, '最终答案 third')
+  const fourth = await executeWebImage(
+    { url: 'https://img.example/chart.png', prompt: 'fourth' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(fourth.text, '最终答案 fourth')
+  const fifth = await executeWebImage(
+    { url: 'https://img.example/chart.png', prompt: 'fifth' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(fifth.text, '最终答案 fifth')
   assert.equal(downloads, 1)
-  assert.deepEqual(prompts, ['first', 'second', 'third'])
+  assert.deepEqual(prompts, ['first', 'second', 'third', 'fourth', 'fifth'])
 
   await assert.rejects(
-    executeWebImage({ url: 'https://img.example/chart.png', prompt: 'fourth' }, exec(agent), deps),
+    executeWebImage({ url: 'https://img.example/chart.png', prompt: 'sixth' }, exec(agent), deps),
     /请勿重复抓取/u,
   )
   const sameAgent = {}
@@ -261,7 +273,23 @@ test('web-image upgrades low-resolution variants immediately and reuses higher-r
   )
   assert.equal(original.text, 'answer original')
   await assert.rejects(
-    executeWebImage({ url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'extra' }, exec(agent), deps),
+    executeWebImage({ url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'original' }, exec(agent), deps),
+    /请勿重复抓取/u,
+  )
+  const followup = await executeWebImage(
+    { url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'followup' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(followup.text, 'answer followup')
+  const last = await executeWebImage(
+    { url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'last' },
+    exec(agent),
+    deps,
+  )
+  assert.equal(last.text, 'answer last')
+  await assert.rejects(
+    executeWebImage({ url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'beyond' }, exec(agent), deps),
     /请勿重复抓取/u,
   )
 })

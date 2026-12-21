@@ -104,7 +104,7 @@ turndown.addRule('tableRowWithoutSpanExpansion', {
 export const WEB_FETCH_DEFAULT_MAX_CHARS = 4000
 
 /** Hard per-call ceiling the model may request through `max_chars`. */
-export const WEB_FETCH_MAX_CHARS = 5000
+export const WEB_FETCH_MAX_CHARS = 6000
 
 /** Smallest accepted per-call content request. */
 const WEB_FETCH_MIN_MAX_CHARS = 500
@@ -394,6 +394,20 @@ export function markPageRead(
 /** Whether this session already read the URL through web-fetch or web-evidence. */
 export function pageAlreadyRead(agent: object | undefined, url: string): boolean {
   return agent !== undefined && fetchedPageState(agent).urls.has(pageStateKey(url))
+}
+
+/** Whether the URL's host already hard-failed a fetch in this session. */
+export function fetchHostBlocked(agent: object | undefined, url: string): boolean {
+  if (agent === undefined) return false
+  const host = requestedHost(url)
+  return host !== undefined && fetchedPageState(agent).failedHosts.has(host)
+}
+
+/** Record a hard fetch failure for the URL's host so later calls skip the domain. */
+export function markFetchHostFailed(agent: object | undefined, url: string): void {
+  if (agent === undefined) return
+  const host = requestedHost(url)
+  if (host !== undefined) fetchedPageState(agent).failedHosts.add(host)
 }
 
 /** Exact JSON the model receives for an insufficient-content failure. */

@@ -30,7 +30,11 @@ const OCR_TIMEOUT_MS = 25_000
 const VISION_TIMEOUT_MS = 45_000
 const VISION_MAX_TOKENS = 4096
 const OCR_MIN_CHARS = 60
-const MAX_IMAGE_URL_CALLS = 3
+// Chart questions legitimately split one image into several distinct-prompt
+// reads (e.g. "epochs 1-5" then "epochs 6-10"); the trace showed a 4th read
+// with a fresh prompt rejected at the old cap of 3. Repeating the same prompt
+// stays blocked by prompt dedup regardless of this ceiling.
+const MAX_IMAGE_URL_CALLS = 5
 export const WEB_IMAGE_MAX_OUTPUT_CHARS = 6_000
 const MAX_OUTPUT_CHARS = WEB_IMAGE_MAX_OUTPUT_CHARS
 const DEFAULT_VISION_PROMPT = '请识别图片中的文字与关键视觉信息（表格、数字、图表、人物或物体），按原样转写数字和专有名词，不要编造；只输出识别结果。'
