@@ -16,6 +16,7 @@ import { defineTool } from '@dsh-mini/tools'
 import type { GenericCallView, ToolExecution } from '@dsh-mini/tools'
 import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retention'
 import { markPageRead, pageAlreadyRead, pageStateKey } from './fetch.ts'
+import { upscalePngForVision } from './image-upscale.ts'
 import { beforeTimeout, drainResponseBody, SoftTimeoutError } from './timeout.ts'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
@@ -631,6 +632,13 @@ export async function executeWebImage(
   const resolutionNote = imageVariantState(image.url).rank > variant.rank
     ? `已自动读取同一图片的高分辨率地址：${image.url}`
     : undefined
+  const visionPayload = (() => {
+    if (image.mediaType !== 'image/png') return { data: image.data, mediaType: image.mediaType, url: image.url }
+    const upscaled = upscalePngForVision(image.data)
+    return upscaled === undefined
+      ? { data: image.data, mediaType: image.mediaType, url: image.url }
+      : { data: upscaled.data, mediaType: 'image/png' as const, url: image.url }
+  })()
   const withResolutionNote = (note?: string): { note?: string } => {
     const notes = [resolutionNote, note].filter((item): item is string => item !== undefined && item.length > 0)
     return notes.length === 0 ? {} : { note: notes.join('；') }
@@ -640,7 +648,7 @@ export async function executeWebImage(
   if (vision !== undefined && args.prompt !== undefined) {
     visionAttempted = true
     try {
-      const text = await vision({ data: image.data, mediaType: image.mediaType, url: image.url }, visionPrompt)
+      const text = await vision(visionPayload, visionPrompt)
       return {
         url: args.url,
         method: 'vision',
@@ -677,7 +685,7 @@ export async function executeWebImage(
   }
   if (vision !== undefined && !visionAttempted) {
     try {
-      const text = await vision({ data: image.data, mediaType: image.mediaType, url: image.url }, visionPrompt)
+      const text = await vision(visionPayload, visionPrompt)
       return {
         url: args.url,
         method: 'vision',

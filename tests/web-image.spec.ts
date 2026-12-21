@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { deflateSync } from 'node:zlib'
 import type { ToolExecution } from '@dsh-mini/tools'
 import {
   executeWebImage,
@@ -7,6 +8,7 @@ import {
   parseWebImageArgs,
   visionFromEnv,
 } from '../packages/web/tool-web/src/image.ts'
+import { upscalePngForVision } from '../packages/web/tool-web/src/image-upscale.ts'
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -458,4 +460,43 @@ test('web-image reports a failed vision call in the OCR fallback note', async ()
   )
   assert.equal(result.method, 'ocr')
   assert.match(result.note ?? '', /视觉模型未能读取.*请求超时.*不要猜测/u)
+})
+
+test('upscalePngForVision enlarges small RGB charts and ignores tiny icons', () => {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(data.length)
+    return Buffer.concat([length, Buffer.from(type, 'ascii'), data, Buffer.alloc(4)])
+  }
+  const width = 64
+  const height = 64
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 2
+  const rows = Buffer.alloc(height * (width * 3 + 1))
+  for (let y = 0; y < height; y += 1) {
+    const row = y * (width * 3 + 1)
+    rows[row] = 0
+    for (let x = 0; x < width; x += 1) {
+      const pixel = row + 1 + x * 3
+      rows[pixel] = x * 4
+      rows[pixel + 1] = y * 4
+      rows[pixel + 2] = 128
+    }
+  }
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+  const upscaled = upscalePngForVision(png)
+  assert.ok(upscaled !== undefined)
+  assert.equal(upscaled.scale, 3)
+  const output = Buffer.from(upscaled.data)
+  assert.equal(output.readUInt32BE(16), width * 3)
+  assert.equal(output.readUInt32BE(20), height * 3)
+  assert.equal(upscalePngForVision(PNG), undefined)
 })
