@@ -288,11 +288,9 @@ function benchPatch(options: BenchOptions): string {
     // tasks when the agent connected directly to some target hosts (file
     // CDNs, douyin, 36kr), while server-side scrapes only touch the provider
     // API. Firecrawl succeeded 67% of fetches against Tavily Extract's 45%
-    // while its credits lasted (drained 2026-12-21 ~02:00, both keys 402); a
-    // rejected 402 is free and fast, so Firecrawl stays primary and the chain
-    // recovers automatically when credits return. Tavily Extract backs it up
-    // for now; direct HTTP stays last for plain pages and keeps the preflight
-    // direct-read path alive. Serper is the search primary; Tavily backs it up.
+    // in the 12-17 ~ 12-21 diag runs. Direct HTTP stays last for plain pages
+    // and keeps the preflight direct-read path alive. Serper is the search
+    // primary; Tavily backs it up.
     id: 'web',
     config: {
       searchProvider: 'serper',
@@ -302,10 +300,10 @@ function benchPatch(options: BenchOptions): string {
     },
   }, {
     id: 'web-fetch-firecrawl',
-    config: { apiKeyEnv: 'FIRECRAWL_API_KEY_2', maxContentChars: 100_000, timeoutMs: 45_000 },
+    config: { apiKeyEnv: 'FIRECRAWL_API_KEY_3', maxContentChars: 100_000, timeoutMs: 45_000 },
   }, {
     id: 'web-fetch-tavily',
-    config: { apiKeyEnv: 'TAVILY_API_KEY_2', maxContentChars: 100_000, timeoutMs: 10_000 },
+    config: { apiKeyEnv: 'TAVILY_API_KEY_3', maxContentChars: 100_000, timeoutMs: 10_000 },
   }, {
     // The platform's network inspection drops a share of direct connections
     // (rfc-editor.org sampled 200 / ETIMEDOUT / 200 seconds apart), so every
@@ -332,11 +330,10 @@ function benchPatch(options: BenchOptions): string {
       timeoutMs: 8_000,
     },
   }, {
-    // Tavily _1 is 432-exhausted; the _2 key serves search and fetch backup.
-    // Both Firecrawl keys drained to 402 on 2026-12-21 ~02:00 and recover
-    // only when credits return; the chain tolerates their absence.
+    // Tavily _1/_2 are credit-exhausted; the _3 keys (new 2026-12-21, both
+    // smoke-tested 200) serve fetch backup and search fallback.
     id: 'web-search-tavily',
-    config: { apiKeyEnv: 'TAVILY_API_KEY_2', timeoutMs: 8_000 },
+    config: { apiKeyEnv: 'TAVILY_API_KEY_3', timeoutMs: 8_000 },
   }, {
     // Search tasks never read arbitrary files or extract page structures, but
     // the runner contract does include file-output questions (e.g. "write the
