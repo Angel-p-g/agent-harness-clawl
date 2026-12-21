@@ -126,6 +126,7 @@ SessionEvent[] ──deriveMessages()──> ChatMessage[]
 2. 插件不得直接修改历史数组；需要改变模型所见内容时，注册纯投影或新增事件。
 3. `deriveMessages()` 是纯函数，便于测试、回放和后续持久化。
 4. 存储由 `ctx.sessionPersistence` 抽象；基础 bundle 的 `session-persistence-jsonl` 每个会话写一个 JSONL 文件（`~/.dsh/sessions`），事件只追加。`SessionStore` 仍是内存事实源，后端订阅 `session/event` 写入、响应 `session/flush`，恢复时通过 `AgentRegistry.resume()` 重建 Session。
+5. `agent-loop` 在 `buildRequest` 处对派生历史做一层**请求视图压缩**（`compactRequestMessages`）：配置了 `historyCharBudget` 且历史超预算时，最旧的非失败 `tool` 结果被替换为保留前 120 字符（URL/标题可复用）的占位块，直到视图降到预算的 70%；日志、assistant 消息与 tool-call 配对都不动，下次请求按同样规则重新推导。未配置时禁用，视图与派生历史恒等。
 
 ## 6. 工具流水线
 

@@ -274,6 +274,14 @@ function benchPatch(options: BenchOptions): string {
       models: [{ id: options.model, name: options.model, contextWindow: 128_000 }],
     },
   }, {
+    // Real bench sessions derive 64k-143k chars of history, and the platform
+    // counts every re-sent cached token. Past the budget the request view
+    // stubs the oldest tool results (URLs kept) until it fits 70%; the log
+    // itself is untouched. The row replaces the profile row wholesale, so
+    // maxParallelToolCalls is restated here.
+    id: 'agent-loop',
+    config: { maxParallelToolCalls: 8, historyCharBudget: 80_000 },
+  }, {
     // Cloud extraction goes first: the runner's HTTPS inspection has aborted
     // tasks when the agent connected directly to some target hosts (file
     // CDNs, douyin, 36kr), while server-side scrapes only touch the provider

@@ -33,6 +33,7 @@ import { createScope } from '@dsh-mini/scope'
 import type { EpochHeader, RequestContext, Session, SessionId, SessionSeq, TurnEndReason, UserMessage } from '@dsh-mini/session'
 import { canonicalHeader, headerEquals, ToolCallRecovery } from '@dsh-mini/session'
 import { joinContextSections, renderContextSections, renderPrompt } from '@dsh-mini/system-prompt'
+import { compactRequestMessages } from './compact-history'
 import type { PromptAssembly } from '@dsh-mini/system-prompt'
 import { ToolActivationError, ToolBatchExecutionError } from '@dsh-mini/tools'
 import type { ResolvedToolSet } from '@dsh-mini/tools'
@@ -857,7 +858,10 @@ export class ReactLoopAgent implements Agent {
 
     // canonicalHeader is shallow; append logs a detached snapshot, not these local values.
     deepFreeze(header)
-    const boundaryMessages = session.deriveMessages()
+    const boundaryMessages = compactRequestMessages(
+      session.deriveMessages(),
+      this.loopCtx.agentLoop.config.historyCharBudget,
+    )
     for (const message of boundaryMessages) {
       if (this.frozenMessages.has(message)) continue
       deepFreeze(message)
