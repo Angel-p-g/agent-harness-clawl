@@ -241,7 +241,7 @@ async function collectEvidence(
     const title = source.title !== undefined && source.title.length > 0 ? { title: source.title } : {}
     if (outcome?.status === 'fulfilled') {
       const pageKind = classifyFetchPage(outcome.value)
-      if (pageKind !== 'login' && pageKind !== 'captcha' && pageKind !== 'error') {
+      if (pageKind !== 'login' && pageKind !== 'captcha' && pageKind !== 'error' && pageKind !== 'obfuscated') {
         const urls = outcome.value.url === source.url ? [source.url] : [source.url, outcome.value.url]
         for (const url of urls) pageUrls.add(url)
         markPageRead(agent, urls, outcome.value)
