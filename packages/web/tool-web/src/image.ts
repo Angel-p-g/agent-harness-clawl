@@ -528,6 +528,7 @@ export function visionFromEnv(env: NodeJS.ProcessEnv = process.env, fetchImpl: t
             },
           ],
           max_tokens: VISION_MAX_TOKENS,
+          temperature: 0,
           thinking: { type: 'disabled' },
         }),
       })

@@ -407,10 +407,12 @@ test('visionFromEnv uses the explicit route with OPENAI_API_KEY and sends a data
   assert.equal(new Headers(calls[0]?.init.headers).get('authorization'), 'Bearer runner-secret')
   const body = JSON.parse(String(calls[0]?.init.body)) as {
     max_tokens?: number
+    temperature?: number
     messages?: { role?: string; content?: unknown }[]
   }
   assert.equal(body.messages?.[0]?.role, 'system')
   assert.equal(body.max_tokens, 4096)
+  assert.equal(body.temperature, 0)
   assert.match(String(calls[0]?.init.body), /data:image\/png;base64,/u)
   assert.equal(visionFromEnv({} as NodeJS.ProcessEnv, fetchImpl), undefined)
 
