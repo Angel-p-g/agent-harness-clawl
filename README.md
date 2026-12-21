@@ -284,20 +284,21 @@ source ./scripts/env.sh
 `web/provider-fallback` 事件。fallback 包必须在该 composition 中实际加载。
 
 `web-fetch` 与搜索一样支持显式的有序 provider 降级。基础 bundle 配置为
-`fetchProvider: http` + `fetchFallbacks: [jina]`；bench 入口则配置为
-`fetchProvider: firecrawl` + `fetchFallbacks: [tavily, http]`：优先由
-`@dsh-mini/web-fetch-firecrawl`（Firecrawl v2 Scrape，需 `FIRECRAWL_API_KEY`）代抓，
-返回干净的正文章 Markdown，能穿过多数反爬与动态渲染页；Firecrawl 失败（配额耗尽、
-凭据缺失、爬虫被目标站拦截）或不可用时，切换到 `@dsh-mini/web-fetch-tavily`
-（Tavily Extract，需 `TAVILY_API_KEY`）再试；两者都失败时最后落到
-`@dsh-mini/web-fetch-http` 本机匿名抓取——不需要 API Key，直接请求目标 URL，只跟随
-同源重定向，不执行 JavaScript，请求默认携带桌面 Chrome 的 `User-Agent` 与
-`Accept-Language`。单个 provider 返回 HTTP 200、但有效正文不足 300 字符时也视为该
+`fetchProvider: http` + `fetchFallbacks: [jina]`；bench 入口按当前可用凭据配置为
+`fetchProvider: tavily` + `fetchFallbacks: [http]`：优先由
+`@dsh-mini/web-fetch-tavily`（Tavily Extract，需 `TAVILY_API_KEY`）服务端代抓，
+Runner 的 HTTPS 校验不会介入 provider API 调用；Tavily 配额耗尽、凭据缺失、目标被拒
+或返回正文不足时，回退到 `@dsh-mini/web-fetch-http` 本机匿名抓取——不需要 API Key，
+直接请求目标 URL，只跟随同源重定向，不执行 JavaScript，请求默认携带桌面 Chrome 的
+`User-Agent` 与 `Accept-Language`。Firecrawl v2 Scrape provider 仍注册，可在有可用
+额度的部署中通过配置加入降级链。单个 provider 返回 HTTP 200、但有效正文不足 300 字符时也视为该
 后端未取到内容，继续尝试下一个；整条链都取不到正文时，工具向模型明确报错
 `正文抓取失败[空壳页/动态渲染]` 并提示改用其他公开来源，而不是伪装成功；其它失败按
 `[超时]`、`[额度或频率受限]`、`[登录墙/反爬或访问受限]`、`[重复失败]`、`[路径不通]`
-标注并给出下一步（不重试同 URL/同域名、不绕过登录验证、如实说明或基于已读正文作答），
-网络/凭据等其它情况则报“该网页彻底不可达”并附每个 provider 的失败原因。单次 fetch 默认只向模型
+标注并给出下一步（不重试同 URL/同域名、不绕过登录验证、如实说明或基于已读正文作答）；
+只有链上所有 provider 都报告额度/频率限制时才归为额度错误，混合失败会报“该网页彻底不可达”
+并附各 provider 的失败原因，避免单个失效后端掩盖其他原因。HTML 抓取会把相对图片与链接
+地址按页面 URL 解析为绝对地址，保留图文页面的图片线索。单次 fetch 默认只向模型
 返回前 4,000 字符（`max_chars` 可在 500–5,000 间调整）；正文被截断时页尾会给出下一段的
 `start_char=N` 偏移，模型用同一 URL 和 `start_char=N` 再次调用即可从会话缓存续读，不重新
 请求 provider，也不再被“已抓取过”拦截。HTML→Markdown 转换最多处理 100,000 字符源码——真实文章页的
@@ -440,7 +441,7 @@ source ./scripts/env.sh
 export ZHIPU_API_KEY=...         # 模型；默认使用 zhipu/glm-z1-flash
 export TAVILY_API_KEY=...        # Tavily Search（web-search 冷启动后端）与 Tavily Extract（web-fetch 第二级）
 export SERPER_API_KEY=...        # Serper（Google）Search（web-search 第二级）
-export FIRECRAWL_API_KEY=...     # Firecrawl Scrape（web-fetch 首选）
+export FIRECRAWL_API_KEY=...     # Firecrawl Scrape（可选 provider，当前 bench 链未启用）
 export OPENAI_API_KEY=...        # OpenAI（openai / openai-responses 路由）
 pnpm tui                         # 等价于 pnpm dsh / pnpm dev
 ```
@@ -539,10 +540,10 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
 - 失败时以非零状态码退出，凭证同样会被替换为 `***`。
 - Runner 对单题约 180 秒超时；入口在 95 秒时注入一次“停止工具调用、立即作答”的
   提醒，并从此拒绝新的联网工具调用。收尾只阻塞新调用，绝不取消在途的代理 LLM 请求，
-  避免中止 TLS 流触发 Runner 的 HTTPS 校验错误。联网单次调用最多 16 次；评测搜索以
-  Serper 为主、Tavily 兜底（各 8 秒软超时），抓取链为 Firecrawl（30 秒）→ Tavily（10 秒）
-  → 本机 HTTP（10 秒），使收尾前刚启动的完整降级链（搜索 16 秒 + 抓取链 50 秒）仍能在 Runner
-  硬超时前结束并留出最终作答时间。
+  避免中止 TLS 流触发 Runner 的 HTTPS 校验错误。联网单次调用预算为 16 次，已抓取页面的
+  `start_char` 续读只从会话缓存切片、不消耗网络预算；评测搜索以 Serper 为主、Tavily
+  兜底（各 8 秒软超时），抓取链为 Tavily（10 秒）→ 本机 HTTP（10 秒），使收尾前刚启动的
+  完整降级链（搜索 16 秒 + 抓取链 20 秒）仍能在 Runner 硬超时前结束并留出最终作答时间。
 - 所有网络工具对在途代理 TLS 请求只设本地软超时，不中止底层请求；非成功响应、
   重定向、超限响应体均读完/排空（不调用 `body.cancel()` 或 `reader.cancel()`），
   避免 Runner 因连接被中途取消而报“无法验证 HTTPS 连接”。代理环境下 `web-image`
@@ -567,7 +568,7 @@ harness-bench run --data-id websearch-bench@v1 -- /home/ubuntu/dsh-mini/dsh
 ## 运行时要求
 
 - `ZHIPU_API_KEY`：智谱 GLM 模型（默认 `zhipu/glm-z1-flash`，推理过程见 `reasoning_content`；该模型偶发把 tool-call 对象写进正文，适配器会自动恢复为工具调用）
-- `FIRECRAWL_API_KEY`：Firecrawl Scrape（`web-fetch` 首选 provider）凭据
+- `FIRECRAWL_API_KEY`：Firecrawl Scrape provider 凭据（可选，当前 bench 降级链未启用）
 - `TAVILY_API_KEY`：Tavily Search（`web-search` 冷启动后端）与 Tavily Extract（`web-fetch` 第二级 provider）凭据；缺失时 `web-search` 自动落到下一候选，`web-fetch` 自动降级
 - `SERPER_API_KEY`：Serper（Google 结果，`web-search` 第二级 provider）凭据
 - `DEEPSEEK_API_KEY`：DeepSeek 模型

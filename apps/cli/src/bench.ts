@@ -56,9 +56,9 @@ const DEFAULT_BENCH_MODEL = 'default'
 const OUTPUT_PREVIEW_CHARS = 120
 /**
  * The runner kills a task at about 180 s. A web tool started just before this
- * cutoff can still run one full provider chain (search 8 s + Tavily 8 s +
- * Firecrawl 30 s + Jina 10 s + HTTP 10 s = 66 s); 95 s leaves roughly 19 s for
- * the final LLM answer before the runner's hard kill.
+ * cutoff can still run one full provider chain (search 8 s + fallback 8 s,
+ * fetch 10 s + HTTP fallback 10 s = 36 s); 95 s leaves well over 40 s for the
+ * final LLM answer before the runner's hard kill.
  */
 export const WRAPUP_AFTER_MS = 95_000
 /** Worst-case web-tool calls per task; the wrap-up guard keeps cache re-sends bounded. */
@@ -70,6 +70,14 @@ const WEB_DEADLINE_MESSAGE = '评测时限即将耗尽：已停止接受新的�
 export function webToolGuardMessage(elapsedMs: number, webCalls: number): string | undefined {
   if (elapsedMs >= WRAPUP_AFTER_MS) return WEB_DEADLINE_MESSAGE
   return webCalls + 1 <= WEB_CALL_BUDGET ? undefined : WEB_BUDGET_MESSAGE
+}
+/** Cached start_char continuations only resend a slice of an already-read page, so they do not spend network budget. */
+export function webToolCountsAgainstBudget(tool: string, args: unknown): boolean {
+  if (tool !== 'web-fetch') return true
+  const start = typeof args === 'object' && args !== null
+    ? (args as Record<string, unknown>).start_char
+    : undefined
+  return !(typeof start === 'number' && Number.isInteger(start) && start > 0)
 }
 const WRAPUP_MESSAGE = '【系统提醒，不是用户的发言，用户没有回复你】评测时限即将耗尽：请立即停止调用工具，基于你已经读取到正文的来源给出最终答案。只引用你实际读取过的链接，未读取正文的链接不要写进答案。即使信息不完整也请直接作答，不要再搜索，不要再调用任何工具。'
 // Never cancel an in-flight proxied LLM stream at the deadline: aborting the
@@ -83,9 +91,11 @@ export const BENCH_MODE_PREAMBLE = [
   '【评测模式规则】尽量在同一轮并行发出所需的全部工具调用（如搜索与抓取同时发）。',
   '尽早用 web-fetch 读取公开页面正文，不要只依赖检索摘要；web-fetch 优先抓检索结果或题干中出现的真实完整链接；如果题干给出标准号、文档编号或官网名称，且其官方规范 URL 能按通用规则直接推导，可以在同一轮与 web-search 并行抓取该官方链接核实，但不要编造与题目无关的路径。web-fetch 只用于 https:// 的公开 HTML/文本页面；PDF 等二进制资源不要用 web-fetch，页面中的图片、榜单图、图表或截图链接改用 web-image 读取，也不要抓 http:// 明文链接。',
   'web-fetch 正文被截断时，按页尾提示用同一 URL 和 start_char=<偏移> 继续读取后续正文，不要从 0 重复抓取；只有页尾说明是抓取源截断时才更换来源。',
+  '页面正文只给出图注、图表标题而没有图片 URL 时，可调用 web-image 并传入该页面 URL 与 page=true 列出候选图片链接，再读取最相关的图片，不要把图注猜成图表数据。',
   '检索预算充足：为核实关键事实可以多读几个来源、追到原始出处正文，不要因为省预算而提前收束。',
   '作答前逐条核对题干限定条件（时间范围、统计口径、条目或编号、大小写与格式），确认所引数据正是题目所问。',
   '最终回答第一行直接给出题目要求的最小答案（按题目要求的字段、格式、单位或标签），覆盖全部必需字段，先结论后证据；不要把检索过程、方法说明或不确定说明放在开头。',
+  '最终回答保持简洁，只写所求结论与必要依据，不逐字复述页面中的暴力、血腥或敏感标题与描述。',
   '题目明确要求“只返回”、纯日期/数字/名称或固定格式时，最终回答只输出该答案本身，不要附加解释、证据、来源或格式外文字。',
   '证据只能支持最可能候选、或数据口径与题干不完全一致时，仍先给最佳候选并标注“推断（置信度：中/低）”，再用一句话说明未核实字段或口径差异；不要只写“无法确定”或长篇拒答，也不得编造缺失字段。',
   '抓取失败先归类再换路径：登录墙/验证码、反爬或拒绝访问、空壳页/动态渲染、超时、额度受限、页面可达但缺所需字段、附件无法辨认，分别改用其他公开来源、换检索维度或基于已读内容作答；不要重试同一失败页面或同域名其他页面，不要绕过登录、验证码或权限限制，也不要用检索摘要冒充正文。',
@@ -272,20 +282,19 @@ function benchPatch(options: BenchOptions): string {
       models: [{ id: options.model, name: options.model, contextWindow: 128_000 }],
     },
   }, {
-    // Cloud scrapers go first: the runner's HTTPS inspection has aborted
+    // Cloud extraction goes first: the runner's HTTPS inspection has aborted
     // tasks when the agent connected directly to some target hosts (file
     // CDNs, douyin, 36kr), while server-side scrapes only touch the provider
-    // API. Tavily Extract backs up Firecrawl with a keyed cloud path; Jina
-    // anonymous timing out in every traced call is not in the bench chain, and
-    // direct HTTP stays last for pages cloud readers cannot handle. Serper is
-    // the search primary; Tavily backs it up for account-plan rejections and
-    // timeouts.
+    // API. Firecrawl keys are exhausted (HTTP 402 zero credits until 2027-01),
+    // so Tavily Extract is primary and direct HTTP stays last for pages cloud
+    // readers cannot handle. Serper is the search primary; Tavily backs it up
+    // for account-plan rejections and timeouts.
     id: 'web',
     config: {
       searchProvider: 'serper',
       searchFallbacks: ['tavily'],
-      fetchProvider: 'firecrawl',
-      fetchFallbacks: ['tavily', 'http'],
+      fetchProvider: 'tavily',
+      fetchFallbacks: ['http'],
     },
   }, {
     // The platform's network inspection drops a share of direct connections
@@ -317,14 +326,6 @@ function benchPatch(options: BenchOptions): string {
     // until 2027-01); the _2 keys serve everything until they drain.
     id: 'web-search-tavily',
     config: { apiKeyEnv: 'TAVILY_API_KEY_2', timeoutMs: 8_000 },
-  }, {
-    // Slow document scrapes (like Scribd's viewer) need 25 s or more, but one
-    // web-evidence call may still try Jina and HTTP after Firecrawl. Keeping
-    // Firecrawl at 30 s bounds the whole fallback chain under the task deadline.
-    // The provider only stops waiting at this deadline and lets the in-flight
-    // request finish in background, so this does not tear down a proxied TLS request.
-    id: 'web-fetch-firecrawl',
-    config: { apiKeyEnv: 'FIRECRAWL_API_KEY_2', maxContentChars: 100_000, timeoutMs: 30_000 },
   }, {
     id: 'web-fetch-tavily',
     config: { apiKeyEnv: 'TAVILY_API_KEY_2', maxContentChars: 100_000, timeoutMs: 10_000 },
@@ -480,9 +481,10 @@ export async function runBench(options: BenchOptions): Promise<number> {
       const attachmentDenial = attachmentToolDenial(execution.name, execution.arguments, attachmentUrls)
       if (attachmentDenial !== undefined) return attachmentDenial
       if (!WEB_TOOL_NAMES.has(execution.name)) return undefined
-      const denial = webToolGuardMessage(Date.now() - start, webCalls)
+      const countsAgainstBudget = webToolCountsAgainstBudget(execution.name, execution.arguments)
+      const denial = webToolGuardMessage(Date.now() - start, countsAgainstBudget ? webCalls : 0)
       if (denial !== undefined) return denial
-      webCalls++
+      if (countsAgainstBudget) webCalls++
       return undefined
     })
     const handle = await ctx.agents.create({

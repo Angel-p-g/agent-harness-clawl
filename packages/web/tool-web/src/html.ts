@@ -34,8 +34,37 @@ function isLinkDenseBlock(element: { textContent: string | null; querySelectorAl
   return linkChars >= total * 0.8
 }
 
+function resolveHttpUrl(raw: string | null, baseUrl: string): string | undefined {
+  if (raw === null) return undefined
+  const value = raw.trim()
+  if (value.length === 0 || value.startsWith('#')) return undefined
+  try {
+    const resolved = new URL(value, baseUrl)
+    return resolved.protocol === 'http:' || resolved.protocol === 'https:' ? resolved.toString() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function absolutizePageUrls(
+  document: ReturnType<typeof createDocument>,
+  baseUrl: string,
+): void {
+  for (const node of Array.from(document.querySelectorAll('img'))) {
+    const image = node as { getAttribute?: (name: string) => string | null; setAttribute?: (name: string, value: string) => void }
+    const source = image.getAttribute?.('src') || image.getAttribute?.('data-src') || image.getAttribute?.('data-original') || null
+    const resolved = resolveHttpUrl(source, baseUrl)
+    if (resolved !== undefined) image.setAttribute?.('src', resolved)
+  }
+  for (const node of Array.from(document.querySelectorAll('a'))) {
+    const anchor = node as { getAttribute?: (name: string) => string | null; setAttribute?: (name: string, value: string) => void }
+    const resolved = resolveHttpUrl(anchor.getAttribute?.('href') ?? null, baseUrl)
+    if (resolved !== undefined) anchor.setAttribute?.('href', resolved)
+  }
+}
+
 /** Serialize HTML with obvious chrome removed; returns the input when parsing fails. */
-export function stripSiteChrome(html: string): string {
+export function stripSiteChrome(html: string, baseUrl?: string): string {
   let document: ReturnType<typeof createDocument>
   try {
     document = createDocument(html)
@@ -48,6 +77,7 @@ export function stripSiteChrome(html: string): string {
   for (const node of Array.from(document.querySelectorAll(BLOCK_SELECTOR))) {
     if (isLinkDenseBlock(node as never)) (node as { remove?: () => void }).remove?.()
   }
+  if (baseUrl !== undefined) absolutizePageUrls(document, baseUrl)
   const body = document.body as { innerHTML?: string } | null | undefined
   return typeof body?.innerHTML === 'string' ? body.innerHTML : html
 }

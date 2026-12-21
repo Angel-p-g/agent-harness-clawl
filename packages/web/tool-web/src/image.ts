@@ -11,10 +11,11 @@ import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { Context } from '@dsh-mini/cordis'
+import { createDocument } from '@mixmark-io/domino'
 import { defineTool } from '@dsh-mini/tools'
 import type { GenericCallView, ToolExecution } from '@dsh-mini/tools'
 import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retention'
-import { markPageRead, pageAlreadyRead } from './fetch.ts'
+import { markPageRead, pageAlreadyRead, pageStateKey } from './fetch.ts'
 import { beforeTimeout, drainResponseBody, SoftTimeoutError } from './timeout.ts'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
@@ -63,11 +64,13 @@ const IMAGE_SIGNATURE_QUERY_KEYS = new Set([
 export interface WebImageArgs {
   url: string
   prompt?: string
+  /** When true, `url` is an HTML page and the tool lists candidate image URLs instead of downloading it as an image. */
+  page?: boolean
 }
 
 export interface WebImageOutput {
   url: string
-  method: 'ocr' | 'vision'
+  method: 'ocr' | 'vision' | 'page'
   text: string
   note?: string
 }
@@ -89,6 +92,15 @@ function imageStates(agent: object): Map<string, ImageUrlState> {
   if (states === undefined) {
     states = new Map()
     imageStatesByAgent.set(agent, states)
+  }
+  return states
+}
+const pageDiscoveryStatesByAgent = new WeakMap<object, Set<string>>()
+function pageDiscoveryStates(agent: object): Set<string> {
+  let states = pageDiscoveryStatesByAgent.get(agent)
+  if (states === undefined) {
+    states = new Set()
+    pageDiscoveryStatesByAgent.set(agent, states)
   }
   return states
 }
@@ -129,7 +141,11 @@ export function parseWebImageArgs(raw: WebImageArgs): WebImageArgs {
     throw new Error('web-image url must not embed credentials')
   }
   const prompt = raw.prompt?.trim()
-  return { url, ...prompt === undefined || prompt === '' ? {} : { prompt } }
+  return {
+    url,
+    ...prompt === undefined || prompt === '' ? {} : { prompt },
+    ...raw.page === true ? { page: true } : {},
+  }
 }
 
 function variantSegmentRank(segment: string): number | undefined {
@@ -218,7 +234,13 @@ function normalizeDownloadUrl(url: string): string {
   return parsed.toString()
 }
 
-async function downloadImage(url: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<DownloadedImage> {
+interface FetchedResource {
+  data: Uint8Array
+  contentType: string | null
+  finalUrl: string
+}
+
+async function fetchResource(url: string, fetchImpl: typeof fetch, timeoutMs: number, label: string): Promise<FetchedResource> {
   const operation = (async () => {
     let currentUrl = url
     for (let redirects = 0; ; redirects++) {
@@ -228,40 +250,138 @@ async function downloadImage(url: string, fetchImpl: typeof fetch, timeoutMs: nu
         const location = response.headers.get('location')
         await drainResponseBody(response)
         if (location === null) {
-          throw new Error(`图片下载失败（重定向响应 HTTP ${response.status} 缺少 Location）；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
+          throw new Error(`${label}下载失败（重定向响应 HTTP ${response.status} 缺少 Location）；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
         }
         if (redirects >= MAX_IMAGE_REDIRECTS) {
-          throw new Error('图片下载重定向次数过多，未处理；请更换来源或如实告知用户，不要重复抓取同一 URL。')
+          throw new Error(`${label}下载重定向次数过多，未处理；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
         }
         const next = new URL(location, requestUrl)
         if (next.protocol !== 'http:' && next.protocol !== 'https:') {
-          throw new Error(`图片下载重定向到不支持的协议 ${next.protocol}；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
+          throw new Error(`${label}下载重定向到不支持的协议 ${next.protocol}；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
         }
         currentUrl = next.toString()
         continue
       }
       if (!response.ok) {
         await drainResponseBody(response)
-        throw new Error(`图片下载失败（HTTP ${response.status}）；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
+        throw new Error(`${label}下载失败（HTTP ${response.status}）；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
       }
       const buffer = new Uint8Array(await response.arrayBuffer())
       if (buffer.byteLength > IMAGE_MAX_BYTES) {
-        throw new Error('图片超过大小上限，未处理；请更换来源或如实告知用户，不要重复抓取同一 URL。')
+        throw new Error(`${label}超过大小上限，未处理；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
       }
-      const mediaType = sniffMediaType(buffer, response.headers.get('content-type'))
-      if (mediaType === undefined) {
-        throw new Error('该 URL 返回的不是受支持的图片（PNG/JPEG/WebP/GIF），未处理；请更换来源，不要重复抓取同一 URL。')
-      }
-      return { data: buffer, mediaType }
+      return { data: buffer, contentType: response.headers.get('content-type'), finalUrl: requestUrl }
     }
   })()
   try {
-    return await beforeTimeout(operation, timeoutMs, '图片下载超时，未取得图片；请更换来源或如实告知用户，不要重复抓取同一 URL。')
+    return await beforeTimeout(operation, timeoutMs, `${label}下载超时，未取得内容；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
   } catch (error) {
     if (error instanceof SoftTimeoutError) throw error
     if (error instanceof Error && error.message.includes('不要重复抓取同一 URL')) throw error
-    throw new Error(`图片下载失败：${error instanceof Error ? error.message : String(error)}；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
+    throw new Error(`${label}下载失败：${error instanceof Error ? error.message : String(error)}；请更换来源或如实告知用户，不要重复抓取同一 URL。`)
   }
+}
+
+async function downloadImage(url: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<DownloadedImage> {
+  const resource = await fetchResource(url, fetchImpl, timeoutMs, '图片')
+  const mediaType = sniffMediaType(resource.data, resource.contentType)
+  if (mediaType === undefined) {
+    throw new Error('该 URL 返回的不是受支持的图片（PNG/JPEG/WebP/GIF），未处理；若这是 HTML 页面可加 page=true 列出页面图片链接，或更换来源，不要重复抓取同一 URL。')
+  }
+  return { data: resource.data, mediaType }
+}
+
+interface PageImageCandidate {
+  url: string
+  caption?: string
+  alt?: string
+}
+
+function cleanLabel(value: string | null | undefined): string | undefined {
+  const text = (value ?? '').replace(/\s+/gu, ' ').trim()
+  return text.length === 0 ? undefined : text.slice(0, 180)
+}
+
+function pageImageCandidates(html: string, baseUrl: string): PageImageCandidate[] {
+  let document: ReturnType<typeof createDocument>
+  try {
+    document = createDocument(html)
+  } catch {
+    return []
+  }
+  const candidates: PageImageCandidate[] = []
+  const seen = new Set<string>()
+  for (const node of Array.from(document.querySelectorAll('img'))) {
+    const image = node as unknown as {
+      getAttribute?: (name: string) => string | null
+      closest?: (selector: string) => { querySelector?: (selector: string) => { textContent?: string | null } | null } | null
+    }
+    const source = image.getAttribute?.('src')
+      || image.getAttribute?.('data-src')
+      || image.getAttribute?.('data-original')
+      || image.getAttribute?.('data-lazy-src')
+      || image.getAttribute?.('srcset')?.trim().split(/\s+/u)[0]
+    if (source === undefined || source === null || source.startsWith('data:')) continue
+    let resolved: URL
+    try {
+      resolved = new URL(source, baseUrl)
+    } catch {
+      continue
+    }
+    if ((resolved.protocol !== 'http:' && resolved.protocol !== 'https:')
+      || resolved.username.length > 0 || resolved.password.length > 0) continue
+    if (seen.has(resolved.toString())) continue
+    seen.add(resolved.toString())
+    const figureCaption = image.closest?.('figure')?.querySelector?.('figcaption')?.textContent
+    const caption = cleanLabel(figureCaption ?? image.getAttribute?.('title'))
+    const alt = cleanLabel(image.getAttribute?.('alt'))
+    candidates.push({
+      url: resolved.toString(),
+      ...caption === undefined ? {} : { caption },
+      ...alt === undefined ? {} : { alt },
+    })
+  }
+  return candidates
+    .map((candidate, index) => ({ candidate, index }))
+    .sort((left, right) => {
+      const leftLabeled = left.candidate.caption !== undefined || left.candidate.alt !== undefined ? 0 : 1
+      const rightLabeled = right.candidate.caption !== undefined || right.candidate.alt !== undefined ? 0 : 1
+      return leftLabeled - rightLabeled || left.index - right.index
+    })
+    .slice(0, 12)
+    .map(item => item.candidate)
+}
+
+function formatPageCandidates(candidates: readonly PageImageCandidate[]): string {
+  return candidates.flatMap((candidate, index) => {
+    const lines = [`${index + 1}. ${candidate.url}`]
+    if (candidate.caption !== undefined) lines.push(`   caption: ${candidate.caption}`)
+    if (candidate.alt !== undefined && candidate.alt !== candidate.caption) lines.push(`   alt: ${candidate.alt}`)
+    return lines
+  }).join('\n')
+}
+
+async function discoverPageImages(
+  url: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<{ url: string; text: string }> {
+  const resource = await fetchResource(url, fetchImpl, timeoutMs, '页面')
+  const contentType = resource.contentType?.toLowerCase() ?? ''
+  const head = new TextDecoder().decode(resource.data.subarray(0, 512)).trimStart().toLowerCase()
+  const isHtml = /text\/html|application\/xhtml\+xml/u.test(contentType)
+    || head.startsWith('<!doctype html')
+    || head.startsWith('<html')
+    || head.includes('<html')
+  if (!isHtml) {
+    throw new Error('该 URL 返回的不是 HTML 页面；若要读取图片请去掉 page=true，或更换来源。')
+  }
+  const html = new TextDecoder().decode(resource.data)
+  const candidates = pageImageCandidates(html, resource.finalUrl)
+  if (candidates.length === 0) {
+    throw new Error('未在页面中找到可用的图片链接；请确认该 URL 是包含图片的 HTML 页面，或改用其他公开来源。')
+  }
+  return { url: resource.finalUrl, text: formatPageCandidates(candidates) }
 }
 
 async function defaultOcr(data: Uint8Array): Promise<string> {
@@ -368,6 +488,25 @@ export async function executeWebImage(
   deps: WebImageDeps = {},
 ): Promise<WebImageOutput> {
   const args = parseWebImageArgs(rawArgs)
+  const fetchImpl = deps.fetch ?? fetch
+  const timeoutMs = deps.timeoutMs ?? IMAGE_FETCH_TIMEOUT_MS
+  if (args.page === true) {
+    if (exec.agent !== undefined) {
+      const states = pageDiscoveryStates(exec.agent)
+      const key = pageStateKey(args.url)
+      if (states.has(key)) {
+        throw new Error('该页面已列出过候选图片链接，请勿重复调用，请直接读取候选图片或更换来源。')
+      }
+      states.add(key)
+    }
+    const found = await discoverPageImages(args.url, fetchImpl, timeoutMs)
+    return {
+      url: found.url,
+      method: 'page',
+      text: truncateWithoutSplittingSurrogatePair(found.text, MAX_OUTPUT_CHARS),
+      note: '以下是页面中的候选图片链接与图注；请选择最相关的一张，再用 web-image 传入该图片 URL 读取。',
+    }
+  }
   const variant = imageVariantState(args.url)
   let urlState: ImageUrlState | undefined
   if (exec.agent !== undefined) {
@@ -387,8 +526,6 @@ export async function executeWebImage(
     urlState.prompts.add(promptKey)
     markPageRead(exec.agent, args.url)
   }
-  const fetchImpl = deps.fetch ?? fetch
-  const timeoutMs = deps.timeoutMs ?? IMAGE_FETCH_TIMEOUT_MS
   const vision = deps.vision ?? visionFromEnv(process.env, fetchImpl)
   const visionPrompt = args.prompt ?? DEFAULT_VISION_PROMPT
 
@@ -475,7 +612,9 @@ export async function executeWebImage(
 export function formatImageOutput(value: WebImageOutput, maxChars = MAX_OUTPUT_CHARS): string {
   const parts = [
     EXTERNAL_WEB_CONTENT_NOTICE,
-    `# Image (${value.method})\n${value.url}`,
+    value.method === 'page'
+      ? `# Page image candidates\n${value.url}`
+      : `# Image (${value.method})\n${value.url}`,
   ]
   if (value.note !== undefined) parts.push(`说明：${value.note}`)
   parts.push(value.text)
@@ -492,14 +631,15 @@ export function applyWebImageTool(ctx: Context, timeoutMs: number, deps: WebImag
     order: ctx.systemPrompt.getSectionOrder('TOOL_WEB_IMAGE'),
     text: ({ scope, toolSet }) => ctx.tools.get('web-image', scope, toolSet) === undefined
       ? ''
-      : 'web-image downloads one image URL from a page and runs local OCR first, falling back to a configured vision model when OCR is thin or when you pass a visual question. Use it for charts, tables, posters, or facts visible only in an image; cite the page containing the image, not the image URL as a prose source.',
+      : 'web-image downloads one image URL from a page and runs local OCR first, falling back to a configured vision model when OCR is thin or when you pass a visual question. Use it for charts, tables, posters, or facts visible only in an image; cite the page containing the image, not the image URL as a prose source. If fetched page text shows only a figure caption or chart title but no image URL, call web-image with that page URL and page=true to list candidate image URLs with captions, then read the most relevant image URL.',
   })
   ctx.tools.register(defineTool({
     name: 'web-image',
-    description: 'Download one image URL and extract its text/content using local OCR, with a configured vision-model fallback. Use for facts shown only in an image on a page.',
+    description: 'Download one image URL and extract its text/content using local OCR, with a configured vision-model fallback. Use for facts shown only in an image on a page. Set page=true with an HTML page URL to list its candidate image URLs and captions when the image URL itself is unknown.',
     parameters: {
-      url: { type: 'string', required: true, description: 'Absolute HTTP(S) URL of the image.' },
+      url: { type: 'string', required: true, description: 'Absolute HTTP(S) URL of the image, or of the HTML page when page=true.' },
       prompt: { type: 'string', description: 'Optional visual question for the vision model (e.g. read a chart value or count objects).' },
+      page: { type: 'boolean', description: 'When true, treat url as an HTML page and list candidate image URLs with captions instead of reading url as an image.' },
     },
     output: {
       schema: {
@@ -507,7 +647,7 @@ export function applyWebImageTool(ctx: Context, timeoutMs: number, deps: WebImag
         additionalProperties: false,
         properties: {
           url: { type: 'string', required: true },
-          method: { type: 'string', enum: ['ocr', 'vision'], required: true },
+          method: { type: 'string', enum: ['ocr', 'vision', 'page'], required: true },
           text: { type: 'string', required: true },
           note: { type: 'string' },
         },

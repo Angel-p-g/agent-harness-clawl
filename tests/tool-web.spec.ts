@@ -18,9 +18,11 @@ import {
   WEB_FETCH_BLOCKED_MESSAGE,
   WEB_FETCH_DUPLICATE_CONTENT_MESSAGE,
   WEB_FETCH_DUPLICATE_MESSAGE,
+  WEB_FETCH_HOST_RETRY_MESSAGE,
   WEB_FETCH_MIN_CONTENT_CHARS,
   WEB_FETCH_QUOTA_MESSAGE,
   WEB_FETCH_TIMEOUT_MESSAGE,
+  WEB_FETCH_UNREACHABLE_PREFIX,
   formatFetchOutput,
   markPageRead,
 } from '../packages/web/tool-web/src/index.ts'
@@ -334,10 +336,11 @@ test('fetch failure messages classify the cause and state the next action', () =
 })
 
 test('maps timeout, quota, and blocked fetch chains to neutral no-retry hints', async () => {
-  const run = async (leaf: WebError): Promise<string> => {
+  const run = async (leaf: WebError | WebError[]): Promise<string> => {
+    const leaves = Array.isArray(leaf) ? leaf : [leaf]
     const tool = captureFetchTool(async () => {
       throw new WebError('all fetch providers failed', 'WEB_PROVIDER_ERROR', {
-        cause: new AggregateError([leaf], 'all fetch providers failed'),
+        cause: new AggregateError(leaves, 'all fetch providers failed'),
         fallbackable: false,
       })
     })
@@ -351,4 +354,83 @@ test('maps timeout, quota, and blocked fetch chains to neutral no-retry hints', 
   assert.equal(await run(new WebError('timed out', 'WEB_FETCH_TIMEOUT')), WEB_FETCH_TIMEOUT_MESSAGE)
   assert.equal(await run(new WebError('Firecrawl error (HTTP 402): credits exhausted', 'WEB_PROVIDER_ERROR')), WEB_FETCH_QUOTA_MESSAGE)
   assert.equal(await run(new WebError('Jina Reader error (HTTP 403): forbidden', 'WEB_PROVIDER_ERROR')), WEB_FETCH_BLOCKED_MESSAGE)
+  const mixed = await run([
+    new WebError('Firecrawl error (HTTP 402): credits exhausted', 'WEB_PROVIDER_ERROR'),
+    new WebError('unsupported content type: application/octet-stream', 'WEB_UNSUPPORTED_CONTENT_TYPE'),
+  ])
+  assert.notEqual(mixed, WEB_FETCH_QUOTA_MESSAGE)
+  assert.match(mixed, new RegExp(WEB_FETCH_UNREACHABLE_PREFIX, 'u'))
+  assert.match(mixed, /unsupported content type/u)
+  assert.equal(await run([
+    new WebError('provider A error (HTTP 429): rate limit', 'WEB_PROVIDER_ERROR'),
+    new WebError('provider B error (HTTP 402): credits exhausted', 'WEB_PROVIDER_ERROR'),
+  ]), WEB_FETCH_QUOTA_MESSAGE)
+})
+
+test('a successful same-host read or cached serve clears a stale failed-host block', async () => {
+  let fetches = 0
+  const tool = captureFetchTool(async (request) => {
+    fetches += 1
+    if (request.url.endsWith('/fail')) throw new WebError('timed out', 'WEB_FETCH_TIMEOUT')
+    return {
+      url: request.url,
+      statusCode: 200,
+      body: { kind: 'text', content: `FRESH_${fetches}${'甲'.repeat(400)}` },
+      truncated: false,
+    }
+  })
+  const exec = (agent: object): ToolRunContext => ({ agent, signal: new AbortController().signal }) as unknown as ToolRunContext
+  const agent = {}
+  await assert.rejects(tool.execute({ url: 'https://dove.example/fail' }, exec(agent)), (error: unknown) => {
+    assert.equal((error as Error).message, WEB_FETCH_TIMEOUT_MESSAGE)
+    return true
+  })
+  await assert.rejects(tool.execute({ url: 'https://dove.example/other' }, exec(agent)), (error: unknown) => {
+    assert.equal((error as Error).message, WEB_FETCH_HOST_RETRY_MESSAGE)
+    return true
+  })
+  const cached: WebFetchResult = {
+    url: 'https://dove.example/cached',
+    statusCode: 200,
+    body: { kind: 'text', content: `CACHED_${'乙'.repeat(400)}` },
+    truncated: false,
+  }
+  markPageRead(agent, cached.url, cached)
+  const afterCache = await tool.execute({ url: 'https://dove.example/after-cache' }, exec(agent)) as WebFetchResult
+  assert.equal(afterCache.statusCode, 200)
+
+  const cacheOnly = {}
+  markPageRead(cacheOnly, cached.url, cached)
+  const failingAgain = captureFetchTool(async (request) => {
+    if (request.url.endsWith('/fail2')) throw new WebError('timed out', 'WEB_FETCH_TIMEOUT')
+    return {
+      url: request.url,
+      statusCode: 200,
+      body: { kind: 'text', content: `ANOTHER_${'丙'.repeat(400)}` },
+      truncated: false,
+    }
+  })
+  await assert.rejects(failingAgain.execute({ url: 'https://dove.example/fail2' }, exec(cacheOnly)), /超时/u)
+  await failingAgain.execute({ url: cached.url }, exec(cacheOnly))
+  const fresh = await failingAgain.execute({ url: 'https://dove.example/after-cache' }, exec(cacheOnly)) as WebFetchResult
+  assert.equal(fresh.statusCode, 200)
+})
+
+test('resolves relative image and link URLs against the fetched page URL', () => {
+  const result: WebFetchResult = {
+    url: 'https://www.fast.ai/posts/2018-07-02-adam-weight-decay.html',
+    statusCode: 200,
+    body: {
+      kind: 'html',
+      content: '<article><p><a href="../docs/start.html">start</a></p>'
+        + '<figure><p><img src="../images/compare_acc.png" alt="accuracy chart"></p>'
+        + '<figcaption>Accuracy with L2 regularization or weight decay</figcaption></figure>'
+        + `<p>${'正文内容。'.repeat(80)}</p></article>`,
+    },
+    truncated: false,
+  }
+  const output = formatFetchOutput(result, 20_000)
+  assert.match(output, /!\[accuracy chart\]\(https:\/\/www\.fast\.ai\/images\/compare_acc\.png\)/u)
+  assert.match(output, /\[start\]\(https:\/\/www\.fast\.ai\/docs\/start\.html\)/u)
+  assert.ok(!output.includes('../images/compare_acc.png'))
 })

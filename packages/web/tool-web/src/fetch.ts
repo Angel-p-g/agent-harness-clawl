@@ -182,7 +182,7 @@ export const WEB_FETCH_UNREACHABLE_PREFIX = '该网页彻底不可达'
  */
 export function hasSufficientContent(result: WebFetchResult): boolean {
   return fetchBodyTextLength(result.body) >= WEB_FETCH_MIN_CONTENT_CHARS
-    && renderedBodyTextLength(result.body) >= WEB_FETCH_MIN_CONTENT_CHARS
+    && renderedBodyTextLength(result.body, result.url) >= WEB_FETCH_MIN_CONTENT_CHARS
 }
 
 /**
@@ -233,11 +233,13 @@ function fetchChainError(error: unknown): Error {
   if (leaves.some(item => item instanceof WebError && item.code === 'WEB_FETCH_TIMEOUT')) {
     return new Error(WEB_FETCH_TIMEOUT_MESSAGE)
   }
-  const details = leaves.map(item => item instanceof Error ? item.message : String(item)).join('\n')
-  if (QUOTA_HINT.test(details)) return new Error(WEB_FETCH_QUOTA_MESSAGE)
-  if (BLOCKED_HINT.test(details)) return new Error(WEB_FETCH_BLOCKED_MESSAGE)
+  const leafDetails = leaves.map(item => item instanceof Error ? item.message : String(item))
+  if (leafDetails.length > 0 && leafDetails.every(detail => QUOTA_HINT.test(detail))) {
+    return new Error(WEB_FETCH_QUOTA_MESSAGE)
+  }
+  if (leafDetails.some(detail => BLOCKED_HINT.test(detail))) return new Error(WEB_FETCH_BLOCKED_MESSAGE)
   const code = error instanceof WebError ? error.code : 'UNKNOWN'
-  const detail = error instanceof Error ? error.message : String(error)
+  const detail = leafDetails.length > 0 ? leafDetails.join('; ') : error instanceof Error ? error.message : String(error)
   return new Error(`${WEB_FETCH_UNREACHABLE_PREFIX}（${code}）：${detail}${WEB_FETCH_NO_RETRY_SUFFIX}`)
 }
 
@@ -288,7 +290,7 @@ function classifyPage(result: WebFetchResult, markdown: string): WebFetchPageKin
  * @returns the coarse page kind.
  */
 export function classifyFetchPage(result: WebFetchResult): WebFetchPageKind {
-  return classifyPage(result, renderBody(result.body, WEB_FETCH_MAX_SOURCE_CHARS).text)
+  return classifyPage(result, renderBody(result.body, WEB_FETCH_MAX_SOURCE_CHARS, result.url).text)
 }
 
 /** Stable identity of a page body, for session-scoped duplicate detection. */
@@ -357,7 +359,13 @@ export function markPageRead(
   for (const url of typeof urls === 'string' ? [urls] : urls) {
     const key = pageStateKey(url)
     state.urls.add(key)
-    if (result !== undefined) state.results.set(key, result)
+    if (result !== undefined) {
+      state.results.set(key, result)
+      for (const readUrl of [url, result.url]) {
+        const host = requestedHost(readUrl)
+        if (host !== undefined) state.failedHosts.delete(host)
+      }
+    }
   }
 }
 
@@ -422,8 +430,8 @@ export function fetchBodyTextLength(body: WebFetchBody): number {
  * and returned the omission marker — so the sufficiency check must measure
  * the rendered text, not the raw body.
  */
-function renderedBodyTextLength(body: WebFetchBody): number {
-  return Array.from(renderBody(body, WEB_FETCH_MAX_SOURCE_CHARS).text.replace(/\s+/gu, '')).length
+function renderedBodyTextLength(body: WebFetchBody, url?: string): number {
+  return Array.from(renderBody(body, WEB_FETCH_MAX_SOURCE_CHARS, url).text.replace(/\s+/gu, '')).length
 }
 
 /** Raw model-facing `web-fetch` arguments. */
@@ -638,13 +646,13 @@ interface RenderedBody {
  *   beyond {@link MAX_CONVERSION_DEPTH} or rejected by turndown is omitted so
  *   raw active markup never reaches the model-facing result.
  */
-function renderBody(body: WebFetchBody, maxInputChars: number): RenderedBody {
+function renderBody(body: WebFetchBody, maxInputChars: number, baseUrl?: string): RenderedBody {
   const content = body.content.slice(0, maxInputChars)
   const sourceTruncated = content.length !== body.content.length
   switch (body.kind) {
     case 'html': {
       if (exceedsConversionDepth(content)) return { text: '[HTML content omitted: unable to convert safely.]', sourceTruncated }
-      const cleaned = stripSiteChrome(content)
+      const cleaned = stripSiteChrome(content, baseUrl)
       try {
         return { text: turndown.turndown(cleaned), sourceTruncated }
       } catch {
@@ -746,7 +754,7 @@ const renderCache = new WeakMap<WebFetchResult, Map<string, RenderedFetch>>()
  * @returns the bounded text and effective truncation.
  */
 function computeFetchOutput(result: WebFetchResult, maxOutputChars: number, startChar = 0): RenderedFetch {
-  const rendered = renderBody(result.body, WEB_FETCH_MAX_SOURCE_CHARS)
+  const rendered = renderBody(result.body, WEB_FETCH_MAX_SOURCE_CHARS, result.url)
   const pageKind = classifyPage(result, rendered.text)
   const notice = PAGE_KIND_NOTICE[pageKind]
   const header = `Fetched ${result.url} (HTTP ${result.statusCode})\n\n${EXTERNAL_WEB_CONTENT_NOTICE}\n\n${notice === undefined ? '' : `${notice}\n\n`}`
@@ -980,9 +988,10 @@ export function applyWebFetchTool(ctx: Context, timeoutMs: number, maxOutputChar
         state = fetchedPageState(exec.agent)
         const cached = state.results.get(key)
         if (cached !== undefined && (input.startChar > 0 || !state.served.has(key))) {
-          const renderedLength = renderBody(cached.body, WEB_FETCH_MAX_SOURCE_CHARS).text.length
+          const renderedLength = renderBody(cached.body, WEB_FETCH_MAX_SOURCE_CHARS, cached.url).text.length
           if (input.startChar >= renderedLength) throw new Error(fetchStartOutOfRangeMessage(renderedLength))
           state.served.add(key)
+          if (host !== undefined) state.failedHosts.delete(host)
           return {
             url: cached.url,
             statusCode: cached.statusCode,

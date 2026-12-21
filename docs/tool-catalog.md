@@ -219,10 +219,12 @@ agent-loop 还有一道取证 guard：本轮 `web-search` 成功，最终回答�
 由 `@dsh-mini/tool-web` 注册，消费 `ctx.web` 的 fetch provider。fetch 与搜索一样支持
 显式的有序降级链（`fetchProvider` + `fetchFallbacks`）；基础 bundle 配置为本机匿名
 HTTP（`http`）优先——Runner 的 HTTPS 校验观察的正是这条直连——Jina Reader
-（`jina`，免 Key 可用，`JINA_API_KEY` 可提高限额）兜底反爬页；bench 入口则按
-Firecrawl（`firecrawl`）→ Tavily Extract（`tavily`）→ 本机 HTTP（`http`）降级，
-避免匿名 Jina 在 Runner 中连续超时占用时间。Firecrawl 与 Tavily provider 均会注册，
-部署可在 patch 中按可用凭据调整 `fetchFallbacks`。
+（`jina`，免 Key 可用，`JINA_API_KEY` 可提高限额）兜底反爬页；bench 入口按当前可用
+凭据配置为 Tavily Extract（`tavily`）→ 本机 HTTP（`http`），避免匿名 Jina 在 Runner
+中连续超时占用时间，并让 provider API 调用走服务端代抓、避免直连部分目标站触发 HTTPS
+校验中止。Firecrawl 与 Tavily provider 均会注册，部署可在 patch 中按可用凭据调整
+`fetchProvider` / `fetchFallbacks`。HTML 转 Markdown 时会把相对图片/链接地址按页面
+URL 解析为绝对地址，保留图文页面的图片线索。
 单个后端返回 HTTP 200 但有效正文不足 300 字符时，也按可降级失败处理，
 继续尝试下一个后端；整条链都取不到正文才算失败。超时和输出上限是部署配置，不是模型
 参数。工具描述明确要求模型在需要深度阅读文章或核对事实时使用它，而不是只依赖搜索
@@ -557,7 +559,11 @@ tesseract.js 本地 OCR（`eng` + `chi_sim`）；OCR 可见字符不足 60 或�
 `{ url, method: "ocr" | "vision", text, note? }`；未识别到文字且无可用视觉模型时返回
 中性失败提示，严禁重复抓取同一 URL。
 
-参数：`url`（必填）、`prompt`（可选视觉问题）。
+参数：`url`（必填）、`prompt`（可选视觉问题）、`page`（可选；为 true 时把 `url` 当作
+HTML 页面，抓取页面后列出最多 12 个候选图片的绝对 URL 及 `figcaption`/`alt`/`title`
+图注，返回 `method: "page"`；同一页面每会话只允许列出一次）。当 `web-fetch` 正文只有
+图注或图表标题、没有图片 URL 时，模型可先用 `page: true` 定位候选图片，再读取对应图片；
+该模式不占用图片 URL 去重状态，也不依赖页面已被 `web-fetch` 读过。
 
 ## `web-paper`
 
@@ -592,8 +598,9 @@ OpenAlex 再 Crossref/S2；`author` 同时返回作者元数据（机构、作�
 
 每个 turn 最多两条进度提醒（外加一条抓取墙提醒）；`turn/start` 重置计数，`turn/end`
 丢弃状态。通知只影响下一步的提示词，不改变工具结果；硬性的联网调用上限
-（bench 内最多 16 次）与约 95 秒的联网工具起始截止时间仍由 bench 入口执行，
-为最终回答留出 Runner 约 180 秒硬超时前的余量。
+（bench 内最多 16 次，已抓取页面的 `web-fetch` `start_char` 续读从会话缓存切片、不计入
+预算）与约 95 秒的联网工具起始截止时间仍由 bench 入口执行，为最终回答留出 Runner
+约 180 秒硬超时前的余量。
 
 ## `web-browser`
 

@@ -299,8 +299,46 @@ test('web-image surfaces a vision failure once instead of retrying or hiding it 
   assert.equal(visionCalls, 1)
 })
 
+test('web-image lists page image candidates with captions when given an HTML page URL', async () => {
+  const html = '<html><body><header><img src="/logo.png" alt="Site"></header>'
+    + '<main><figure><img src="../images/compare_acc.png" alt="accuracy chart">'
+    + '<figcaption>Accuracy with L2 regularization or weight decay</figcaption></figure>'
+    + '<img data-src="/images/other.png" alt="Other chart"></main></body></html>'
+  const result = await executeWebImage(
+    { url: 'https://www.fast.ai/posts/2018-07-02-adam-weight-decay.html', page: true },
+    exec({}),
+    {
+      fetch: async () => new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }),
+    },
+  )
+  assert.equal(result.method, 'page')
+  assert.match(result.text, /https:\/\/www\.fast\.ai\/images\/compare_acc\.png/u)
+  assert.match(result.text, /Accuracy with L2 regularization or weight decay/u)
+  assert.match(result.text, /https:\/\/www\.fast\.ai\/images\/other\.png/u)
+  const rendered = formatImageOutput(result)
+  assert.match(rendered, /^External web content/u)
+  assert.match(rendered, /# Page image candidates/u)
+
+  const agent = {}
+  const deps = {
+    fetch: async () => new Response(html, { status: 200, headers: { 'content-type': 'text/html' } }),
+  }
+  await executeWebImage({ url: 'https://www.fast.ai/page', page: true }, exec(agent), deps)
+  await assert.rejects(
+    executeWebImage({ url: 'https://www.fast.ai/page', page: true }, exec(agent), deps),
+    /已列出过候选图片链接/u,
+  )
+  await assert.rejects(
+    executeWebImage({ url: 'https://img.example/chart.png', page: true }, exec({}), {
+      fetch: async () => pngResponse(),
+    }),
+    /不是 HTML 页面/u,
+  )
+})
+
 test('web-image validates arguments and renders the method header', () => {
   assert.deepEqual(parseWebImageArgs({ url: ' https://img.example/a.png ' }), { url: 'https://img.example/a.png' })
+  assert.deepEqual(parseWebImageArgs({ url: 'https://page.example/a', page: true }), { url: 'https://page.example/a', page: true })
   assert.throws(() => parseWebImageArgs({ url: 'file:///etc/passwd' }), /HTTP\(S\)/u)
   assert.throws(() => parseWebImageArgs({ url: 'https://user:pass@img.example/a.png' }), /credentials/u)
   const rendered = formatImageOutput({ url: 'https://img.example/a.png', method: 'ocr', text: '文字', note: '可能不完整' })

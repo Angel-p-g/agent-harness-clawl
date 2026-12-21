@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { BENCH_MODE_PREAMBLE, WEB_CALL_BUDGET, WRAPUP_AFTER_MS, attachmentToolDenial, collectOutputs, parseBenchArgs, redact, snapshotTree, webToolGuardMessage } from '../apps/cli/src/bench.ts'
+import { BENCH_MODE_PREAMBLE, WEB_CALL_BUDGET, WRAPUP_AFTER_MS, attachmentToolDenial, collectOutputs, parseBenchArgs, redact, snapshotTree, webToolCountsAgainstBudget, webToolGuardMessage } from '../apps/cli/src/bench.ts'
 import { attachmentImageUrls } from '../apps/cli/src/attachment-ocr.ts'
 
 const projectRoot = resolve(import.meta.dirname, '..')
@@ -30,7 +30,15 @@ test('the bench preamble carries answer-contract and failure-routing rules', () 
   assert.match(BENCH_MODE_PREAMBLE, /不要重试同一失败页面或同域名其他页面/u)
   assert.match(BENCH_MODE_PREAMBLE, /start_char=<偏移>/u)
   assert.match(BENCH_MODE_PREAMBLE, /图片、榜单图、图表或截图链接改用 web-image/u)
+  assert.match(BENCH_MODE_PREAMBLE, /page=true/u)
   assert.match(BENCH_MODE_PREAMBLE, /只返回.*只输出该答案本身/u)
+})
+
+test('cached start_char continuations do not consume the web-call budget', () => {
+  assert.equal(webToolCountsAgainstBudget('web-fetch', { url: 'https://x.example', start_char: 4000 }), false)
+  assert.equal(webToolCountsAgainstBudget('web-fetch', { url: 'https://x.example' }), true)
+  assert.equal(webToolCountsAgainstBudget('web-fetch', { url: 'https://x.example', start_char: 0 }), true)
+  assert.equal(webToolCountsAgainstBudget('web-image', { url: 'https://x.example', page: true }), true)
 })
 
 test('the web-tool guard stops new calls early enough for the runner deadline', () => {
