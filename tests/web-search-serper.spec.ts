@@ -201,6 +201,11 @@ test('HTTP 400 is not fallbackable; 401 and 429 are', async () => {
   assert.equal(planRestricted.fallbackable, true)
   assert.match(planRestricted.message, /account plan rejected this query pattern/u)
 
+  const outOfCredits = await providerFor(400, 'Not enough credits')
+    .search({ query: 'x' }).catch(error => error as WebError) as WebError
+  assert.equal(outOfCredits.fallbackable, true)
+  assert.match(outOfCredits.message, /insufficient credits or quota/u)
+
   for (const status of [401, 429, 500]) {
     const error = await providerFor(status).search({ query: 'x' }).catch(candidate => candidate as WebError) as WebError
     assert.equal(error.fallbackable, true, `HTTP ${status} permits fallback`)

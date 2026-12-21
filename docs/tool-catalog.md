@@ -136,7 +136,8 @@ web 工具使用连字符命令名，命名规则为 `web-<动作>`：当前是 
 如果部署配置了 `ctx.web.searchFallbacks`，单个 query 在主 provider 的超时、网络、
 5xx、重试耗尽或凭据缺失等可降级失败后，会按声明顺序尝试下一个 provider；全部失败
 时错误消息会列出每个候选的失败原因。查询参数错误（400/413/422）和调用取消不会触发
-降级。未配置 fallback 时行为不变。`searchOrder: quality` 时候选顺序由质量自适应
+降级，但 400 中明确属于账户方案拒绝查询模式或账户积分/额度耗尽的错误允许降级。
+未配置 fallback 时行为不变。`searchOrder: quality` 时候选顺序由质量自适应
 排序动态调整（快速命中、结果被 `web-fetch` 采信的后端优先，详见
 `docs/web-search-backends.md`）。provider 超时只停止等待并返回错误，不中断在途请求
 （调用方取消仍会中止请求）。
@@ -556,16 +557,17 @@ tesseract.js 本地 OCR（`eng` + `chi_sim`）；OCR 可见字符不足 60 或�
 时，若配置了视觉模型则回退到视觉识别；本地下载失败且配置了视觉模型时，可把原始 URL 交给
 视觉模型。支持 `DSH_VISION_BASE_URL` + `DSH_VISION_API_KEY`（缺省回退 `OPENAI_API_KEY`）
 + `DSH_VISION_MODEL`，或智谱 `ZHIPU_API_KEY`（默认 `glm-4v-flash`）。视觉请求带简洁
-系统指令（只输出可见事实、禁止输出思考过程），`max_tokens` 为 4096，软超时 30 秒；
+系统指令（只输出可见事实、禁止输出思考过程），`max_tokens` 为 4096，软超时 45 秒；
 只接受最终 `content`，不会把内部的 `reasoning_content` 当作答案返回，输出达到长度上限时
-报错以便更换更短问题重试，避免把截断的长推理写进上下文。同一图片本会话最多读取两次，
-且第二次必须更换 `prompt`；URL 按图片身份归一化，忽略片段、临时签名参数和常见尺寸路径
-（如 `/middle/`、`/large/`、`/original/`）及宽高查询参数，第二次若指向更高分辨率变体会
+报错以便更换更短问题重试，避免把截断的长推理写进上下文。同一图片本会话最多读取三次，
+且后续每次必须更换 `prompt`；URL 按图片身份归一化，忽略片段、临时签名参数和常见尺寸路径
+（如 `/middle/`、`/large/`、`/original/`）及宽高查询参数，后续读取若指向更高分辨率变体会
 重新下载更清晰字节，否则复用已下载字节；低分辨率尺寸路径（如 `middle`/`small`）在首次下载
 时会自动尝试同图的 `original`/`large` 变体并逐级回退到原 URL，成功后复用高分辨率字节并在
 `note` 中说明；请求携带通用 `User-Agent` 与同源 `Referer`，避免部分图片 CDN 因缺少来源头
-拒绝下载。相同 `prompt` 或第三次读取会被拒绝。返回
-`{ url, method: "ocr" | "vision", text, note? }`；未识别到文字且无可用视觉模型时返回
+拒绝下载。相同 `prompt` 或第四次读取会被拒绝。返回
+`{ url, method: "ocr" | "vision", text, note? }`；视觉请求失败而退回 OCR 时会在 `note`
+中注明失败原因，提示模型仅把 OCR 当作补充文本、不要据此猜测画面内容；未识别到文字且无可用视觉模型时返回
 中性失败提示，严禁重复抓取同一 URL。
 
 参数：`url`（必填）、`prompt`（可选视觉问题）、`page`（可选；为 true 时把 `url` 当作

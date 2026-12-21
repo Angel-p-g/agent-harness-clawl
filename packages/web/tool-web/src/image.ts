@@ -27,10 +27,10 @@ const MAX_IMAGE_REDIRECTS = 5
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 const IMAGE_FETCH_TIMEOUT_MS = 15_000
 const OCR_TIMEOUT_MS = 25_000
-const VISION_TIMEOUT_MS = 30_000
+const VISION_TIMEOUT_MS = 45_000
 const VISION_MAX_TOKENS = 4096
 const OCR_MIN_CHARS = 60
-const MAX_IMAGE_URL_CALLS = 2
+const MAX_IMAGE_URL_CALLS = 3
 export const WEB_IMAGE_MAX_OUTPUT_CHARS = 6_000
 const MAX_OUTPUT_CHARS = WEB_IMAGE_MAX_OUTPUT_CHARS
 const DEFAULT_VISION_PROMPT = '请识别图片中的文字与关键视觉信息（表格、数字、图表、人物或物体），按原样转写数字和专有名词，不要编造；只输出识别结果。'
@@ -661,12 +661,17 @@ export async function executeWebImage(
     ocrError = error
   }
 
+  const visionFailure = visionError === undefined
+    ? undefined
+    : `视觉模型未能读取（${visionError instanceof Error ? visionError.message : String(visionError)}）`
   if (ocrVisibleChars(ocrText) >= OCR_MIN_CHARS) {
     return {
       url: args.url,
       method: 'ocr',
       text: truncateWithoutSplittingSurrogatePair(ocrText, MAX_OUTPUT_CHARS),
-      ...withResolutionNote(),
+      ...withResolutionNote(visionFailure === undefined
+        ? undefined
+        : `${visionFailure}，以上仅为本地 OCR 文本；若 OCR 不足以回答图表或画面问题，请说明未核实，不要猜测。`),
     }
   }
   if (vision !== undefined && !visionAttempted) {
@@ -684,9 +689,12 @@ export async function executeWebImage(
     }
   }
   if (ocrText.trim().length > 0) {
-    const note = ocrError === undefined
+    const baseNote = ocrError === undefined
       ? 'OCR 文本较少，可能不完整；请结合其他来源核实。'
       : '图片 OCR 结果较少或超时，可能不完整；请结合其他来源核实。'
+    const note = visionFailure === undefined
+      ? baseNote
+      : `${visionFailure}，以上仅为本地 OCR 文本；${baseNote}若 OCR 不足以回答图表或画面问题，请说明未核实，不要猜测。`
     return {
       url: args.url,
       method: 'ocr',

@@ -327,6 +327,13 @@ test('strips site navigation and footers from rendered page text and length chec
   assert.ok(!rendered.includes('版权所有'))
   const shellOnly = `<body><nav>${'首页 菜单 '.repeat(100)}</nav><div id="app"></div></body>`
   assert.ok(fetchBodyTextLength({ kind: 'html', content: shellOnly }) < WEB_FETCH_MIN_CONTENT_CHARS)
+  const wrapper = '<body><div class="header"><div class="headerContent">'
+    + Array.from({ length: 40 }, (_, index) => `<a href="/menu-${index}.htm">栏目${index}</a>`).join(' ')
+    + '</div></div><div class="main"><h1>本科生通知</h1>'
+    + '通知列表正文</div></body>'
+  const wrapped = formatFetchOutput(page(wrapper), 20_000)
+  assert.ok(!wrapped.includes('栏目0'))
+  assert.ok(wrapped.includes('本科生通知'))
 })
 
 test('fetch failure messages classify the cause and state the next action', () => {
