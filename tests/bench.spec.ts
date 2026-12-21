@@ -32,6 +32,7 @@ test('the bench preamble carries answer-contract and failure-routing rules', () 
   assert.match(BENCH_MODE_PREAMBLE, /图片、榜单图、图表或截图链接改用 web-image/u)
   assert.match(BENCH_MODE_PREAMBLE, /page=true/u)
   assert.match(BENCH_MODE_PREAMBLE, /只返回.*只输出该答案本身/u)
+  assert.match(BENCH_MODE_PREAMBLE, /包含中文原字的来源逐字核对/u)
 })
 
 test('cached start_char continuations do not consume the web-call budget', () => {
