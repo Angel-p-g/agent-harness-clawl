@@ -21,7 +21,7 @@ const OCR_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'tesseract')
 const OCR_RESULT_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'ocr')
 const OCR_RESULT_CACHE_VERSION = 'v1'
 export const VISION_RESULT_CACHE = path.join(homedir(), '.cache', 'dsh-mini', 'vision')
-const VISION_RESULT_CACHE_VERSION = 'v1'
+const VISION_RESULT_CACHE_VERSION = 'v2'
 const OCR_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0'
 const IMAGE_FETCH_TIMEOUT_MS = 20_000
 const VISION_TIMEOUT_MS = 25_000
@@ -226,6 +226,7 @@ async function visionCall(
             model: options.model,
             messages: [{ role: 'user', content }],
             max_tokens: VISION_MAX_TOKENS,
+            temperature: 0,
             // The gateway's thinking channel can consume the whole budget and leave
             // the answer empty, or run past the runner's deadline; this task is
             // transcription and counting, so answer directly.

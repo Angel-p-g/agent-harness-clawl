@@ -291,7 +291,7 @@ function benchPatch(options: BenchOptions): string {
     // API. Firecrawl keys are exhausted (HTTP 402 zero credits until 2027-01),
     // so Tavily Extract is primary and direct HTTP stays last for pages cloud
     // readers cannot handle. Serper is the search primary; Tavily backs it up
-    // for account-plan rejections and timeouts.
+    // for account-plan rejections, credit/quota exhaustion, and timeouts.
     id: 'web',
     config: {
       searchProvider: 'serper',
