@@ -33,6 +33,8 @@ test('the bench preamble carries answer-contract and failure-routing rules', () 
   assert.match(BENCH_MODE_PREAMBLE, /page=true/u)
   assert.match(BENCH_MODE_PREAMBLE, /只返回.*只输出该答案本身/u)
   assert.match(BENCH_MODE_PREAMBLE, /包含中文原字的来源逐字核对/u)
+  assert.match(BENCH_MODE_PREAMBLE, /核对面包屑和栏目标题是否与题干栏目名一致/u)
+  assert.match(BENCH_MODE_PREAMBLE, /按大陆规范术语意译/u)
 })
 
 test('cached start_char continuations do not consume the web-call budget', () => {
