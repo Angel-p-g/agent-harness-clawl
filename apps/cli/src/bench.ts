@@ -324,7 +324,8 @@ function benchPatch(options: BenchOptions): string {
   }, {
     id: 'web-search-serper',
     config: {
-      apiKeyEnv: 'SERPER_API_KEY',
+      // _1 is the drained key; keep the newly added _2 as the primary.
+      apiKeyEnv: 'SERPER_API_KEY_2',
       timeoutMs: 8_000,
     },
   }, {
