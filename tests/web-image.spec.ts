@@ -431,3 +431,17 @@ test('web-image page candidates collapse size variants and keep the higher-resol
   assert.ok(!result.text.includes('/middle/abc.jpg'))
   assert.match(result.text, /high res/u)
 })
+
+test('web-image reports a failed vision call in the OCR fallback note', async () => {
+  const result = await executeWebImage(
+    { url: 'https://img.example/chart-fallback.png', prompt: '哪条曲线更高？' },
+    exec(),
+    {
+      fetch: async () => pngResponse(),
+      ocr: async () => '坐标轴刻度 '.repeat(20),
+      vision: async () => { throw new Error('视觉模型请求超时') },
+    },
+  )
+  assert.equal(result.method, 'ocr')
+  assert.match(result.note ?? '', /视觉模型未能读取.*请求超时.*不要猜测/u)
+})

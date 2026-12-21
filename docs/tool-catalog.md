@@ -558,7 +558,7 @@ tesseract.js 本地 OCR（`eng` + `chi_sim`）；OCR 可见字符不足 60 或�
 时，若配置了视觉模型则回退到视觉识别；本地下载失败且配置了视觉模型时，可把原始 URL 交给
 视觉模型。支持 `DSH_VISION_BASE_URL` + `DSH_VISION_API_KEY`（缺省回退 `OPENAI_API_KEY`）
 + `DSH_VISION_MODEL`，或智谱 `ZHIPU_API_KEY`（默认 `glm-4v-flash`）。视觉请求带简洁
-系统指令（只输出可见事实、禁止输出思考过程），`max_tokens` 为 4096，软超时 30 秒；
+系统指令（只输出可见事实、禁止输出思考过程），`max_tokens` 为 4096，软超时 45 秒；
 只接受最终 `content`，不会把内部的 `reasoning_content` 当作答案返回，输出达到长度上限时
 报错以便更换更短问题重试，避免把截断的长推理写进上下文。同一图片本会话最多读取两次，
 且第二次必须更换 `prompt`；URL 按图片身份归一化，忽略片段、临时签名参数和常见尺寸路径
@@ -567,7 +567,8 @@ tesseract.js 本地 OCR（`eng` + `chi_sim`）；OCR 可见字符不足 60 或�
 时会自动尝试同图的 `original`/`large` 变体并逐级回退到原 URL，成功后复用高分辨率字节并在
 `note` 中说明；请求携带通用 `User-Agent` 与同源 `Referer`，避免部分图片 CDN 因缺少来源头
 拒绝下载。相同 `prompt` 或第三次读取会被拒绝。返回
-`{ url, method: "ocr" | "vision", text, note? }`；未识别到文字且无可用视觉模型时返回
+`{ url, method: "ocr" | "vision", text, note? }`；视觉请求失败而退回 OCR 时会在 `note`
+中注明失败原因，提示模型仅把 OCR 当作补充文本、不要据此猜测画面内容；未识别到文字且无可用视觉模型时返回
 中性失败提示，严禁重复抓取同一 URL。
 
 参数：`url`（必填）、`prompt`（可选视觉问题）、`page`（可选；为 true 时把 `url` 当作
