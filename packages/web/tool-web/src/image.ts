@@ -79,6 +79,7 @@ type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
 interface DownloadedImage {
   data: Uint8Array
   mediaType: ImageMediaType
+  url: string
 }
 interface ImageUrlState {
   calls: number
@@ -245,7 +246,13 @@ async function fetchResource(url: string, fetchImpl: typeof fetch, timeoutMs: nu
     let currentUrl = url
     for (let redirects = 0; ; redirects++) {
       const requestUrl = normalizeDownloadUrl(currentUrl)
-      const response = await fetchImpl(requestUrl, { redirect: 'manual' })
+      const headers: Record<string, string> = { 'user-agent': 'dsh-mini/0.0.1' }
+      try {
+        headers.referer = `${new URL(requestUrl).origin}/`
+      } catch {
+        // URL validity is checked before fetching; keep the UA header alone.
+      }
+      const response = await fetchImpl(requestUrl, { redirect: 'manual', headers })
       if (REDIRECT_STATUSES.has(response.status)) {
         const location = response.headers.get('location')
         await drainResponseBody(response)
@@ -282,13 +289,55 @@ async function fetchResource(url: string, fetchImpl: typeof fetch, timeoutMs: nu
   }
 }
 
-async function downloadImage(url: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<DownloadedImage> {
-  const resource = await fetchResource(url, fetchImpl, timeoutMs, '图片')
-  const mediaType = sniffMediaType(resource.data, resource.contentType)
-  if (mediaType === undefined) {
-    throw new Error('该 URL 返回的不是受支持的图片（PNG/JPEG/WebP/GIF），未处理；若这是 HTML 页面可加 page=true 列出页面图片链接，或更换来源，不要重复抓取同一 URL。')
+function upgradedImageUrlVariants(url: string): string[] {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return []
   }
-  return { data: resource.data, mediaType }
+  for (const key of parsed.searchParams.keys()) {
+    if (IMAGE_SIGNATURE_QUERY_KEYS.has(key.toLowerCase())) return []
+  }
+  const segments = parsed.pathname.split('/')
+  const variants: string[] = []
+  for (let index = 1; index < segments.length; index += 1) {
+    const segment = segments[index] ?? ''
+    const rank = NAMED_IMAGE_QUALITY_RANKS[segment.toLowerCase()]
+    if (rank === undefined || rank >= 1000) continue
+    for (const target of ['original', 'large'] as const) {
+      if ((NAMED_IMAGE_QUALITY_RANKS[target] ?? 0) <= rank) continue
+      const candidateSegments = [...segments]
+      candidateSegments[index] = target
+      const candidate = new URL(parsed.toString())
+      candidate.pathname = candidateSegments.join('/')
+      candidate.hash = ''
+      const value = candidate.toString()
+      if (value !== parsed.toString() && !variants.includes(value)) variants.push(value)
+    }
+  }
+  return variants
+}
+
+async function downloadImage(url: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<DownloadedImage> {
+  const candidates = [...upgradedImageUrlVariants(url), url]
+  let lastError: unknown
+  for (const candidate of candidates) {
+    try {
+      const resource = await fetchResource(candidate, fetchImpl, timeoutMs, '图片')
+      const mediaType = sniffMediaType(resource.data, resource.contentType)
+      if (mediaType === undefined) {
+        lastError = new Error('该 URL 返回的不是受支持的图片（PNG/JPEG/WebP/GIF），未处理；若这是 HTML 页面可加 page=true 列出页面图片链接，或更换来源，不要重复抓取同一 URL。')
+        continue
+      }
+      return { data: resource.data, mediaType, url: resource.finalUrl }
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('图片下载失败；请更换来源或如实告知用户，不要重复抓取同一 URL。')
 }
 
 interface PageImageCandidate {
@@ -309,8 +358,7 @@ function pageImageCandidates(html: string, baseUrl: string): PageImageCandidate[
   } catch {
     return []
   }
-  const candidates: PageImageCandidate[] = []
-  const seen = new Set<string>()
+  const candidates = new Map<string, { candidate: PageImageCandidate; rank: number; index: number }>()
   for (const node of Array.from(document.querySelectorAll('img'))) {
     const image = node as unknown as {
       getAttribute?: (name: string) => string | null
@@ -330,19 +378,39 @@ function pageImageCandidates(html: string, baseUrl: string): PageImageCandidate[
     }
     if ((resolved.protocol !== 'http:' && resolved.protocol !== 'https:')
       || resolved.username.length > 0 || resolved.password.length > 0) continue
-    if (seen.has(resolved.toString())) continue
-    seen.add(resolved.toString())
+    const variant = imageVariantState(resolved.toString())
     const figureCaption = image.closest?.('figure')?.querySelector?.('figcaption')?.textContent
     const caption = cleanLabel(figureCaption ?? image.getAttribute?.('title'))
     const alt = cleanLabel(image.getAttribute?.('alt'))
-    candidates.push({
-      url: resolved.toString(),
-      ...caption === undefined ? {} : { caption },
-      ...alt === undefined ? {} : { alt },
+    const url = resolved.toString()
+    const existing = candidates.get(variant.key)
+    if (existing !== undefined) {
+      if (variant.rank > existing.rank) {
+        const mergedCaption = caption ?? existing.candidate.caption
+        const mergedAlt = alt ?? existing.candidate.alt
+        existing.candidate = {
+          url,
+          ...mergedCaption === undefined ? {} : { caption: mergedCaption },
+          ...mergedAlt === undefined ? {} : { alt: mergedAlt },
+        }
+        existing.rank = variant.rank
+      } else {
+        if (existing.candidate.caption === undefined && caption !== undefined) existing.candidate.caption = caption
+        if (existing.candidate.alt === undefined && alt !== undefined) existing.candidate.alt = alt
+      }
+      continue
+    }
+    candidates.set(variant.key, {
+      candidate: {
+        url,
+        ...caption === undefined ? {} : { caption },
+        ...alt === undefined ? {} : { alt },
+      },
+      rank: variant.rank,
+      index: candidates.size,
     })
   }
-  return candidates
-    .map((candidate, index) => ({ candidate, index }))
+  return Array.from(candidates.values())
     .sort((left, right) => {
       const leftLabeled = left.candidate.caption !== undefined || left.candidate.alt !== undefined ? 0 : 1
       const rightLabeled = right.candidate.caption !== undefined || right.candidate.alt !== undefined ? 0 : 1
@@ -538,7 +606,7 @@ export async function executeWebImage(
       image = downloaded
       if (urlState !== undefined) {
         urlState.image = downloaded
-        urlState.imageRank = variant.rank
+        urlState.imageRank = Math.max(variant.rank, imageVariantState(downloaded.url).rank)
       }
     } catch (error) {
       if (image === undefined) downloadError = error
@@ -559,13 +627,25 @@ export async function executeWebImage(
       : new Error('图片下载失败；请更换来源或如实告知用户，不要重复抓取同一 URL。')
   }
 
+  const resolutionNote = imageVariantState(image.url).rank > variant.rank
+    ? `已自动读取同一图片的高分辨率地址：${image.url}`
+    : undefined
+  const withResolutionNote = (note?: string): { note?: string } => {
+    const notes = [resolutionNote, note].filter((item): item is string => item !== undefined && item.length > 0)
+    return notes.length === 0 ? {} : { note: notes.join('；') }
+  }
   let visionError: unknown
   let visionAttempted = false
   if (vision !== undefined && args.prompt !== undefined) {
     visionAttempted = true
     try {
-      const text = await vision({ data: image.data, mediaType: image.mediaType, url: args.url }, visionPrompt)
-      return { url: args.url, method: 'vision', text: truncateWithoutSplittingSurrogatePair(text, MAX_OUTPUT_CHARS) }
+      const text = await vision({ data: image.data, mediaType: image.mediaType, url: image.url }, visionPrompt)
+      return {
+        url: args.url,
+        method: 'vision',
+        text: truncateWithoutSplittingSurrogatePair(text, MAX_OUTPUT_CHARS),
+        ...withResolutionNote(),
+      }
     } catch (error) {
       visionError = error
       // fall through to local OCR
@@ -582,12 +662,22 @@ export async function executeWebImage(
   }
 
   if (ocrVisibleChars(ocrText) >= OCR_MIN_CHARS) {
-    return { url: args.url, method: 'ocr', text: truncateWithoutSplittingSurrogatePair(ocrText, MAX_OUTPUT_CHARS) }
+    return {
+      url: args.url,
+      method: 'ocr',
+      text: truncateWithoutSplittingSurrogatePair(ocrText, MAX_OUTPUT_CHARS),
+      ...withResolutionNote(),
+    }
   }
   if (vision !== undefined && !visionAttempted) {
     try {
-      const text = await vision({ data: image.data, mediaType: image.mediaType, url: args.url }, visionPrompt)
-      return { url: args.url, method: 'vision', text: truncateWithoutSplittingSurrogatePair(text, MAX_OUTPUT_CHARS) }
+      const text = await vision({ data: image.data, mediaType: image.mediaType, url: image.url }, visionPrompt)
+      return {
+        url: args.url,
+        method: 'vision',
+        text: truncateWithoutSplittingSurrogatePair(text, MAX_OUTPUT_CHARS),
+        ...withResolutionNote(),
+      }
     } catch (error) {
       visionError = error
       // keep whatever OCR produced below
@@ -597,7 +687,12 @@ export async function executeWebImage(
     const note = ocrError === undefined
       ? 'OCR 文本较少，可能不完整；请结合其他来源核实。'
       : '图片 OCR 结果较少或超时，可能不完整；请结合其他来源核实。'
-    return { url: args.url, method: 'ocr', text: truncateWithoutSplittingSurrogatePair(ocrText, MAX_OUTPUT_CHARS), note }
+    return {
+      url: args.url,
+      method: 'ocr',
+      text: truncateWithoutSplittingSurrogatePair(ocrText, MAX_OUTPUT_CHARS),
+      ...withResolutionNote(note),
+    }
   }
   if (visionError !== undefined) {
     const detail = visionError instanceof Error ? visionError.message : String(visionError)

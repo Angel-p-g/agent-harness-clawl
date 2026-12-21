@@ -26,6 +26,8 @@ import {
   formatFetchOutput,
   markPageRead,
 } from '../packages/web/tool-web/src/index.ts'
+import { hasSufficientContent } from '../packages/web/tool-web/src/fetch.ts'
+import { relaxSearchQuery } from '../packages/web/tool-web/src/search.ts'
 
 test('registers the web tools under kebab-case command names', () => {
   const tools: ToolDefinition[] = []
@@ -190,7 +192,7 @@ test('carries the page kind through fetch meta and replay validation', () => {
   assert.equal(fetchMetaFromResult({ url: 'https://page.example', statusCode: 200, truncated: false, pageKind: 'bogus' })?.pageKind, undefined)
 })
 
-function captureFetchTool(fetch: (request: { url: string }) => Promise<WebFetchResult>): ToolDefinition {
+function captureFetchTool(fetch: (request: { url: string }, signal?: AbortSignal, accept?: (result: WebFetchResult) => boolean) => Promise<WebFetchResult>): ToolDefinition {
   const tools: ToolDefinition[] = []
   const ctx = {
     systemPrompt: {
@@ -433,4 +435,108 @@ test('resolves relative image and link URLs against the fetched page URL', () =>
   assert.match(output, /!\[accuracy chart\]\(https:\/\/www\.fast\.ai\/images\/compare_acc\.png\)/u)
   assert.match(output, /\[start\]\(https:\/\/www\.fast\.ai\/docs\/start\.html\)/u)
   assert.ok(!output.includes('../images/compare_acc.png'))
+})
+
+
+test('surfaces pagination controls before long page content and resolves their URLs', () => {
+  const html = `<div class="content"><p>${'正文内容。'.repeat(500)}</p></div>`
+    + '<div id="wp_paging_w27"><ul class="wp_paging">'
+    + '<span class="per_page">每页 6 记录</span>'
+    + '<span class="all_count">总共 924 记录</span>'
+    + '<a class="next" href="/cs/list2.htm">下一页</a>'
+    + '<a class="last" href="/cs/list154.htm">尾页</a>'
+    + '<span class="pages">页码 1/154</span>'
+    + '</ul></div>'
+  const output = formatFetchOutput(page(html), 1200)
+  assert.match(output, /\[页面导航\].*924/u)
+  assert.match(output, /1\/154/u)
+  assert.match(output, /https:\/\/page\.example\/cs\/list2\.htm/u)
+  assert.match(output, /https:\/\/page\.example\/cs\/list154\.htm/u)
+  assert.ok(output.indexOf('[页面导航]') < output.indexOf('正文内容'))
+})
+
+test('rejects short cookie-consent interstitials while keeping ordinary pages', () => {
+  const consent = 'Before you continue to YouTube\nWe use cookies and similar technologies to improve your experience.\nAccept all\nReject all\nManage cookie preferences\n'.repeat(4)
+  assert.equal(hasSufficientContent(page(consent, { kind: 'text' })), false)
+  assert.equal(hasSufficientContent(page('<html><body><p>Before you continue to our site. Accept all cookies. We use cookies.</p></body></html>')), false)
+  const article = `We use cookies in this research. ${'正文内容。'.repeat(200)}`
+  assert.equal(hasSufficientContent(page(article, { kind: 'text' })), true)
+})
+
+test('retries an alternate provider when another URL returns a duplicate template body', async () => {
+  const duplicate = 'SAME_TEMPLATE_' + '模板内容'.repeat(120)
+  const fresh = 'FRESH_CONTENT_' + '新正文'.repeat(120)
+  const rejectedDuplicate: boolean[] = []
+  const tool = captureFetchTool(async (request, _signal, accept) => {
+    if (request.url.endsWith('/one')) {
+      return { url: request.url, statusCode: 200, body: { kind: 'text', content: duplicate }, truncated: false }
+    }
+    if (request.url.endsWith('/two')) {
+      const candidate: WebFetchResult = {
+        url: request.url, statusCode: 200, body: { kind: 'text', content: duplicate }, truncated: false,
+      }
+      rejectedDuplicate.push(accept?.(candidate) ?? true)
+      throw new WebError('all fetch providers failed', 'WEB_PROVIDER_ERROR', {
+        cause: new AggregateError([
+          new WebError('provider returned insufficient content', 'WEB_FETCH_INSUFFICIENT_CONTENT'),
+        ], 'all fetch providers failed'),
+        fallbackable: false,
+      })
+    }
+    const duplicateCandidate: WebFetchResult = {
+      url: request.url, statusCode: 200, body: { kind: 'text', content: duplicate }, truncated: false,
+    }
+    assert.equal(accept?.(duplicateCandidate), false)
+    const freshCandidate: WebFetchResult = {
+      url: request.url, statusCode: 200, body: { kind: 'text', content: fresh }, truncated: false,
+    }
+    assert.equal(accept?.(freshCandidate), true)
+    return freshCandidate
+  })
+  const exec = (agent: object): ToolRunContext => ({ agent, signal: new AbortController().signal }) as unknown as ToolRunContext
+  const agent = {}
+  await tool.execute({ url: 'https://a.example/one' }, exec(agent))
+  await assert.rejects(tool.execute({ url: 'https://b.example/two' }, exec(agent)), (error: unknown) => {
+    assert.equal((error as Error).message, WEB_FETCH_DUPLICATE_CONTENT_MESSAGE)
+    return true
+  })
+  assert.deepEqual(rejectedDuplicate, [false])
+  const fallback = await tool.execute({ url: 'https://b.example/three' }, exec(agent)) as WebFetchResult
+  assert.equal(fallback.body.content, fresh)
+})
+
+test('web-search relaxes a zero-result query once and falls back to the result', async () => {
+  const queries: string[] = []
+  const tools: ToolDefinition[] = []
+  const ctx = {
+    systemPrompt: {
+      getSectionOrder: () => 0,
+      section: () => () => {},
+    },
+    tools: {
+      get: () => undefined,
+      register: (tool: ToolDefinition) => {
+        tools.push(tool)
+        return () => {}
+      },
+    },
+    web: {
+      search: async (request: { query: string }) => {
+        queries.push(request.query)
+        if (request.query === '"foo🌸"') return { sources: [], truncated: false }
+        return { sources: [{ url: 'https://ok.example/recovered', title: 'Recovered' }], truncated: false }
+      },
+    },
+  } as unknown as Context
+  applyWebSearchTool(ctx, 5, 10, 800, 30_000, true)
+  const tool = tools.find(candidate => candidate.name === 'web-search')
+  assert.ok(tool)
+  const result = await tool.execute(
+    { queries: ['"foo🌸"'] },
+    { signal: new AbortController().signal } as ToolRunContext,
+  ) as { sources: { url: string }[] }
+  assert.deepEqual(queries, ['"foo🌸"', 'foo'])
+  assert.deepEqual(result.sources.map(source => source.url), ['https://ok.example/recovered'])
+  assert.equal(relaxSearchQuery('plain query'), undefined)
+  assert.equal(relaxSearchQuery('site:a.example "quoted" 🌸'), 'quoted')
 })

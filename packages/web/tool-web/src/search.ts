@@ -263,6 +263,49 @@ export function presentSearchResult(args: WebSearchArgs, result: ToolResult): We
  * @param signal - cancellation signal forwarded to every search.
  * @returns the combined search result.
  */
+function isEmptySearchResult(result: WebSearchResult): boolean {
+  return result.sources.length === 0 && (result.content === undefined || result.content.length === 0)
+}
+
+/**
+ * Build one more permissive variant of a query that produced no results:
+ * drop quotes, emoji, and site restrictions that commonly over-constrain
+ * search indexes. Returns undefined when nothing can be relaxed.
+ */
+export function relaxSearchQuery(query: string): string | undefined {
+  const relaxed = query
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, ' ')
+    .replace(/["“”'‘’]/gu, ' ')
+    .replace(/\bsite:[^\s]+/giu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+  return relaxed.length === 0 || relaxed === query.trim() ? undefined : relaxed
+}
+
+/**
+ * Run one query, and if the index returns nothing, retry once with a relaxed
+ * form. The relaxed attempt is best-effort: provider errors keep the original
+ * empty result so a syntactic retry never turns a no-result into a failure.
+ */
+async function runSearchQuery(
+  ctx: Context,
+  query: string,
+  maxResults: number,
+  signal: AbortSignal,
+): Promise<WebSearchResult> {
+  const first = await ctx.web.search({ query, maxResults }, signal)
+  if (!isEmptySearchResult(first)) return first
+  const relaxed = relaxSearchQuery(query)
+  if (relaxed === undefined) return first
+  try {
+    const retried = await ctx.web.search({ query: relaxed, maxResults }, signal)
+    return isEmptySearchResult(retried) ? first : retried
+  } catch (error) {
+    if (signal.aborted) throw error
+    return first
+  }
+}
+
 async function runSearchQueries(
   ctx: Context,
   queries: string[],
@@ -270,13 +313,13 @@ async function runSearchQueries(
   signal: AbortSignal,
 ): Promise<WebSearchResult> {
   if (queries.length === 1) {
-    return ctx.web.search({ query: queries[0] as string, maxResults }, signal)
+    return runSearchQuery(ctx, queries[0] as string, maxResults, signal)
   }
   let firstFailure: { error: unknown } | undefined
   const results: ({ query: string; result: WebSearchResult } | undefined)[] = []
   const searches = queries.map(async (query, index) => {
     try {
-      results[index] = { query, result: await ctx.web.search({ query, maxResults }, signal) }
+      results[index] = { query, result: await runSearchQuery(ctx, query, maxResults, signal) }
     } catch (error) {
       if (firstFailure === undefined) firstFailure = { error }
       throw error

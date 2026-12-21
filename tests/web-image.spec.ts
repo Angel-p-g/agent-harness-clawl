@@ -216,16 +216,16 @@ test('web-image allows one retry with a different prompt and reuses the download
   )
 })
 
-test('web-image treats size variants as one image and refreshes to higher-resolution bytes', async () => {
+test('web-image upgrades low-resolution variants immediately and reuses higher-resolution bytes', async () => {
   const agent = {}
-  const secondImage = Buffer.concat([PNG, Buffer.from([42])])
   let downloads = 0
   const visionBytes: number[] = []
+  const seenUrls: string[] = []
   const deps = {
-    fetch: async () => {
+    fetch: async (input: RequestInfo | URL) => {
       downloads += 1
-      const data = downloads === 1 ? PNG : secondImage
-      return new Response(new Uint8Array(data), { status: 200, headers: { 'content-type': 'image/png' } })
+      seenUrls.push(String(input))
+      return new Response(new Uint8Array(PNG), { status: 200, headers: { 'content-type': 'image/png' } })
     },
     ocr: async () => '',
     vision: async (image: { data?: Uint8Array }, prompt: string) => {
@@ -233,23 +233,51 @@ test('web-image treats size variants as one image and refreshes to higher-resolu
       return `answer ${prompt}`
     },
   }
-  await executeWebImage(
+  const first = await executeWebImage(
     { url: 'http://wx1.sinaimg.cn/middle/abc.jpg', prompt: 'middle' },
     exec(agent),
     deps,
   )
+  assert.deepEqual(seenUrls, ['http://wx1.sinaimg.cn/original/abc.jpg'])
+  assert.match(first.note ?? '', /高分辨率地址/u)
   const refreshed = await executeWebImage(
     { url: 'https://wx1.sinaimg.cn/large/abc.jpg', prompt: 'large' },
     exec(agent),
     deps,
   )
-  assert.equal(downloads, 2)
-  assert.equal(visionBytes[1], secondImage.byteLength)
+  assert.equal(downloads, 1)
+  assert.equal(visionBytes[1], PNG.byteLength)
   assert.equal(refreshed.text, 'answer large')
   await assert.rejects(
     executeWebImage({ url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'original' }, exec(agent), deps),
     /请勿重复抓取/u,
   )
+})
+
+test('web-image falls back to the original URL when upgraded variants fail and sends source headers', async () => {
+  const seen: { url: string; headers: Headers }[] = []
+  const result = await executeWebImage(
+    { url: 'https://wx1.sinaimg.cn/middle/abc.jpg' },
+    exec({}),
+    {
+      fetch: async (input, init) => {
+        const url = String(input)
+        seen.push({ url, headers: new Headers(init?.headers) })
+        if (url.includes('/original/') || url.includes('/large/')) return new Response('missing', { status: 404 })
+        return pngResponse()
+      },
+      ocr: async () => '有效文字 '.repeat(30),
+    },
+  )
+  assert.deepEqual(seen.map(call => call.url), [
+    'https://wx1.sinaimg.cn/original/abc.jpg',
+    'https://wx1.sinaimg.cn/large/abc.jpg',
+    'https://wx1.sinaimg.cn/middle/abc.jpg',
+  ])
+  assert.equal(seen[0]?.headers.get('referer'), 'https://wx1.sinaimg.cn/')
+  assert.match(seen[0]?.headers.get('user-agent') ?? '', /dsh-mini/u)
+  assert.equal(result.method, 'ocr')
+  assert.equal(result.note, undefined)
 })
 
 test('web-image canonicalizes signed transform variants without merging distinct images', async () => {
@@ -386,4 +414,20 @@ test('visionFromEnv uses the explicit route with OPENAI_API_KEY and sends a data
     reasoningOnly({ url: 'https://img.example/a.png' }, '读图'),
     /未返回最终回答/u,
   )
+})
+
+
+test('web-image page candidates collapse size variants and keep the higher-resolution URL', async () => {
+  const html = '<html><body>'
+    + '<img src="/middle/abc.jpg" alt="low res">'
+    + '<img src="/large/abc.jpg" alt="high res">'
+    + '</body></html>'
+  const result = await executeWebImage(
+    { url: 'https://wx1.sinaimg.cn/page', page: true },
+    exec({}),
+    { fetch: async () => new Response(html, { status: 200, headers: { 'content-type': 'text/html' } }) },
+  )
+  assert.match(result.text, /https:\/\/wx1\.sinaimg\.cn\/large\/abc\.jpg/u)
+  assert.ok(!result.text.includes('/middle/abc.jpg'))
+  assert.match(result.text, /high res/u)
 })

@@ -291,14 +291,16 @@ Runner 的 HTTPS 校验不会介入 provider API 调用；Tavily 配额耗尽、
 或返回正文不足时，回退到 `@dsh-mini/web-fetch-http` 本机匿名抓取——不需要 API Key，
 直接请求目标 URL，只跟随同源重定向，不执行 JavaScript，请求默认携带桌面 Chrome 的
 `User-Agent` 与 `Accept-Language`。Firecrawl v2 Scrape provider 仍注册，可在有可用
-额度的部署中通过配置加入降级链。单个 provider 返回 HTTP 200、但有效正文不足 300 字符时也视为该
-后端未取到内容，继续尝试下一个；整条链都取不到正文时，工具向模型明确报错
+额度的部署中通过配置加入降级链。单个 provider 返回 HTTP 200、但有效正文不足 300 字符，或只返回短小的
+Cookie/同意横幅页时也视为该后端未取到内容，继续尝试下一个；整条链都取不到正文时，工具向模型明确报错
 `正文抓取失败[空壳页/动态渲染]` 并提示改用其他公开来源，而不是伪装成功；其它失败按
 `[超时]`、`[额度或频率受限]`、`[登录墙/反爬或访问受限]`、`[重复失败]`、`[路径不通]`
 标注并给出下一步（不重试同 URL/同域名、不绕过登录验证、如实说明或基于已读正文作答）；
 只有链上所有 provider 都报告额度/频率限制时才归为额度错误，混合失败会报“该网页彻底不可达”
 并附各 provider 的失败原因，避免单个失效后端掩盖其他原因。HTML 抓取会把相对图片与链接
-地址按页面 URL 解析为绝对地址，保留图文页面的图片线索。单次 fetch 默认只向模型
+地址按页面 URL 解析为绝对地址，保留图文页面的图片线索；带分页控件的长列表页会把每页条数、
+总数、当前/总页数及下一页/尾页绝对链接作为 `[页面导航]` 前置到模型可见正文开头，避免分页控件
+落在输出上限之外。单次 fetch 默认只向模型
 返回前 4,000 字符（`max_chars` 可在 500–5,000 间调整）；正文被截断时页尾会给出下一段的
 `start_char=N` 偏移，模型用同一 URL 和 `start_char=N` 再次调用即可从会话缓存续读，不重新
 请求 provider，也不再被“已抓取过”拦截。HTML→Markdown 转换最多处理 100,000 字符源码——真实文章页的
@@ -311,8 +313,9 @@ Runner 的 HTTPS 校验不会介入 provider API 调用；Tavily 配额耗尽、
 `start_char` 续读除外），抓取失败的 URL
 允许再试一次、2 次失败后才拒绝，错误提示模型基于现有信息作答或放弃，从物理上斩断重复
 抓取的死循环；失败的 URL 仍可作为“正文不可用”的来源被提及。不同 URL
-返回同一正文（镜像页、AMP 版、重定向到同一落地页）也会被正文指纹拦截，避免模型把
-同一篇内容读两遍。
+返回同一正文（镜像页、AMP 版、重定向到同一落地页，或某个 provider 返回相同模板壳）时，
+会先拒绝该结果并尝试降级链的下一个 provider；所有 provider 都重复时才以正文指纹错误拦截，
+避免模型把同一篇内容读两遍，也避免单个后端的模板壳误伤整站读取。
 
 `web-evidence` 把“搜索 → 挑页 → 读正文 → 摘录”合成一次调用，面向只缺一段具体证据的
 查询。它并发执行 1–3 条定向 query，按轮转顺序合并、按 URL 去重，取前 3 个来源并发
@@ -325,7 +328,8 @@ Runner 的 HTTPS 校验不会介入 provider API 调用；Tavily 配额耗尽、
 与抓取 provider 同时就绪，否则在该步隐藏。实现见
 [docs/tool-catalog.md](docs/tool-catalog.md#web-evidence)。
 
-`web-search` 同样支持显式的有序 provider 降级。基础 bundle 配置为
+单个 query 无结果时，`web-search` 会自动去掉引号、emoji 与 `site:` 限制再宽松重试一次
+（宽松重试失败仍保留原始空结果）。`web-search` 同样支持显式的有序 provider 降级。基础 bundle 配置为
 `searchProvider: tavily` + `searchFallbacks: [serper]` + `searchOrder: quality`：
 冷启动由 `@dsh-mini/web-search-tavily`（Tavily Search，需 `TAVILY_API_KEY`）承担，
 失败时切换到 `@dsh-mini/web-search-serper`（Serper，Google 结果，需 `SERPER_API_KEY`）。
@@ -549,8 +553,10 @@ pnpm dsh --dump-config           # 只打印装配后的插件行
   避免 Runner 因连接被中途取消而报“无法验证 HTTPS 连接”。代理环境下 `web-image`
   会把明文 HTTP 图片 URL 及重定向目标升级为 HTTPS，避免 Node 全局 fetch 对明文
   HTTP 也走 CONNECT 隧道而被 Runner 的 TLS 校验代理终止；同一图片的不同尺寸路径
-  （如 `/middle/`、`/large/`、`/original/`）共享会话去重状态，第二次读取高分辨率变体时
-  会刷新下载并使用更清晰的字节，避免复用小图造成识别错误。
+  （如 `/middle/`、`/large/`、`/original/`）共享会话去重状态；低分辨率路径首次读取时会自动
+  尝试同图的 `original`/`large` 变体并逐级回退，页面候选也会合并尺寸变体保留最高分辨率 URL；
+  图片请求携带通用 `User-Agent` 与同源 `Referer`，避免 CDN 因缺少来源头拒绝下载，
+  从而避免复用小图造成识别错误。
 
 入口显式传入 `--tsconfig`，因为 `tsx` 默认从当前目录查找 `tsconfig.json`；
 Runner 的临时目录里没有该文件，`@dsh-mini/*` 源码路径映射会丢失，导致 agent
