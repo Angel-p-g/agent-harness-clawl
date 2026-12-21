@@ -16,7 +16,6 @@ import { defineTool } from '@dsh-mini/tools'
 import type { GenericCallView, ToolExecution } from '@dsh-mini/tools'
 import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retention'
 import { markPageRead, pageAlreadyRead, pageStateKey } from './fetch.ts'
-import { upscalePngForVision } from './image-upscale.ts'
 import { beforeTimeout, drainResponseBody, SoftTimeoutError } from './timeout.ts'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
@@ -28,14 +27,14 @@ const MAX_IMAGE_REDIRECTS = 5
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 const IMAGE_FETCH_TIMEOUT_MS = 15_000
 const OCR_TIMEOUT_MS = 25_000
-const VISION_TIMEOUT_MS = 45_000
+const VISION_TIMEOUT_MS = 30_000
 const VISION_MAX_TOKENS = 4096
 const OCR_MIN_CHARS = 60
-const MAX_IMAGE_URL_CALLS = 3
+const MAX_IMAGE_URL_CALLS = 2
 export const WEB_IMAGE_MAX_OUTPUT_CHARS = 6_000
 const MAX_OUTPUT_CHARS = WEB_IMAGE_MAX_OUTPUT_CHARS
 const DEFAULT_VISION_PROMPT = '请识别图片中的文字与关键视觉信息（表格、数字、图表、人物或物体），按原样转写数字和专有名词，不要编造；只输出识别结果。'
-const VISION_SYSTEM_INSTRUCTION = '你是图片信息提取助手。只根据图片中实际可见的内容作答。读取数字、名称和单位时逐字核对。读取图表时先确认坐标轴范围、刻度、图例颜色以及每个整数刻度对应的数据点，再逐项比较，不要凭整体趋势猜测；两条曲线重合或被遮挡时视为相等，不要判为其中一方更高；看不清或无法分辨时明确说明不确定。直接给出简洁结论，不要输出思考过程或重复推演。'
+const VISION_SYSTEM_INSTRUCTION = '你是图片信息提取助手。只根据图片中实际可见的内容作答，直接给出简洁结论；不要输出思考过程、自我纠错或重复推演。数字、名称和单位必须逐字核对，看不清时明确说明。'
 
 const DEFAULT_IMAGE_QUALITY_RANK = 500
 const NAMED_IMAGE_QUALITY_RANKS: Record<string, number> = {
@@ -529,7 +528,6 @@ export function visionFromEnv(env: NodeJS.ProcessEnv = process.env, fetchImpl: t
             },
           ],
           max_tokens: VISION_MAX_TOKENS,
-          temperature: 0,
           thinking: { type: 'disabled' },
         }),
       })
@@ -632,13 +630,6 @@ export async function executeWebImage(
   const resolutionNote = imageVariantState(image.url).rank > variant.rank
     ? `已自动读取同一图片的高分辨率地址：${image.url}`
     : undefined
-  const visionPayload = (() => {
-    if (image.mediaType !== 'image/png') return { data: image.data, mediaType: image.mediaType, url: image.url }
-    const upscaled = upscalePngForVision(image.data)
-    return upscaled === undefined
-      ? { data: image.data, mediaType: image.mediaType, url: image.url }
-      : { data: upscaled.data, mediaType: 'image/png' as const, url: image.url }
-  })()
   const withResolutionNote = (note?: string): { note?: string } => {
     const notes = [resolutionNote, note].filter((item): item is string => item !== undefined && item.length > 0)
     return notes.length === 0 ? {} : { note: notes.join('；') }
@@ -648,7 +639,7 @@ export async function executeWebImage(
   if (vision !== undefined && args.prompt !== undefined) {
     visionAttempted = true
     try {
-      const text = await vision(visionPayload, visionPrompt)
+      const text = await vision({ data: image.data, mediaType: image.mediaType, url: image.url }, visionPrompt)
       return {
         url: args.url,
         method: 'vision',
@@ -670,22 +661,17 @@ export async function executeWebImage(
     ocrError = error
   }
 
-  const visionFailure = visionError === undefined
-    ? undefined
-    : `视觉模型未能读取（${visionError instanceof Error ? visionError.message : String(visionError)}）`
   if (ocrVisibleChars(ocrText) >= OCR_MIN_CHARS) {
     return {
       url: args.url,
       method: 'ocr',
       text: truncateWithoutSplittingSurrogatePair(ocrText, MAX_OUTPUT_CHARS),
-      ...withResolutionNote(visionFailure === undefined
-        ? undefined
-        : `${visionFailure}，以上仅为本地 OCR 文本；若 OCR 不足以回答图表或画面问题，请说明未核实，不要猜测。`),
+      ...withResolutionNote(),
     }
   }
   if (vision !== undefined && !visionAttempted) {
     try {
-      const text = await vision(visionPayload, visionPrompt)
+      const text = await vision({ data: image.data, mediaType: image.mediaType, url: image.url }, visionPrompt)
       return {
         url: args.url,
         method: 'vision',
@@ -698,12 +684,9 @@ export async function executeWebImage(
     }
   }
   if (ocrText.trim().length > 0) {
-    const baseNote = ocrError === undefined
+    const note = ocrError === undefined
       ? 'OCR 文本较少，可能不完整；请结合其他来源核实。'
       : '图片 OCR 结果较少或超时，可能不完整；请结合其他来源核实。'
-    const note = visionFailure === undefined
-      ? baseNote
-      : `${visionFailure}，以上仅为本地 OCR 文本；${baseNote}若 OCR 不足以回答图表或画面问题，请说明未核实，不要猜测。`
     return {
       url: args.url,
       method: 'ocr',

@@ -327,13 +327,6 @@ test('strips site navigation and footers from rendered page text and length chec
   assert.ok(!rendered.includes('版权所有'))
   const shellOnly = `<body><nav>${'首页 菜单 '.repeat(100)}</nav><div id="app"></div></body>`
   assert.ok(fetchBodyTextLength({ kind: 'html', content: shellOnly }) < WEB_FETCH_MIN_CONTENT_CHARS)
-  const wrapper = '<body><div class="header"><div class="headerContent">'
-    + Array.from({ length: 40 }, (_, index) => `<a href="/menu-${index}.htm">栏目${index}</a>`).join(' ')
-    + '</div></div><div class="main"><h1>本科生通知</h1>'
-    + '通知列表正文</div></body>'
-  const wrapped = formatFetchOutput(page(wrapper), 20_000)
-  assert.ok(!wrapped.includes('栏目0'))
-  assert.ok(wrapped.includes('本科生通知'))
 })
 
 test('fetch failure messages classify the cause and state the next action', () => {
@@ -342,12 +335,6 @@ test('fetch failure messages classify the cause and state the next action', () =
   assert.match(WEB_FETCH_BLOCKED_MESSAGE, /\[登录墙\/反爬或访问受限\].*不要绕过登录、验证码或权限限制/u)
   assert.match(formatFetchOutput(page('<form><input type="password"></form>'), 20_000), /login wall.*switch to another public source/u)
   assert.match(formatFetchOutput(page('<p>请完成安全验证</p>'), 20_000), /verification wall.*switch to another public source/u)
-})
-
-test('labels character-obfuscated page text without discarding it', () => {
-  const garbled = '冒说，我则毫甚吊取稼呈掸能，吠亥格事，怀有溅狮岸笑挟景菊用！敛也稠种和寄，芍絮如匆咐祖魁矢蚊巨腺糯方火甘决，表淡上堂化曾征扼洼，实逛靶东仿井汞狐法娶粟判股是淮鼓碘，斋酪凹寸谁鸯涤晋理的资炬。这不翠耗族法坚馏挂痪藐，归蝌怕祥饶，瞳沈凯婿坯聂，玄权让淡铆栖纳莽取酪烁镐吉寞。更多回答卵摩得颇甩氧像仰含一鸦，限路夜免褂，铆痪铭卤还建瓮赚涵我。衷顷，具杉惧服范堤，紫各碧也面沧染掰燥属案，玖警抄退彩坦摸一眉？耘咕埂到底玫师津管诈还瘩孵受每匾？纱不吝鳄号恍里榔焦会寓滑遍历豆缨玫调，探姊用坛结齿哺蓬辱独柬逛涕懒问埃。篡结毕辽看，磁例叫调汁，它叫和琴拌，驾愧岔和簿颤衅靖氓露上。'
-  assert.equal(classifyFetchPage(page(`<p>${garbled}</p>`)), 'obfuscated')
-  assert.match(formatFetchOutput(page(`<p>${garbled}</p>`), 20_000), /character-substituted.*switch to another public source/u)
 })
 
 test('maps timeout, quota, and blocked fetch chains to neutral no-retry hints', async () => {

@@ -411,17 +411,10 @@ async function readErrorDetail(
   }
 }
 
-/** Whether a 400 response reflects an account-plan or billing restriction rather than a malformed query. */
+/** Whether a 400 response reflects an account-plan restriction rather than a malformed query. */
 function isAccountPlanRestriction(status: number, detail: string | undefined): boolean {
-  if (status !== 400 || detail === undefined) return false
-  return /not allowed for free accounts?|query pattern not allowed|free (?:account|plan)\b[^\n]{0,80}(?:not allowed|restricted)/iu.test(detail)
-    || /not enough credits?|insufficient (?:credits?|balance|quota)|credits? (?:exhausted|depleted)|quota (?:exceeded|exhausted)/iu.test(detail)
-}
-
-/** Whether a 400 detail reports exhausted account credits or quota. */
-function isCreditExhaustion(detail: string | undefined): boolean {
-  return detail !== undefined
-    && /not enough credits?|insufficient (?:credits?|balance|quota)|credits? (?:exhausted|depleted)|quota (?:exceeded|exhausted)/iu.test(detail)
+  return status === 400 && detail !== undefined
+    && /not allowed for free accounts?|query pattern not allowed|free (?:account|plan)\b[^\n]{0,80}(?:not allowed|restricted)/iu.test(detail)
 }
 
 /** Build the model-facing error for one non-2xx response. */
@@ -431,9 +424,7 @@ function httpError(status: number, detail: string | undefined, endpoint: string)
   const accountRestriction = isAccountPlanRestriction(status, detail)
   if (status === 400 || status === 422) {
     message += accountRestriction
-      ? isCreditExhaustion(detail)
-        ? '\n\nThe provider account has insufficient credits or quota; another search backend may succeed.'
-        : '\n\nThe provider account plan rejected this query pattern; the query may be valid for another search backend.'
+      ? '\n\nThe provider account plan rejected this query pattern; the query may be valid for another search backend.'
       : '\n\nThe request was rejected as invalid. Check the generated query and parameters; a different search backend would likely reject the same request.'
   } else if (status === 401 || status === 403) {
     message += '\n\nThe Serper API key was rejected. Check SERPER_API_KEY or the web-search-serper apiKey setting.'

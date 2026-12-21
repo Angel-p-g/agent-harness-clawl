@@ -20,13 +20,13 @@ function visibleLength(text: string): number {
 }
 
 /** Whether a block is a menu/list of links rather than prose or a data table. */
-function isLinkDenseBlock(element: { textContent: string | null; querySelectorAll(selector: string): ArrayLike<unknown>; querySelector(selector: string): unknown }): boolean {
-  if (element.querySelector('article,main,table')) return false
-  const anchors = Array.from(element.querySelectorAll('a'))
+function isLinkDenseBlock(element: { textContent: string | null; querySelectorAll(selector: string): unknown[]; querySelector(selector: string): unknown }): boolean {
+  if (element.querySelector('article,main,table') !== null) return false
+  const anchors = element.querySelectorAll('a')
   if (anchors.length < 4) return false
   const total = visibleLength(element.textContent ?? '')
   if (total < 100) return false
-  const linkChars = anchors.reduce<number>((sum, anchor) => {
+  const linkChars = anchors.reduce((sum: number, anchor) => {
     const node = anchor as { textContent?: string | null; getAttribute?: (name: string) => string | null }
     const ownText = visibleLength(node.textContent ?? '') + visibleLength(node.getAttribute?.('aria-label') ?? '')
     return sum + ownText

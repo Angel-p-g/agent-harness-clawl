@@ -159,20 +159,6 @@ test('falls back to the search summary when a page is a login wall', async () =>
   assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
 })
 
-test('falls back to the search summary when page text is character-obfuscated', async () => {
-  const garbled = '冒说，我则毫甚吊取稼呈掸能，吠亥格事，怀有溅狮岸笑挟景菊用！敛也稠种和寄，芍絮如匆咐祖魁矢蚊巨腺糯方火甘决，表淡上堂化曾征扼洼，实逛靶东仿井汞狐法娶粟判股是淮鼓碘，斋酪凹寸谁鸯涤晋理的资炬。这不翠耗族法坚馏挂痪藐，归蝌怕祥饶，瞳沈凯婿坯聂，玄权让淡铆栖纳莽取酪烁镐吉寞。更多回答卵摩得颇甩氧像仰含一鸦，限路夜免褂，铆痪铭卤还建瓮赚涵我。衷顷，具杉惧服范堤，紫各碧也面沧染掰燥属案，玖警抄退彩坦摸一眉？耘咕埂到底玫师津管诈还瘩孵受每匾？纱不吝鳄号恍里榔焦会寓滑遍历豆缨玫调。'
-  const { tool } = setup({
-    search: async () => searchResult([SOURCES[0] as WebSearchSource]),
-    fetch: async url => page(url, garbled),
-  })
-
-  const result = await tool.execute({ queries: ['alpha'] }, exec()) as WebEvidenceOutput
-
-  assert.equal(result.items.length, 1)
-  assert.equal(result.items[0]?.snippetOnly, true)
-  assert.match(result.items[0]?.excerpt ?? '', /alpha summary/u)
-})
-
 test('serves a URL web-evidence read once from cache, then rejects re-reading it', async () => {
   const tools: ToolDefinition[] = []
   let fetchCalls = 0

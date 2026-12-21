@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { deflateSync } from 'node:zlib'
 import type { ToolExecution } from '@dsh-mini/tools'
 import {
   executeWebImage,
@@ -8,7 +7,6 @@ import {
   parseWebImageArgs,
   visionFromEnv,
 } from '../packages/web/tool-web/src/image.ts'
-import { upscalePngForVision } from '../packages/web/tool-web/src/image-upscale.ts'
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -175,7 +173,7 @@ test('web-image fails neutrally without vision and refuses duplicate URLs', asyn
   )
 })
 
-test('web-image allows up to two follow-up reads with different prompts and reuses the downloaded bytes', async () => {
+test('web-image allows one retry with a different prompt and reuses the downloaded bytes', async () => {
   let downloads = 0
   const prompts: string[] = []
   const agent = {}
@@ -184,7 +182,7 @@ test('web-image allows up to two follow-up reads with different prompts and reus
     ocr: async () => '',
     vision: async (_image: unknown, prompt: string) => {
       prompts.push(prompt)
-      return prompt === 'first' ? '分析过程被截断' : `最终答案 ${prompt}`
+      return prompt === 'first' ? '分析过程被截断' : '最终答案 B'
     },
   }
   const first = await executeWebImage(
@@ -198,18 +196,12 @@ test('web-image allows up to two follow-up reads with different prompts and reus
     exec(agent),
     deps,
   )
-  assert.equal(second.text, '最终答案 second')
-  const third = await executeWebImage(
-    { url: 'https://img.example/chart.png', prompt: 'third' },
-    exec(agent),
-    deps,
-  )
-  assert.equal(third.text, '最终答案 third')
+  assert.equal(second.text, '最终答案 B')
   assert.equal(downloads, 1)
-  assert.deepEqual(prompts, ['first', 'second', 'third'])
+  assert.deepEqual(prompts, ['first', 'second'])
 
   await assert.rejects(
-    executeWebImage({ url: 'https://img.example/chart.png', prompt: 'fourth' }, exec(agent), deps),
+    executeWebImage({ url: 'https://img.example/chart.png', prompt: 'third' }, exec(agent), deps),
     /请勿重复抓取/u,
   )
   const sameAgent = {}
@@ -256,14 +248,8 @@ test('web-image upgrades low-resolution variants immediately and reuses higher-r
   assert.equal(downloads, 1)
   assert.equal(visionBytes[1], PNG.byteLength)
   assert.equal(refreshed.text, 'answer large')
-  const original = await executeWebImage(
-    { url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'original' },
-    exec(agent),
-    deps,
-  )
-  assert.equal(original.text, 'answer original')
   await assert.rejects(
-    executeWebImage({ url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'extra' }, exec(agent), deps),
+    executeWebImage({ url: 'https://wx1.sinaimg.cn/original/abc.jpg', prompt: 'original' }, exec(agent), deps),
     /请勿重复抓取/u,
   )
 })
@@ -409,12 +395,10 @@ test('visionFromEnv uses the explicit route with OPENAI_API_KEY and sends a data
   assert.equal(new Headers(calls[0]?.init.headers).get('authorization'), 'Bearer runner-secret')
   const body = JSON.parse(String(calls[0]?.init.body)) as {
     max_tokens?: number
-    temperature?: number
     messages?: { role?: string; content?: unknown }[]
   }
   assert.equal(body.messages?.[0]?.role, 'system')
   assert.equal(body.max_tokens, 4096)
-  assert.equal(body.temperature, 0)
   assert.match(String(calls[0]?.init.body), /data:image\/png;base64,/u)
   assert.equal(visionFromEnv({} as NodeJS.ProcessEnv, fetchImpl), undefined)
 
@@ -446,57 +430,4 @@ test('web-image page candidates collapse size variants and keep the higher-resol
   assert.match(result.text, /https:\/\/wx1\.sinaimg\.cn\/large\/abc\.jpg/u)
   assert.ok(!result.text.includes('/middle/abc.jpg'))
   assert.match(result.text, /high res/u)
-})
-
-test('web-image reports a failed vision call in the OCR fallback note', async () => {
-  const result = await executeWebImage(
-    { url: 'https://img.example/chart-fallback.png', prompt: '哪条曲线更高？' },
-    exec(),
-    {
-      fetch: async () => pngResponse(),
-      ocr: async () => '坐标轴刻度 '.repeat(20),
-      vision: async () => { throw new Error('视觉模型请求超时') },
-    },
-  )
-  assert.equal(result.method, 'ocr')
-  assert.match(result.note ?? '', /视觉模型未能读取.*请求超时.*不要猜测/u)
-})
-
-test('upscalePngForVision enlarges small RGB charts and ignores tiny icons', () => {
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const length = Buffer.alloc(4)
-    length.writeUInt32BE(data.length)
-    return Buffer.concat([length, Buffer.from(type, 'ascii'), data, Buffer.alloc(4)])
-  }
-  const width = 64
-  const height = 64
-  const header = Buffer.alloc(13)
-  header.writeUInt32BE(width, 0)
-  header.writeUInt32BE(height, 4)
-  header[8] = 8
-  header[9] = 2
-  const rows = Buffer.alloc(height * (width * 3 + 1))
-  for (let y = 0; y < height; y += 1) {
-    const row = y * (width * 3 + 1)
-    rows[row] = 0
-    for (let x = 0; x < width; x += 1) {
-      const pixel = row + 1 + x * 3
-      rows[pixel] = x * 4
-      rows[pixel + 1] = y * 4
-      rows[pixel + 2] = 128
-    }
-  }
-  const png = Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', header),
-    chunk('IDAT', deflateSync(rows)),
-    chunk('IEND', Buffer.alloc(0)),
-  ])
-  const upscaled = upscalePngForVision(png)
-  assert.ok(upscaled !== undefined)
-  assert.equal(upscaled.scale, 3)
-  const output = Buffer.from(upscaled.data)
-  assert.equal(output.readUInt32BE(16), width * 3)
-  assert.equal(output.readUInt32BE(20), height * 3)
-  assert.equal(upscalePngForVision(PNG), undefined)
 })
