@@ -558,7 +558,7 @@ tesseract.js 本地 OCR（`eng` + `chi_sim`）；OCR 可见字符不足 60 或�
 时，若配置了视觉模型则回退到视觉识别；本地下载失败且配置了视觉模型时，可把原始 URL 交给
 视觉模型。支持 `DSH_VISION_BASE_URL` + `DSH_VISION_API_KEY`（缺省回退 `OPENAI_API_KEY`）
 + `DSH_VISION_MODEL`，或智谱 `ZHIPU_API_KEY`（默认 `glm-4v-flash`）。视觉请求带简洁
-系统指令（只输出可见事实、按刻度逐项核对图表、禁止输出思考过程），`max_tokens` 为 4096，软超时 45 秒；
+系统指令（只输出可见事实、按刻度逐项核对图表、重合曲线视为相等、禁止输出思考过程），`max_tokens` 为 4096，软超时 45 秒；
 只接受最终 `content`，不会把内部的 `reasoning_content` 当作答案返回，输出达到长度上限时
 报错以便更换更短问题重试，避免把截断的长推理写进上下文。同一图片本会话最多读取三次，
 且后续每次必须更换 `prompt`；URL 按图片身份归一化，忽略片段、临时签名参数和常见尺寸路径

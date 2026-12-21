@@ -34,7 +34,7 @@ const MAX_IMAGE_URL_CALLS = 3
 export const WEB_IMAGE_MAX_OUTPUT_CHARS = 6_000
 const MAX_OUTPUT_CHARS = WEB_IMAGE_MAX_OUTPUT_CHARS
 const DEFAULT_VISION_PROMPT = '请识别图片中的文字与关键视觉信息（表格、数字、图表、人物或物体），按原样转写数字和专有名词，不要编造；只输出识别结果。'
-const VISION_SYSTEM_INSTRUCTION = '你是图片信息提取助手。只根据图片中实际可见的内容作答。读取数字、名称和单位时逐字核对。读取图表时先确认坐标轴范围、刻度、图例颜色以及每个整数刻度对应的数据点，再逐项比较，不要凭整体趋势猜测；看不清或无法分辨时明确说明不确定。直接给出简洁结论，不要输出思考过程或重复推演。'
+const VISION_SYSTEM_INSTRUCTION = '你是图片信息提取助手。只根据图片中实际可见的内容作答。读取数字、名称和单位时逐字核对。读取图表时先确认坐标轴范围、刻度、图例颜色以及每个整数刻度对应的数据点，再逐项比较，不要凭整体趋势猜测；两条曲线重合或被遮挡时视为相等，不要判为其中一方更高；看不清或无法分辨时明确说明不确定。直接给出简洁结论，不要输出思考过程或重复推演。'
 
 const DEFAULT_IMAGE_QUALITY_RANK = 500
 const NAMED_IMAGE_QUALITY_RANKS: Record<string, number> = {
