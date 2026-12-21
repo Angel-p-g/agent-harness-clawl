@@ -163,7 +163,7 @@ export const WEB_FETCH_DUPLICATE_CONTENT_MESSAGE = '该网页与其他 URL 返�
  * only: a classified page is never discarded, because pattern heuristics
  * cannot safely distinguish a login wall from an article about login.
  */
-export type WebFetchPageKind = 'article' | 'table' | 'login' | 'captcha' | 'error' | 'unknown'
+export type WebFetchPageKind = 'article' | 'table' | 'login' | 'captcha' | 'error' | 'obfuscated' | 'unknown'
 
 /**
  * Model-facing verdict when the whole provider chain (primary and every
@@ -289,6 +289,35 @@ function isTableDominant(markdown: string): boolean {
   return rows >= 5 && tableChars >= markdown.length * 0.5
 }
 
+const CJK_CHAR = /[㐀-鿿]/u
+let cjkWordSegmenter: Intl.Segmenter | undefined
+
+/**
+ * Detect anti-scraping pages that return normal-looking HTML whose Chinese
+ * characters are randomly substituted. Word segmentation collapses: ordinary
+ * prose is mostly multi-character words, while substituted text segments into
+ * single characters at a much higher rate. The threshold is deliberately high
+ * so prose with many proper nouns or classical quotes is not flagged.
+ */
+function isObfuscatedCjkText(markdown: string): boolean {
+  let hanChars = 0
+  for (const char of markdown) if (CJK_CHAR.test(char)) hanChars += 1
+  if (hanChars < 200) return false
+  try {
+    cjkWordSegmenter ??= new Intl.Segmenter('zh', { granularity: 'word' })
+    let words = 0
+    let singles = 0
+    for (const part of cjkWordSegmenter.segment(markdown)) {
+      if (!part.isWordLike || !CJK_CHAR.test(part.segment)) continue
+      words += 1
+      if (Array.from(part.segment).length === 1) singles += 1
+    }
+    return words >= 100 && singles / words >= 0.72
+  } catch {
+    return false
+  }
+}
+
 /**
  * Classify one accepted fetch result. Checks run on rendered markdown (the
  * text the model receives) plus the raw HTML only for the password-input
@@ -302,6 +331,7 @@ function classifyPage(result: WebFetchResult, markdown: string): WebFetchPageKin
   if (result.body.kind === 'html' && PASSWORD_INPUT.test(result.body.content)) return 'login'
   if (LOGIN_HINT.test(markdown.slice(0, 300)) && visibleLength < 2000) return 'login'
   if (ERROR_HINT.test(markdown.slice(0, 300)) && visibleLength < 2000) return 'error'
+  if (isObfuscatedCjkText(markdown)) return 'obfuscated'
   if (isTableDominant(markdown)) return 'table'
   return visibleLength >= WEB_FETCH_MIN_CONTENT_CHARS ? 'article' : 'unknown'
 }
@@ -710,6 +740,7 @@ const PAGE_KIND_NOTICE: Partial<Record<WebFetchPageKind, string>> = {
   login: 'This page is classified as a login wall [登录墙拦截]; its text may not contain the article body. Do not infer the body from snippets or retry this URL/host; switch to another public source and, if none works, tell the user "被登录墙拦截，无法获取该网页正文".',
   captcha: 'This page is classified as a verification wall [验证码拦截]; its text may not contain the article body. Do not infer the body from snippets or retry this URL/host; switch to another public source.',
   error: 'This page is classified as an error or access-denied page [访问受限]. Do not treat its text as the article body; switch to another public source or answer only from pages whose body you actually received.',
+  obfuscated: 'This page\'s Chinese text appears character-substituted or garbled [正文疑似字符混淆/乱码], likely anti-scraping output. Do not infer facts from its text; switch to another public source and do not retry this URL or host.',
 }
 
 /** A rendered fetch output: the model-facing text and its effective truncation. */
@@ -860,7 +891,7 @@ export interface WebFetchMeta {
 }
 
 /** The recognized {@link WebFetchPageKind} values, for replay validation. */
-const WEB_FETCH_PAGE_KINDS: ReadonlySet<string> = new Set(['article', 'table', 'login', 'captcha', 'error', 'unknown'])
+const WEB_FETCH_PAGE_KINDS: ReadonlySet<string> = new Set(['article', 'table', 'login', 'captcha', 'error', 'obfuscated', 'unknown'])
 
 /**
  * Project a validated `web-fetch` output value into its replayable presentation
