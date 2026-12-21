@@ -41,28 +41,24 @@ test('attachmentImageUrls extracts markdown image URLs in order', () => {
   assert.deepEqual(urls, [IMAGE_URL, 'https://x.example.test/b.png'])
 })
 
-test('a transient 5xx on the attachment download is retried once', async () => {
+test('a 5xx on the attachment download is not retried at startup', async () => {
   const originalFetch = globalThis.fetch
   const requested: string[] = []
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input)
     requested.push(url)
     if (url.includes('/chat/completions')) return visionResponse('')
-    return requested.filter(entry => entry === IMAGE_URL).length === 1
-      ? new Response('bad gateway', { status: 502 })
-      : pngResponse()
+    return new Response('bad gateway', { status: 502 })
   }) as typeof fetch
   try {
     const log: string[] = []
     const visionOptions = { baseurl: GATEWAY, key: 'test-key', model: 'default' }
-    // Download succeeds on retry; OCR over the 1×1 PNG finds nothing and there
-    // is no legible text, so the section is undefined — but no vision call.
+    // One download attempt only; the URL-vision fallback answers with empty
+    // text, so nothing legible comes back and the section is undefined.
     const result = await attachedImageText(PROMPT, visionOptions, line => log.push(line))
-    // Download succeeds on retry; OCR over the 1×1 PNG is too thin, the vision
-    // pre-pass returns no text, and neither failure is a download failure.
     assert.equal(result, undefined)
-    assert.equal(requested.filter(entry => entry === IMAGE_URL).length, 2, 'exactly one retry')
-    assert.ok(!log.some(line => line.startsWith('attachment read failed')), 'no download failure logged')
+    assert.equal(requested.filter(entry => entry === IMAGE_URL).length, 1, 'no startup retry')
+    assert.ok(log.some(line => line.startsWith('attachment read failed')), 'the download failure is logged')
   } finally {
     globalThis.fetch = originalFetch
   }

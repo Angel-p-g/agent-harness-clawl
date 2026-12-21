@@ -147,22 +147,15 @@ async function fetchImage(url: string, index: number): Promise<AttachmentImage> 
 }
 
 /**
- * Download every attachment. One transient 5xx must not blind the whole task
- * (the preflight dice card 502'd once), so each URL gets a second attempt after
- * a short delay; a timeout skips the retry and lets the caller fall back.
+ * Download every attachment. Single attempt: a retry here sits inside the
+ * runner's 60 s preflight window (a slow 502 pair cost ~23 s of startup and
+ * killed one preflight), and a transient failure is covered on demand by the
+ * `attachment-vision` tool, which hands the URL to the gateway-side model.
  */
 async function downloadImages(urls: readonly string[]): Promise<AttachmentImage[]> {
   const images: AttachmentImage[] = []
   for (const [index, url] of urls.entries()) {
-    let image: AttachmentImage
-    try {
-      image = await fetchImage(url, index)
-    } catch (error) {
-      if (error instanceof SoftTimeoutError) throw error
-      await new Promise(resolve => setTimeout(resolve, 2_000))
-      image = await fetchImage(url, index)
-    }
-    images.push(image)
+    images.push(await fetchImage(url, index))
   }
   return images
 }
