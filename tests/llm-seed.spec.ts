@@ -177,6 +177,33 @@ test('translate assembles streamed tool arguments', async () => {
   ])
 })
 
+test('translate passes malformed tool arguments through instead of aborting the stream', async () => {
+  const chunks = await collect(eventStream([
+    {
+      choices: [{
+        delta: {
+          tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '' } }],
+        },
+      }],
+    },
+    { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{"q":' } }] } }] },
+    { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+    DONE,
+  ]))
+
+  assert.deepEqual(chunks, [
+    { type: 'block-start', index: 0, blockType: 'tool-call' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', name: 'lookup', argumentsDelta: '' },
+    { type: 'tool-call-delta', index: 0, id: 'call_1', argumentsDelta: '{"q":' },
+    {
+      type: 'block-end',
+      index: 0,
+      block: { type: 'tool-call', id: 'call_1', name: 'lookup', arguments: '{"q":' },
+    },
+    { type: 'finish', reason: { kind: 'tool-calls' } },
+  ])
+})
+
 test('translate ignores empty id and name repeated on continuation deltas', async () => {
   const chunks = await collect(eventStream([
     {

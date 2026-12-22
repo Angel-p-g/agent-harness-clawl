@@ -191,13 +191,9 @@ export async function* translate(
   if (blocks.length === 0 && finish.kind === 'stop') throw new LlmError(`${label} returned no content`, 'EMPTY_RESPONSE')
   for (const block of blocks) {
     if (block.content.type === 'tool-call') {
+      // Malformed arguments flow to the tool layer, whose INVALID_ARGS result
+      // lets the model re-issue the call instead of aborting the whole turn.
       block.content.arguments = block.json.length === 0 ? '{}' : block.json
-      // Truncated arguments are already marked by the finish reason; other outcomes must be valid JSON.
-      if (finish.kind !== 'max-tokens' && finish.kind !== 'content-filter' && finish.kind !== 'error' && finish.kind !== 'aborted') {
-        try { object(JSON.parse(block.content.arguments)) } catch (_invalidToolJson) {
-          return malformed('tool input is invalid JSON')
-        }
-      }
     }
     yield { type: 'block-end', index: block.index, block: { ...block.content } }
   }

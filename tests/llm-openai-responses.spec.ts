@@ -257,6 +257,29 @@ test('translate assembles streamed function calls and reports tool-calls', async
   })
 })
 
+test('translate passes malformed function arguments through instead of aborting the stream', async () => {
+  const chunks = await collect(eventStream([
+    {
+      type: 'response.output_item.added',
+      output_index: 0,
+      item: { type: 'function_call', call_id: 'call_1', name: 'lookup', arguments: '' },
+    },
+    { type: 'response.function_call_arguments.delta', output_index: 0, delta: '{"q":' },
+    { type: 'response.output_item.done', output_index: 0, item: { type: 'function_call', call_id: 'call_1', name: 'lookup', arguments: '{"q":' } },
+    { type: 'response.completed', response: { id: 'resp_2b', status: 'completed' } },
+  ]))
+
+  const finish = chunks.at(-1)
+  assert.deepEqual(finish, { type: 'finish', reason: { kind: 'tool-calls' } })
+  const callEnd = chunks.find(chunk => chunk.type === 'block-end')
+  assert.deepEqual(callEnd?.block, {
+    type: 'tool-call',
+    id: ToolCallId('call_1'),
+    name: 'lookup',
+    arguments: '{"q":',
+  })
+})
+
 test('translate defaults empty function arguments to an empty object', async () => {
   const chunks = await collect(eventStream([
     {
