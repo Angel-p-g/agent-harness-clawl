@@ -565,3 +565,43 @@ test('an unrepentant deferred answer fails the turn instead of reaching the user
   assert.equal(end?.data.reason.error.code, 'ANSWER_GUARD_EXHAUSTED')
   assert.match(end?.data.reason.error.message ?? '', /模型多次只给出/u)
 })
+
+test('an unrepentant cited answer is admitted after the corrections run out', async (t) => {
+  const model = await startFakeModel([
+    toolReply('web-search', JSON.stringify({ queries: ['alpha'] })),
+    textReply('结论见[来源](https://example.com/article)（仅摘要，未读正文）。'),
+    textReply('结论见[来源](https://example.com/article)（仅摘要，未读正文）。'),
+    textReply('结论见[来源](https://example.com/article)（仅摘要，未读正文）。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t, (ctx) => {
+    ctx.tools.register(defineTool({
+      name: 'web-search',
+      description: 'fake web-search',
+      parameters: { queries: { type: 'array', required: true, items: { type: 'string' } } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'fake web result' }],
+        presentationMeta: () => ({ pageUrls: [] }),
+      },
+      execute: async () => ({ ok: true }),
+    }))
+  })
+
+  assert.equal(model.requests.length, 4, 'two corrections are attempted before admitting the answer')
+  const corrections = events.filter(
+    (event): event is Extract<SessionEvent, { type: 'user/message' }> =>
+      event.type === 'user/message' && event.data.source.kind === 'research-guard',
+  )
+  assert.equal(corrections.length, 2)
+  assert.match(assistantTexts(events).at(-1) ?? '', /仅摘要，未读正文/u, 'the hedged answer reaches the user')
+
+  const end = events.at(-1)
+  assert.equal(end?.type, 'turn/end')
+  assert.equal(end?.data.reason.kind, 'completed', 'the guard fails open instead of erroring the turn')
+})

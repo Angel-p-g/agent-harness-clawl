@@ -29,9 +29,6 @@ export const ANSWER_GUARD_EXHAUSTED_MESSAGE = '模型多次只给出“建议调
 /** Exact instruction sent back when an answer punts to the user. */
 export const ANSWER_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你上一段回答只是建议或计划，并没有真正解决问题。请立刻执行你刚才提到的工具调用，不要直接回答用户，也不要把这条提醒当成用户反馈来回应或道歉。需要信息时重新执行 web-search 或 web-evidence（换用不同关键词、加引号、换同义词或拆分词语），或调用 web-fetch 查看正文，至少尝试两种不同来源后再给出结论。'
 
-/** Turn failure reported when the model keeps citing pages it never read. */
-export const RESEARCH_GUARD_EXHAUSTED_MESSAGE = '模型坚持引用当前会话中未读取正文的网页链接；已停止本轮，请重试或更换模型。'
-
 /** Exact instruction sent back when a cited answer has no page read behind it. */
 export const RESEARCH_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你的回答引用了网页链接，但当前会话中没有成功读取这些链接的正文。请立即调用 web-evidence（推荐，1–3 个定向 query）或 web-fetch 读取被引用的来源，再基于正文作答；不要仅凭搜索摘要引用页面。如果某个来源确实无法读取正文，必须从答案中删除该链接，只保留你已读到正文的来源，不要再次引用它。不要把这提醒当成用户反馈来回应或道歉。'
 

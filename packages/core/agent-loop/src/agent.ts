@@ -42,7 +42,6 @@ import {
   ANSWER_GUARD_EXHAUSTED_MESSAGE,
   MAX_ANSWER_GUARD_RETRIES,
   MAX_RESEARCH_GUARD_RETRIES,
-  RESEARCH_GUARD_EXHAUSTED_MESSAGE,
   createAnswerGuardCorrection,
   createResearchGuardCorrection,
   findDeferredAnswer,
@@ -632,16 +631,20 @@ export class ReactLoopAgent implements Agent {
             readUrls: this.webReadUrls,
             failedUrls: this.webFailedUrls,
           })) {
-            live.settle(
-              'assistant/attempt',
-              () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
-            )
-            if (this.researchGuardRetries >= MAX_RESEARCH_GUARD_RETRIES) {
-              throw new LlmError(RESEARCH_GUARD_EXHAUSTED_MESSAGE, 'RESEARCH_GUARD_EXHAUSTED')
+            // Fail open at the retry limit: the guard's residual failure mode
+            // is sources that are permanently unreadable (login walls,
+            // anti-crawler blocks). The hedged answer in hand is then the
+            // best deliverable, so the guard admits it instead of discarding
+            // the whole turn.
+            if (this.researchGuardRetries < MAX_RESEARCH_GUARD_RETRIES) {
+              live.settle(
+                'assistant/attempt',
+                () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
+              )
+              this.researchGuardRetries++
+              this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [createResearchGuardCorrection()])
+              return null
             }
-            this.researchGuardRetries++
-            this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [createResearchGuardCorrection()])
-            return null
           }
         }
         live.settle(
