@@ -24,6 +24,7 @@ import {
   WEB_FETCH_TIMEOUT_MESSAGE,
   WEB_FETCH_UNREACHABLE_PREFIX,
   formatFetchOutput,
+  isApiEndpointUrl,
   markPageRead,
 } from '../packages/web/tool-web/src/index.ts'
 import { hasSufficientContent } from '../packages/web/tool-web/src/fetch.ts'
@@ -423,6 +424,54 @@ test('a successful same-host read or cached serve clears a stale failed-host blo
   await failingAgain.execute({ url: cached.url }, exec(cacheOnly))
   const fresh = await failingAgain.execute({ url: 'https://dove.example/after-cache' }, exec(cacheOnly)) as WebFetchResult
   assert.equal(fresh.statusCode, 200)
+})
+
+test('API endpoint failures neither poison the host nor inherit its block', async () => {
+  const hits: string[] = []
+  const tool = captureFetchTool(async (request) => {
+    hits.push(request.url)
+    if (request.url === 'https://site.example/api/v1/list' || request.url.endsWith('/fail')) {
+      throw new WebError('timed out', 'WEB_FETCH_TIMEOUT')
+    }
+    return {
+      url: request.url,
+      statusCode: 200,
+      body: { kind: 'text', content: `BODY_${hits.length}${'丁'.repeat(400)}` },
+      truncated: false,
+    }
+  })
+  const exec = (agent: object): ToolRunContext => ({ agent, signal: new AbortController().signal }) as unknown as ToolRunContext
+  const agent = {}
+  await assert.rejects(
+    tool.execute({ url: 'https://site.example/api/v1/list' }, exec(agent)),
+    (error: unknown) => { assert.equal((error as Error).message, WEB_FETCH_TIMEOUT_MESSAGE); return true },
+  )
+  const page = await tool.execute({ url: 'https://site.example/page' }, exec(agent)) as WebFetchResult
+  assert.equal(page.statusCode, 200, 'an API failure must not poison the host for pages')
+  await assert.rejects(
+    tool.execute({ url: 'https://site.example/fail' }, exec(agent)),
+    (error: unknown) => { assert.equal((error as Error).message, WEB_FETCH_TIMEOUT_MESSAGE); return true },
+  )
+  await assert.rejects(tool.execute({ url: 'https://site.example/other' }, exec(agent)), (error: unknown) => {
+    assert.equal((error as Error).message, WEB_FETCH_HOST_RETRY_MESSAGE)
+    return true
+  })
+  const api = await tool.execute({ url: 'https://site.example/api/v2/detail' }, exec(agent)) as WebFetchResult
+  assert.equal(api.statusCode, 200, 'an API endpoint bypasses a page-failure host block')
+  assert.deepEqual(hits, [
+    'https://site.example/api/v1/list',
+    'https://site.example/page',
+    'https://site.example/fail',
+    'https://site.example/api/v2/detail',
+  ])
+})
+
+test('isApiEndpointUrl recognizes API paths and api hosts only', () => {
+  assert.equal(isApiEndpointUrl('https://www.zhihu.com/api/v4/members/x/answers'), true)
+  assert.equal(isApiEndpointUrl('https://api.github.com/repos/a/b'), true)
+  assert.equal(isApiEndpointUrl('https://www.zhihu.com/question/123'), false)
+  assert.equal(isApiEndpointUrl('https://www.zhihu.com/apiary-guide'), false)
+  assert.equal(isApiEndpointUrl('not a url'), false)
 })
 
 test('resolves relative image and link URLs against the fetched page URL', () => {

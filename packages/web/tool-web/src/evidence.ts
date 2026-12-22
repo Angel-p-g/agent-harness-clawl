@@ -12,7 +12,7 @@ import { truncateWithoutSplittingSurrogatePair } from '@dsh-mini/output-retentio
 import { WebError } from '@dsh-mini/web'
 import type { WebSearchSource } from '@dsh-mini/web'
 import type {} from '@dsh-mini/web'
-import { classifyFetchPage, fetchBodyVisibleText, fetchHostBlocked, hasSufficientContent, markFetchHostFailed, markPageRead, pageAlreadyRead } from './fetch.ts'
+import { classifyFetchPage, fetchBodyVisibleText, fetchHostBlocked, hasSufficientContent, isApiEndpointUrl, markFetchHostFailed, markPageRead, pageAlreadyRead } from './fetch.ts'
 import { parseSearchArgs } from './search.ts'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 
@@ -241,8 +241,10 @@ async function collectEvidence(
   for (let index = 0; index < sources.length; index += 1) {
     const outcome = settled[index]
     const code = outcome?.status === 'rejected' && outcome.reason instanceof WebError ? outcome.reason.code : undefined
-    if (code === 'WEB_FETCH_TIMEOUT' || code === 'WEB_FETCH_INSUFFICIENT_CONTENT' || code === 'WEB_REDIRECT_BLOCKED') {
-      markFetchHostFailed(agent, (sources[index] as WebSearchSource).url)
+    const url = (sources[index] as WebSearchSource).url
+    if ((code === 'WEB_FETCH_TIMEOUT' || code === 'WEB_FETCH_INSUFFICIENT_CONTENT' || code === 'WEB_REDIRECT_BLOCKED')
+      && !isApiEndpointUrl(url)) {
+      markFetchHostFailed(agent, url)
     }
   }
   const items: WebEvidenceItem[] = []

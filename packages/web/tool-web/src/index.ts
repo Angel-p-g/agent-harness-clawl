@@ -47,6 +47,7 @@ export {
   fetchCharLimit,
   fetchStartChar,
   formatFetchOutput,
+  isApiEndpointUrl,
   parseFetchArgs,
   presentFetchCall,
   presentFetchResult,
