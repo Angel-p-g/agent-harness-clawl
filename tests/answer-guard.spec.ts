@@ -13,10 +13,13 @@ import { defineTool } from '@dsh-mini/tools'
 import { bootProfile } from '../apps/cli/src/boot.ts'
 import {
   ANSWER_GUARD_MESSAGE,
+  INFERENCE_GUARD_MESSAGE,
   RESEARCH_GUARD_MESSAGE,
   createAnswerGuardCorrection,
+  createInferenceGuardCorrection,
   createResearchGuardCorrection,
   findDeferredAnswer,
+  findInferenceHedge,
   needsWebPageRead,
 } from '../packages/core/agent-loop/src/answer-guard.ts'
 import { isolateSessionDir } from './support/session-dir.ts'
@@ -123,6 +126,26 @@ test('research guard correction carries the exact order and its source', () => {
   assert.ok(text.includes('当前会话中没有成功读取这些链接的正文'))
   assert.equal(message.source.kind, 'research-guard')
   assert.match(RESEARCH_GUARD_MESSAGE, /不要仅凭搜索摘要引用页面/u)
+})
+
+test('inference guard recognizes the self-labeled hedge and nothing looser', () => {
+  assert.equal(findInferenceHedge('最高赞回答属于历史领域（推断（置信度：中））。'), '推断（置信度：中')
+  assert.equal(findInferenceHedge('所在地约为成都（推断（置信度:低））。'), '推断（置信度:低')
+  assert.equal(findInferenceHedge('据推断，他是一名历史学者。'), undefined)
+  assert.equal(findInferenceHedge('置信度：中'), undefined)
+  assert.equal(findInferenceHedge('代码里写着 `推断（置信度：中）` 但只是示例。'), undefined)
+})
+
+test('inference guard correction carries the exact order and its source', () => {
+  const message = createInferenceGuardCorrection()
+  const text = message.content
+    .filter(block => block.type === 'text')
+    .map(block => block.text)
+    .join('')
+  assert.ok(text.includes('请立刻再做一轮定向取证'))
+  assert.ok(text.includes('立即基于已读内容作答并保留推断标注'))
+  assert.equal(message.source.kind, 'inference-guard')
+  assert.match(INFERENCE_GUARD_MESSAGE, /按来源原词作答/u)
 })
 
 function textReply(text: string): string {
@@ -604,4 +627,65 @@ test('an unrepentant cited answer is admitted after the corrections run out', as
   const end = events.at(-1)
   assert.equal(end?.type, 'turn/end')
   assert.equal(end?.data.reason.kind, 'completed', 'the guard fails open instead of erroring the turn')
+})
+
+test('a hedged answer is bounced into one targeted evidence round, then admitted', async (t) => {
+  const model = await startFakeModel([
+    toolReply('web-search', JSON.stringify({ queries: ['alpha'] })),
+    textReply('最高赞回答属于历史领域（推断（置信度：中））。'),
+    textReply('最高赞回答属于历史领域（推断（置信度：中））。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t, (ctx) => {
+    ctx.tools.register(defineTool({
+      name: 'web-search',
+      description: 'fake web-search',
+      parameters: { queries: { type: 'array', required: true, items: { type: 'string' } } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'fake web result' }],
+        presentationMeta: () => ({ pageUrls: [] }),
+      },
+      execute: async () => ({ ok: true }),
+    }))
+  })
+
+  assert.equal(model.requests.length, 3, 'the hedged answer is bounced exactly once')
+  assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 1)
+  const corrections = events.filter(
+    (event): event is Extract<SessionEvent, { type: 'user/message' }> =>
+      event.type === 'user/message' && event.data.source.kind === 'inference-guard',
+  )
+  assert.equal(corrections.length, 1)
+  assert.match(assistantTexts(events).at(-1) ?? '', /推断（置信度：中）/u, 'the repeated hedge is admitted fail-open')
+
+  const end = events.at(-1)
+  assert.equal(end?.type, 'turn/end')
+  assert.equal(end?.data.reason.kind, 'completed')
+})
+
+test('a hedged answer with no web search behind it reaches the user directly', async (t) => {
+  const model = await startFakeModel([
+    textReply('附件中的骰子总数为 17（推断（置信度：低））。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t)
+
+  assert.equal(model.requests.length, 1, 'no search ran, so the hedge is not bounced')
+  assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 0)
+  assert.equal(events.filter(
+    (event): event is Extract<SessionEvent, { type: 'user/message' }> =>
+      event.type === 'user/message' && event.data.source.kind === 'inference-guard',
+  ).length, 0)
+  assert.match(assistantTexts(events).at(-1) ?? '', /推断（置信度：低）/u)
+
+  const end = events.at(-1)
+  assert.equal(end?.type, 'turn/end')
+  assert.equal(end?.data.reason.kind, 'completed')
 })

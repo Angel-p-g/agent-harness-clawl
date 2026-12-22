@@ -41,10 +41,13 @@ import type { Context } from '@dsh-mini/cordis'
 import {
   ANSWER_GUARD_EXHAUSTED_MESSAGE,
   MAX_ANSWER_GUARD_RETRIES,
+  MAX_INFERENCE_GUARD_RETRIES,
   MAX_RESEARCH_GUARD_RETRIES,
   createAnswerGuardCorrection,
+  createInferenceGuardCorrection,
   createResearchGuardCorrection,
   findDeferredAnswer,
+  findInferenceHedge,
   needsWebPageRead,
   normalizeResearchUrl,
 } from './answer-guard.ts'
@@ -160,6 +163,7 @@ export class ReactLoopAgent implements Agent {
   private answerGuardToolsUsed = false
   /** Page-read corrections already injected in the current turn. */
   private researchGuardRetries = 0
+  private inferenceGuardRetries = 0
   private webSearchSucceeded = false
   private readonly webReadUrls = new Set<string>()
   private readonly webFailedUrls = new Set<string>()
@@ -374,6 +378,7 @@ export class ReactLoopAgent implements Agent {
     this.answerGuardRetries = 0
     this.answerGuardToolsUsed = false
     this.researchGuardRetries = 0
+    this.inferenceGuardRetries = 0
     this.webSearchSucceeded = false
     let turnEnds: TurnEndReason | null = null
     let target: InboxTarget = 'next-turn'
@@ -643,6 +648,22 @@ export class ReactLoopAgent implements Agent {
               )
               this.researchGuardRetries++
               this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [createResearchGuardCorrection()])
+              return null
+            }
+          }
+          // The hedge label is the model's own admission that the sources it
+          // read never contained the asked field. Bounce once for a targeted
+          // evidence round; a repeated hedge is admitted fail-open — some
+          // fields genuinely are unreachable, and the label keeps the answer
+          // honest about that.
+          if (this.webSearchSucceeded && findInferenceHedge(answerText) !== undefined) {
+            if (this.inferenceGuardRetries < MAX_INFERENCE_GUARD_RETRIES) {
+              live.settle(
+                'assistant/attempt',
+                () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
+              )
+              this.inferenceGuardRetries++
+              this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [createInferenceGuardCorrection()])
               return null
             }
           }

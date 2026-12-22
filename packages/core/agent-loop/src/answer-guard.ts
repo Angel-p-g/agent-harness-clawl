@@ -14,6 +14,8 @@ declare module '@dsh-mini/llm' {
     'answer-guard': { kind: 'answer-guard' } & ContextFormed
     /** Runtime correction injected after a cited answer arrived without reading a page. */
     'research-guard': { kind: 'research-guard' } & ContextFormed
+    /** Runtime correction injected after a hedged answer arrived without a targeted evidence round. */
+    'inference-guard': { kind: 'inference-guard' } & ContextFormed
   }
 }
 
@@ -22,6 +24,9 @@ export const MAX_ANSWER_GUARD_RETRIES = 2
 
 /** Page-read corrections allowed per turn before the answer is refused. */
 export const MAX_RESEARCH_GUARD_RETRIES = 2
+
+/** Evidence-round corrections allowed per turn before a hedged answer is admitted. */
+export const MAX_INFERENCE_GUARD_RETRIES = 1
 
 /** Turn failure reported when the model keeps deferring after every correction. */
 export const ANSWER_GUARD_EXHAUSTED_MESSAGE = '模型多次只给出“建议调用/需要进一步验证”之类的回答，却没有实际执行工具调用；已停止本轮，请重试或更换模型。'
@@ -34,6 +39,18 @@ export const RESEARCH_GUARD_MESSAGE = '【系统规则提醒，不是用户的�
 
 /** The one honest disclosure the prompt explicitly sanctions after failed fetches. */
 const SANCTIONED_DISCLOSURE = '由于网站限制，无法获取该网页正文'
+
+/**
+ * The self-label the prompt sanctions for under-evidenced answers (“推断
+ * （置信度：中）”). A final answer carrying it is the model's own admission
+ * that the sources it read never contained the asked field — exactly the
+ * laziness of answering from snippets, titles, and bios instead of one more
+ * targeted evidence round.
+ */
+const INFERENCE_HEDGE_PATTERN = /推断[（(]置信度[:：]?\s*[中低]/u
+
+/** Exact instruction sent back when a hedged answer arrives without a final evidence round. */
+export const INFERENCE_GUARD_MESSAGE = '【系统规则提醒，不是用户的发言，用户没有回复你】你把带“推断”标注的回答当成了最终答案，但已读来源并没有直接给出题干所求的字段或数值。请立刻再做一轮定向取证：用「对象名 + 所求字段」类检索词换角度检索，从第三方统计页、资料页或条目详情页读取正文，再按来源原词作答。若联网工具已被禁止或新来源确实读不到，立即基于已读内容作答并保留推断标注与未核实字段说明。不要把这提醒当成用户反馈来回应或道歉。'
 
 const CODE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]*`)/gu
 
@@ -146,6 +163,33 @@ export function normalizeResearchUrl(raw: string): string {
   } catch {
     return trimmed
   }
+}
+
+/**
+ * Find the self-labeled low-confidence hedge in an answer, if any.
+ *
+ * @param text - visible assistant answer text.
+ * @returns the matched hedge phrase, or undefined.
+ */
+export function findInferenceHedge(text: string): string | undefined {
+  return INFERENCE_HEDGE_PATTERN.exec(proseOnly(text))?.[0]
+}
+
+/**
+ * Build the user-role correction that reopens the step with an explicit order
+ * to run one more targeted evidence round before a hedged answer is admitted.
+ *
+ * @returns the durable inbox message.
+ */
+export function createInferenceGuardCorrection(): UserMessage {
+  return createUserMessage({
+    content: [{ type: 'text', text: INFERENCE_GUARD_MESSAGE }],
+    source: {
+      kind: 'inference-guard',
+      form: 'notice',
+      summary: boundContextSummary('模型以推断标注收尾，已要求其先补一轮定向取证'),
+    },
+  })
 }
 
 /**

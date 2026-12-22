@@ -112,6 +112,14 @@ turn/start
   └─ turn/end
 ```
 
+Turn 内的**回答守卫**（`answer-guard.ts`）在 `assistant/message` 落盘前检查结束性回答，命中即把回答降级为 `assistant/attempt` 并向 inbox 注入一条纠偏 user message，让同一 turn 内继续行动：
+
+1. **answer-guard**：回答只是建议/计划/失败报告而没有执行任何工具时，要求立刻执行提到的调用（重试上限 2）。
+2. **research-guard**：搜索已成功但回答引用了未读取正文的 URL 时，要求先用 `web-evidence`/`web-fetch` 取证（重试上限 2）。
+3. **inference-guard**：回答自带“推断（置信度：中/低）”标注且本轮搜索已成功时，这是模型自认已读来源没有所求字段——要求先补一轮定向取证（换角度检索、第三方统计页/资料页/条目详情页），补完仍缺才放行带标注的回答；放行是 fail-open，不终止 turn（重试上限 1）。
+
+三个守卫的重试计数都在 `turn/start` 重置。
+
 ## 5. Session log 与历史推导
 
 session log 是模型上下文的唯一来源：
