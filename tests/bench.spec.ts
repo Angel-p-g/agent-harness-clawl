@@ -36,6 +36,8 @@ test('the bench preamble carries answer-contract and failure-routing rules', () 
   assert.match(BENCH_MODE_PREAMBLE, /视觉读数最多两次/u)
   assert.match(BENCH_MODE_PREAMBLE, /vidiq\.com\/youtube-stats\/channel/u)
   assert.match(BENCH_MODE_PREAMBLE, /论文作者、榜单名次类字段以期刊页/u)
+  assert.match(BENCH_MODE_PREAMBLE, /最终答案等于清单条数/u)
+  assert.match(BENCH_MODE_PREAMBLE, /账号唯一标识（抖音号、微博 uid、频道 handle）并入检索词/u)
   assert.doesNotMatch(BENCH_MODE_PREAMBLE, /检索预算充足/u)
 })
 
