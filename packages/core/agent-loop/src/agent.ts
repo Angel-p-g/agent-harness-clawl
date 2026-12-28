@@ -635,7 +635,7 @@ export class ReactLoopAgent implements Agent {
             searchSucceeded: this.webSearchSucceeded,
             readUrls: this.webReadUrls,
             failedUrls: this.webFailedUrls,
-          })) {
+          }) && !this.evidenceWindowClosed()) {
             // Fail open at the retry limit: the guard's residual failure mode
             // is sources that are permanently unreadable (login walls,
             // anti-crawler blocks). The hedged answer in hand is then the
@@ -656,7 +656,7 @@ export class ReactLoopAgent implements Agent {
           // evidence round; a repeated hedge is admitted fail-open — some
           // fields genuinely are unreachable, and the label keeps the answer
           // honest about that.
-          if (this.webSearchSucceeded && findInferenceHedge(answerText) !== undefined) {
+          if (this.webSearchSucceeded && findInferenceHedge(answerText) !== undefined && !this.evidenceWindowClosed()) {
             if (this.inferenceGuardRetries < MAX_INFERENCE_GUARD_RETRIES) {
               live.settle(
                 'assistant/attempt',
@@ -712,8 +712,18 @@ export class ReactLoopAgent implements Agent {
     }
   }
 
-  /** Record which web URLs the session actually read or failed to read, for the research guard. */
-  private recordWebProgress(
+  /**
+   * Whether the caller's wrap-up window has closed. Past this instant the web
+   * tools reject new calls, so a guard bounce cannot gather the evidence it
+   * demands — it would only burn a round and give the model a chance to
+   * rewrite an already-finalized answer.
+   */
+  private evidenceWindowClosed(): boolean {
+    const wrapupAtMs = this.loopCtx.agentLoop.config.webWrapupAtMs
+    return wrapupAtMs !== undefined && Date.now() >= wrapupAtMs
+  }
+
+  /** Record which web URLs the session actually read or failed to read, for the research guard. */  private recordWebProgress(
     calls: readonly { readonly id: string; readonly name: string; readonly arguments: string }[],
     results: readonly { readonly callId: string; readonly result: { readonly isError: boolean; readonly meta?: unknown } }[],
   ): void {

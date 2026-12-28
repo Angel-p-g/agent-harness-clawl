@@ -118,7 +118,7 @@ Turn 内的**回答守卫**（`answer-guard.ts`）在 `assistant/message` 落盘
 2. **research-guard**：搜索已成功但回答引用了未读取正文的 URL 时，要求先用 `web-evidence`/`web-fetch` 取证（重试上限 2）。
 3. **inference-guard**：回答自带“推断（置信度：中/低）”标注且本轮搜索已成功时，这是模型自认已读来源没有所求字段——要求先补一轮定向取证（换角度检索、第三方统计页/资料页/条目详情页），补完仍缺才放行带标注的回答；放行是 fail-open，不终止 turn（重试上限 1）。
 
-三个守卫的重试计数都在 `turn/start` 重置。
+三个守卫的重试计数都在 `turn/start` 重置。research-guard 与 inference-guard 是**证据类守卫**：调用方通过 agent-loop 配置的 `webWrapupAtMs`（绝对时刻）声明收尾窗口后，过了该时刻新证据在物理上不可得，这两个守卫直接放行当前回答，不再弹回一轮注定空手的取证。answer-guard 不受该时刻约束——它的纠偏指令本身就是“立刻作答”，与收尾方向一致。
 
 ## 5. Session log 与历史推导
 

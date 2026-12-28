@@ -108,7 +108,7 @@ export const BENCH_MODE_PREAMBLE = [
   '抓取失败先归类再换路径：登录墙/验证码、反爬或拒绝访问、空壳页/动态渲染、超时、额度受限、页面可达但缺所需字段、附件无法辨认，分别改用其他公开来源、换检索维度或基于已读内容作答；不要重试同一失败页面或同域名其他页面，也不要借道镜像站或存档站绕路，无法绕过登录墙或权限限制时如实说明“被登录墙拦截”。',
   '带时点限定的统计：先判断手头数据对应哪个时点；实时值与目标时点不一致时，回溯该时点的历史记录或存档数据；确实无法回溯时明确指出口径偏差，不得把实时值表述为符合题干时点。',
   '判“信息缺失”前：已换过至少 2 组关键词、读过页面正文，且对人物/机构补查其公开主页、采访、履历、背景资料等渠道交叉核实；多渠道均无可靠来源才可判定缺失。',
-  '第三方百科等来源只能作参考，与平台主页实时字段冲突时优先平台实测字段并说明差异；结论必须基于实际读到的页面正文，搜索摘要只能作为线索，引用时必须标明”仅摘要、未经正文核实”。',
+  '第三方百科等来源只能作参考，与平台主页实时字段冲突时优先平台实测字段并说明差异；结论必须基于实际读到的页面正文，搜索摘要只能作为线索，引用时必须标明“仅摘要、未经正文核实”。',
 ].join('')
 
 /**
@@ -271,7 +271,7 @@ interface TraceRecord {
 }
 
 /** Build the patch that points the `openai` Chat Completions route at the runner's gateway. */
-function benchPatch(options: BenchOptions): string {
+export function benchPatch(options: BenchOptions, wrapupAtMs: number): string {
   const patch = [{
     id: 'llm-openai',
     config: {
@@ -287,9 +287,11 @@ function benchPatch(options: BenchOptions): string {
     // counts every re-sent cached token. Past the budget the request view
     // stubs the oldest tool results (URLs kept) until it fits 70%; the log
     // itself is untouched. The row replaces the profile row wholesale, so
-    // maxParallelToolCalls is restated here.
+    // maxParallelToolCalls is restated here. webWrapupAtMs marks the moment
+    // the web-call guard starts rejecting, so evidence-seeking guards stop
+    // bouncing answers they can no longer back with new evidence.
     id: 'agent-loop',
-    config: { maxParallelToolCalls: 8, historyCharBudget: 80_000 },
+    config: { maxParallelToolCalls: 8, historyCharBudget: 80_000, webWrapupAtMs: wrapupAtMs + WRAPUP_AFTER_MS },
   }, {
     // Cloud extraction goes first: the runner's HTTPS inspection has aborted
     // tasks when the agent connected directly to some target hosts (file
@@ -431,7 +433,7 @@ export async function runBench(options: BenchOptions): Promise<number> {
 
   const patchDir = await mkdtemp(path.join(tmpdir(), 'dsh-bench-'))
   const patchFile = path.join(patchDir, 'bench.cordis.yml')
-  await writeFile(patchFile, benchPatch(options), 'utf8')
+  await writeFile(patchFile, benchPatch(options, start), 'utf8')
 
   let booted: Awaited<ReturnType<typeof bootProfile>> | undefined
   try {

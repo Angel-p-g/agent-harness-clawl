@@ -261,6 +261,13 @@ export interface Config {
    * compaction and sends the full derived history.
    */
   historyCharBudget?: number
+  /**
+   * Absolute epoch-ms instant after which the caller's wrap-up window has
+   * closed: no new web evidence can arrive, so the evidence-seeking guards
+   * admit the current answer instead of bouncing an impossible round.
+   * Omission keeps the guards unconditional.
+   */
+  webWrapupAtMs?: number
   /** Agents created or resumed at plugin startup; a resumed agent records its configured route as the Session's model selection. */
   agents: (AgentOptions & {
     /** Stable config label used in logs and as the fresh combined-id prefix. */
@@ -297,9 +304,10 @@ export class AgentLoop extends Service implements AgentFactory {
   static inject = ['agents', 'sessions', 'llm', 'tools', 'systemPrompt', 'sessionProjections']
 
   /** Runtime schema for declarative agents. */
-  static Config: z<{ agents?: Config['agents']; maxParallelToolCalls?: number; historyCharBudget?: number }, Config> = z.object({
+  static Config: z<{ agents?: Config['agents']; maxParallelToolCalls?: number; historyCharBudget?: number; webWrapupAtMs?: number }, Config> = z.object({
     maxParallelToolCalls: z.number().step(1).min(1).default(DEFAULT_MAX_PARALLEL_TOOL_CALLS).volatile(),
     historyCharBudget: z.number().step(1).min(1),
+    webWrapupAtMs: z.number().step(1).min(1),
     agents: z.array(z.object({
       id: z.string().required(),
       sessionId: z.string().min(1),
@@ -310,7 +318,7 @@ export class AgentLoop extends Service implements AgentFactory {
       cwd: z.string(),
       resumeSessionId: z.string(),
     })).default([]),
-  }) as z<{ agents?: Config['agents']; maxParallelToolCalls?: number }, Config>
+  }) as z<{ agents?: Config['agents']; maxParallelToolCalls?: number; historyCharBudget?: number; webWrapupAtMs?: number }, Config>
 
   /** Validated configuration owned by the agent-loop service. */
   readonly config: Config
@@ -327,6 +335,7 @@ export class AgentLoop extends Service implements AgentFactory {
       agents: applyLauncherIdentities(config.agents, ctx.get(CONFIGURED_AGENT_IDENTITIES_KEY)),
       maxParallelToolCalls: config.maxParallelToolCalls,
       ...config.historyCharBudget === undefined ? {} : { historyCharBudget: config.historyCharBudget },
+      ...config.webWrapupAtMs === undefined ? {} : { webWrapupAtMs: config.webWrapupAtMs },
     }
     validateConfiguredAgents(this.config.agents)
     this.ownership = new FactoryOwnership(ctx.fiber)

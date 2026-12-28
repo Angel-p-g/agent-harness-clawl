@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { BENCH_MODE_PREAMBLE, WEB_CALL_BUDGET, WRAPUP_AFTER_MS, attachmentToolDenial, collectOutputs, parseBenchArgs, redact, snapshotTree, webToolCountsAgainstBudget, webToolGuardMessage } from '../apps/cli/src/bench.ts'
+import { BENCH_MODE_PREAMBLE, WEB_CALL_BUDGET, WRAPUP_AFTER_MS, attachmentToolDenial, benchPatch, collectOutputs, parseBenchArgs, redact, snapshotTree, webToolCountsAgainstBudget, webToolGuardMessage } from '../apps/cli/src/bench.ts'
 import { attachmentImageUrls } from '../apps/cli/src/attachment-ocr.ts'
 
 const projectRoot = resolve(import.meta.dirname, '..')
@@ -57,6 +57,15 @@ test('the bench preamble carries answer-contract and failure-routing rules', () 
   assert.match(BENCH_MODE_PREAMBLE, /不要由外文或拼音自行转写/u)
   assert.doesNotMatch(BENCH_MODE_PREAMBLE, /vidiq|playboard|noxinfluencer|抖音号|DOI/u)
   assert.doesNotMatch(BENCH_MODE_PREAMBLE, /检索预算充足/u)
+})
+
+test('the bench patch carries the agent-loop wrap-up instant aligned with the web-call guard', () => {
+  const options = { baseurl: 'http://127.0.0.1:1/v1', key: 'k', prompt: 'q', model: 'm' } as const
+  const wrapupAtMs = 1_000_000
+  const patch = benchPatch({ ...options }, wrapupAtMs)
+  const expected = `"webWrapupAtMs":${wrapupAtMs + WRAPUP_AFTER_MS}`
+  assert.ok(patch.includes(expected), `missing "${expected}" in patch:\n${patch}`)
+  assert.ok(patch.includes('"historyCharBudget":80000'), 'the agent-loop row must restate the profile fields it replaces')
 })
 
 test('cached start_char continuations do not consume the web-call budget', () => {

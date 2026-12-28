@@ -209,7 +209,7 @@ async function startFakeModel(replies: readonly string[]): Promise<FakeModel> {
   }
 }
 
-async function runTurn(port: number, t: test.TestContext, setup?: (ctx: Context) => void): Promise<SessionEvent[]> {
+async function runTurn(port: number, t: test.TestContext, setup?: (ctx: Context) => void, extraPatch?: string): Promise<SessionEvent[]> {
   const restoreSessions = isolateSessionDir()
   const patchDir = await mkdtemp(join(tmpdir(), 'dsh-answer-guard-'))
   const patchFile = join(patchDir, 'cordis.patch.yml')
@@ -236,6 +236,7 @@ async function runTurn(port: number, t: test.TestContext, setup?: (ctx: Context)
     '    evidence: false',
     '    browser: false',
     '',
+    ...(extraPatch === undefined ? [] : [extraPatch, '']),
   ].join('\n'))
 
   const previousZhipu = process.env.ZHIPU_API_KEY
@@ -684,6 +685,48 @@ test('a hedged answer with no web search behind it reaches the user directly', a
       event.type === 'user/message' && event.data.source.kind === 'inference-guard',
   ).length, 0)
   assert.match(assistantTexts(events).at(-1) ?? '', /推断（置信度：低）/u)
+
+  const end = events.at(-1)
+  assert.equal(end?.type, 'turn/end')
+  assert.equal(end?.data.reason.kind, 'completed')
+})
+
+test('a hedged answer after the wrap-up instant is admitted without an evidence round', async (t) => {
+  const model = await startFakeModel([
+    toolReply('web-search', JSON.stringify({ queries: ['alpha'] })),
+    textReply('最高赞回答属于历史领域（推断（置信度：中））。'),
+  ])
+  t.after(() => model.close())
+
+  const events = await runTurn(model.port, t, (ctx) => {
+    ctx.tools.register(defineTool({
+      name: 'web-search',
+      description: 'fake web-search',
+      parameters: { queries: { type: 'array', required: true, items: { type: 'string' } } },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean', required: true } },
+        },
+        render: () => [{ type: 'text', text: 'fake web result' }],
+        presentationMeta: () => ({ pageUrls: [] }),
+      },
+      execute: async () => ({ ok: true }),
+    }))
+  }, [
+    '- id: agent-loop',
+    '  config:',
+    `    webWrapupAtMs: ${Date.now() - 1000}`,
+  ].join('\n'))
+
+  assert.equal(model.requests.length, 2, 'the wrap-up instant closes the evidence window: no bounce')
+  assert.equal(events.filter(event => event.type === 'assistant/attempt').length, 0)
+  assert.equal(events.filter(
+    (event): event is Extract<SessionEvent, { type: 'user/message' }> =>
+      event.type === 'user/message' && event.data.source.kind === 'inference-guard',
+  ).length, 0)
+  assert.match(assistantTexts(events).at(-1) ?? '', /推断（置信度：中）/u)
 
   const end = events.at(-1)
   assert.equal(end?.type, 'turn/end')
