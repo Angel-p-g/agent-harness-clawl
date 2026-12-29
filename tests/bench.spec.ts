@@ -69,7 +69,7 @@ test('the bench patch carries the agent-loop wrap-up instant aligned with the we
   const patch = benchPatch({ ...options }, wrapupAtMs)
   const expected = `"webWrapupAtMs":${wrapupAtMs + WRAPUP_AFTER_MS}`
   assert.ok(patch.includes(expected), `missing "${expected}" in patch:\n${patch}`)
-  assert.ok(patch.includes('"historyCharBudget":80000'), 'the agent-loop row must restate the profile fields it replaces')
+  assert.ok(patch.includes('"historyCharBudget":100000'), 'the agent-loop row must restate the profile fields it replaces')
 })
 
 test('cached start_char continuations do not consume the web-call budget', () => {

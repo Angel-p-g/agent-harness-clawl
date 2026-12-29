@@ -103,8 +103,14 @@ turndown.addRule('tableRowWithoutSpanExpansion', {
  */
 export const WEB_FETCH_DEFAULT_MAX_CHARS = 4000
 
-/** Hard per-call ceiling the model may request through `max_chars`. */
-export const WEB_FETCH_MAX_CHARS = 6000
+/**
+ * Hard per-call ceiling the model may request through `max_chars`. Sized for
+ * bulk-table tasks (per-season episode lists, year-by-year statistical
+ * tables) whose relevant section sits tens of thousands of characters into a
+ * page: at a few thousand chars per fetch, the round trips alone exhaust the
+ * task deadline before the table body is ever reached.
+ */
+export const WEB_FETCH_MAX_CHARS = 20_000
 
 /** Smallest accepted per-call content request. */
 const WEB_FETCH_MIN_MAX_CHARS = 500
