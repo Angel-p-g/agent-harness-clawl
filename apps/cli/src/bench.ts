@@ -254,6 +254,34 @@ function textOf(message: AssistantMessage | UserMessage): string {
     .join('\n')).text
 }
 
+function reasoningOf(message: AssistantMessage | UserMessage): string {
+  return message.content
+    .map(block => block.type === 'reasoning' ? block.text : '')
+    .filter(text => text.length > 0)
+    .join('\n')
+}
+
+/**
+ * Pick the submitted answer from what the model produced, so the platform
+ * never receives an empty string. A max-tokens cut (a thinking model burning
+ * its budget before any text block) or a reasoning-only final message yields
+ * empty text blocks; the reasoning text is the model's own last content and
+ * usually carries the answer table or candidate. `runError` with nothing
+ * readable still throws: a crashed session should be redone, not accepted
+ * with a blank.
+ */
+export function selectBenchAnswer(
+  replies: readonly string[],
+  reasonings: readonly string[],
+  runError: unknown,
+): string {
+  const answer = [...replies].reverse().find(reply => reply.trim().length > 0)?.trim()
+    ?? [...reasonings].reverse().find(text => text.trim().length > 0)?.trim()
+    ?? ''
+  if (answer.length === 0 && runError !== undefined) throw runError
+  return answer.length === 0 ? '未能得出答案' : answer
+}
+
 function toolResultText(message: ToolResultMessage): string {
   return message.content
     .map(block => block.type === 'text' ? block.text : '')
@@ -514,6 +542,7 @@ export async function runBench(options: BenchOptions): Promise<number> {
     const pending = new Map<string, TraceRecord>()
     let failure: unknown
     const replies: string[] = []
+    const reasonings: string[] = []
     let tokensIn = 0
     let tokensOut = 0
     let cacheRead = 0
@@ -527,12 +556,14 @@ export async function runBench(options: BenchOptions): Promise<number> {
           return
         case 'assistant/message': {
           const content = textOf(event.data.message)
+          const reasoning = reasoningOf(event.data.message)
           if (event.data.usage !== undefined) {
             tokensIn += event.data.usage.inputTokens
             tokensOut += event.data.usage.outputTokens
             cacheRead += event.data.usage.cacheReadTokens ?? 0
           }
           replies.push(content)
+          if (reasoning.trim().length > 0) reasonings.push(reasoning)
           push({ role: 'assistant', content })
           return
         }
@@ -626,13 +657,11 @@ export async function runBench(options: BenchOptions): Promise<number> {
       await handle.dispose()
     }
 
-    const answer = redact(
-      [...replies].reverse().find(reply => reply.trim().length > 0)?.trim() ?? '',
-      key,
-    )
-    // A guard abort or a deadline cancel can end the turn without a clean
-    // idle; keep the last answer the model produced instead of losing the task.
-    if (answer.length === 0 && runError !== undefined) throw runError
+    const answer = redact(selectBenchAnswer(replies, reasonings, runError), key)
+    // The reasoning fallback keeps the task submittable; note it for diagnosis.
+    if (replies.every(reply => reply.trim().length === 0) && reasonings.some(text => text.trim().length > 0)) {
+      process.stderr.write('dsh-mini bench: final message carried no text block; submitted reasoning text as the answer\n')
+    }
     if (runError !== undefined) {
       const message = redact(runError instanceof Error ? runError.message : String(runError), key)
       process.stderr.write(`dsh-mini bench: recovered from ${message}\n`)

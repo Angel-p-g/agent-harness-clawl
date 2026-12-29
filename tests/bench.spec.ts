@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { BENCH_MODE_PREAMBLE, WEB_CALL_BUDGET, WRAPUP_AFTER_MS, attachmentToolDenial, benchPatch, collectOutputs, parseBenchArgs, redact, snapshotTree, webToolCountsAgainstBudget, webToolGuardMessage } from '../apps/cli/src/bench.ts'
+import { BENCH_MODE_PREAMBLE, WEB_CALL_BUDGET, WRAPUP_AFTER_MS, attachmentToolDenial, benchPatch, collectOutputs, parseBenchArgs, redact, selectBenchAnswer, snapshotTree, webToolCountsAgainstBudget, webToolGuardMessage } from '../apps/cli/src/bench.ts'
 import { attachmentImageUrls } from '../apps/cli/src/attachment-ocr.ts'
 
 const projectRoot = resolve(import.meta.dirname, '..')
@@ -181,6 +181,14 @@ function runNode(args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): 
     child.once('close', code => resolveRun({ code: code ?? -1, stdout, stderr }))
   })
 }
+
+test('selectBenchAnswer never lets the platform receive a blank answer', () => {
+  assert.equal(selectBenchAnswer(['', '42'], [], undefined), '42')
+  assert.equal(selectBenchAnswer(['首个回答'], ['后被截断'], undefined), '首个回答')
+  assert.equal(selectBenchAnswer(['', '  '], ['草稿：答案是 42'], undefined), '草稿：答案是 42')
+  assert.equal(selectBenchAnswer(['', ' '], ['', '  '], undefined), '未能得出答案')
+  assert.throws(() => selectBenchAnswer([], [], new Error('boom')), /boom/u)
+})
 
 test('the bench entry completes one prompt and emits a tagged, credential-free result', async (t) => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-bench-home-'))
