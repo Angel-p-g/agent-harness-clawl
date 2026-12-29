@@ -38,9 +38,18 @@ test('the bench preamble carries answer-contract and failure-routing rules', () 
   assert.match(BENCH_MODE_PREAMBLE, /不要默默取多数或丢弃候选/u)
   assert.match(BENCH_MODE_PREAMBLE, /题干求证的内容本身是图像/u)
   assert.match(BENCH_MODE_PREAMBLE, /用 web-image 读取目标图片本身/u)
+  assert.match(BENCH_MODE_PREAMBLE, /同时检索备用图源/u)
+  assert.match(BENCH_MODE_PREAMBLE, /不要串行等待一张大图耗尽取证窗口/u)
   assert.match(BENCH_MODE_PREAMBLE, /先找把全部行汇总在一张页面/u)
   assert.match(BENCH_MODE_PREAMBLE, /按 \| 分列逐行解析/u)
   assert.match(BENCH_MODE_PREAMBLE, /绝不要整表放弃或只交出前几行/u)
+  assert.match(BENCH_MODE_PREAMBLE, /先保住行再补列/u)
+  assert.match(BENCH_MODE_PREAMBLE, /换一个含该列的来源/u)
+  assert.match(BENCH_MODE_PREAMBLE, /统计门户的默认页面只有全国或汇总数值/u)
+  assert.match(BENCH_MODE_PREAMBLE, /不要拿汇总值静默顶替/u)
+  assert.match(BENCH_MODE_PREAMBLE, /先检索最独特、最可检索的那个子条件/u)
+  assert.match(BENCH_MODE_PREAMBLE, /不要先凭单一条件定下候选再为它凑证/u)
+  assert.match(BENCH_MODE_PREAMBLE, /先补一轮消歧检索/u)
   assert.match(BENCH_MODE_PREAMBLE, /指标 \+ 排行\/统计/u)
   assert.match(BENCH_MODE_PREAMBLE, /不要把默认排序列表页里可见的最大值当作全局最高/u)
   assert.match(BENCH_MODE_PREAMBLE, /一个统计站查不到就换其他统计站/u)
@@ -112,6 +121,11 @@ test('attachmentToolDenial blocks web tools from re-reading attachment image URL
   assert.match(
     attachmentToolDenial('web-image', { url: 'https://host/a.png?ticket=x' }, attachments) ?? '',
     /任务附件图片/u,
+  )
+  assert.match(
+    attachmentToolDenial('web-image', { url: 'https://host/a.png?ticket=x' }, attachments) ?? '',
+    /attachment-vision/u,
+    'the denial redirects to the always-registered vision tool',
   )
   assert.equal(attachmentToolDenial('web-image', { url: 'https://host/b.png' }, attachments), undefined)
   assert.equal(attachmentToolDenial('web-search', { queries: ['x'] }, attachments), undefined)

@@ -94,9 +94,10 @@ export const BENCH_MODE_PREAMBLE = [
   '要"最高/最热门/排行"这类需要按指标排序的数据，而目标列表页只按最新排序时，不要分页翻找，也不要把默认排序列表页里可见的最大值当作全局最高——真正的最高值常是不在默认排序靠前位置的旧片；改用「<站点或账号名> + 指标 + 排行/统计」类检索词从第三方数据页获取排序结果，一个统计站查不到就换其他统计站或用站内按指标排序的搜索再试。排序列表与统计页通常只有标题和指标值：要作答条目的类别/领域等字段时，再打开第一名条目的详情页（或用其标题检索详情），以简介、分类标签或系列说明里的原词作答，不要只凭标题推断——凭标题给出的类别粒度常偏宽或偏移。',
   '问某人"最高赞/最热/代表作"这类指向具体作品的单项数据时，该人的简介自述只反映兴趣画像，不能当作答案来源；须定位具体作品并核对其指标值——主站被拦截时改用「人名 + 作品类型 + 高赞/热门/代表作」类检索词，从第三方汇总页或搜出的具体作品页逐条核对指标取最大值，不要由简介或账号定位推断作答。',
   'web-image 拿不准哪张图时，可传入页面 URL 与 page=true 列出候选图片链接再读最相关的一张，不要把图注猜成图表数据。',
-  '题干求证的内容本身是图像（骨架、浮雕、海报、徽章、照片细节）时，不要指望词条正文页的配图恰好是它：用「对象名 + 图像类型」类检索词专门定位图源页或图库（图库、纪念地官网、 Wikimedia 类共享资源页），再用 web-image 读取目标图片本身作答。',
+  '题干求证的内容本身是图像（骨架、浮雕、海报、徽章、照片细节）时，不要指望词条正文页的配图恰好是它：用「对象名 + 图像类型」类检索词专门定位图源页或图库（图库、纪念地官网、 Wikimedia 类共享资源页），再用 web-image 读取目标图片本身作答。找到候选图源后，同一批并行读取最相关的图片并同时检索备用图源（同主题的图库共享页、词条内的其他图片、同一图的缩略图变体）；某张图下载慢或失败时立即换备用图源，不要串行等待一张大图耗尽取证窗口。',
   '折线图、柱状图或榜单图的数值比较题：视觉读数只是估读，优先找生成该图的数据源（配套 notebook、数据文件、正文或附录中的数值表），拿到数值表就以数值为准；只有图像时，多次读数在同一个数据点上矛盾、或某候选只出现于部分读数时，把该点单独列出并结合相邻点走势核对，不要默默取多数或丢弃候选；两线过于接近、读数差小于一格网格的点按"无法可靠区分"披露。',
-  '要求输出表格或长清单（逐年、逐季、逐期数据）时，先找把全部行汇总在一张页面或一份文件里的来源（百科列表页、统计年鉴在线版、官方汇编报道），对这类长页面单次读取就传大的 max_chars 并用 start_char=<偏移> 连续读完整页再按页填表，减少往返；逐行、逐年单独检索每个单元格会耗尽检索预算，只允许为汇总页确实缺失的少数单元格单独补查。百科页正文只渲染出部分表格时，改抓同一标题的原始 wikitext（URL 加 action=raw）或站内 api.php 的 parse 接口：其中 {| 开头的表格按 | 分列逐行解析，与 [[链接|显示名]] 等标记并存，是可读数据，不要因标记噪音判为"未读到"。体量大到读不完时优先保证行覆盖：已读部分填满，未读单元格标"-"或"/"，绝不要整表放弃或只交出前几行。',
+  '要求输出表格或长清单（逐年、逐季、逐期数据）时，先找把全部行汇总在一张页面或一份文件里的来源（百科列表页、统计年鉴在线版、官方汇编报道），对这类长页面单次读取就传大的 max_chars 并用 start_char=<偏移> 连续读完整页再按页填表，减少往返；逐行、逐年单独检索每个单元格会耗尽检索预算，只允许为汇总页确实缺失的少数单元格单独补查。百科页正文只渲染出部分表格时，改抓同一标题的原始 wikitext（URL 加 action=raw）或站内 api.php 的 parse 接口：其中 {| 开头的表格按 | 分列逐行解析，与 [[链接|显示名]] 等标记并存，是可读数据，不要因标记噪音判为"未读到"。体量大到读不完时优先保证行覆盖：已读部分填满，未读单元格标"-"或"/"，绝不要整表放弃或只交出前几行。名录型表格先保住行再补列：交付全部已确认的行、缺的列标"-"，不要为等缺列数据而丢行；某列在当前来源中根本不存在时，换一个含该列的来源（如获奖列表页、参数页、官方案例页）补列，不要整列留空。',
+  '统计门户的默认页面只有全国或汇总数值时，优先构造分维视图再取数：找页面自定义查询或地区选择器对应的 URL 参数、同站的 CSV/JSON 数据端点（把页面地址换成数据下载地址），或换用下级统计机构、统计年鉴类来源；不要拿汇总值静默顶替题目要求的分项数值。',
   '跨页计数题：按页顺序走完整日期区间，把每条的日期与标题收进一份清单，最终答案等于清单条数并复数一遍；页边界与置顶条目按日期判断归属，不要按页码位置或"每页 N 条"估算。',
   '统计"某单位发布/发文了多少条"时，来源栏目常是聚合流，混有【转发】【转载】或标注其他单位的条目：先按发布主体分组计数（该单位自发的与转发外单位的分开），最终答案给与题干措辞最匹配的一组，并用一句话注明口径（如"栏目共 N 条、该单位自行发布 M 条"）。',
   '已读正文缺题干所求字段时，从已读内容提取该对象的唯一标识符（数字 ID、注册名、编号）作为新检索词再查一轮：检索结果卡片与页面快照常带出正文未渲染的公开字段；仍缺时才判缺失。',
@@ -104,6 +105,7 @@ export const BENCH_MODE_PREAMBLE = [
   '找账号主页正文：优先从检索结果里挑目标账号的主页直链（形如 <平台域名>/user/<唯一标识>，移动端常为 /share/user/ 变体）直接抓取；结果里没有目标直链时换措辞再检索——账号全名（含表情符号）、「账号名 + 主页」、或把结果中已见到的主页路径样式并入检索词；平台站内搜索页通常需要登录、只返回壳页，不要用它定位主页。',
   '答案涉及人名、地名、机构名等专有名词的中文写法时，不要由外文或拼音自行转写，用「该对象原名 + 中文名」类检索词回查中文原始出处（官网、中文媒体、署名页面）核对每个汉字；查不到中文出处才按通行译名作答并标注推断。',
   '作答前先把题干拆清：问的是哪个对象、哪个字段、什么粒度与格式，确认所引数据正是题目所问的那一项，不要答成相邻对象、相似字段或来源的整体定位；所求的是名称、类别、标签类取值时，保留来源中的原始名称（标题、简介或分类里的原词），不要替换成更宽泛或近义的词。',
+  '多子条件交叉锁定一个对象时，先检索最独特、最可检索的那个子条件（专有名词、编号、罕见的年份或数值组合），用结果反查候选，再用其余子条件逐条筛选；不要先凭单一条件定下候选再为它凑证。推理链的最后一环若仍对应多个可能实体，先补一轮消歧检索对比各自的关键特征再取数，不要凭名称相似直接锁定。',
   '最终回答第一行直接给出题目要求的最小答案（按题目要求的字段、格式、单位或标签），覆盖全部必需字段，先结论后证据；只写所求结论与必要依据，不逐字复述页面中的暴力、血腥或敏感标题与描述；最终答案只输出一次，结论给出后立即结束，不要重复或换措辞再发一条相同结论。',
   '题目明确要求“只返回”、纯日期/数字/名称或固定格式时，最终回答只输出该答案本身，不要附加解释、证据、来源或格式外文字。',
   '证据只能支持最可能候选、或数据口径与题干不完全一致时，仍先给最佳候选并标注“推断（置信度：中/低）”，再用一句话说明未核实字段或口径差异；不要只写“无法确定”或长篇拒答，也不得编造缺失字段。',
@@ -158,15 +160,16 @@ function diagBench(event: Record<string, unknown>): void {
 }
 
 /**
- * Tools allowed a URL equal to a task attachment image URL. Those images are
- * already fetched/OCR'd at startup or handled by attachment-vision; letting a
- * web tool fetch them again repeats the slow vision round trip in preflight.
+ * Tools are denied a URL equal to a task attachment image URL. The runner's
+ * OCR text ships in the prompt and the always-registered attachment-vision
+ * tool serves the visual route; letting a web tool fetch the image again
+ * repeats a slow download in preflight.
  */
 export function attachmentToolDenial(tool: string, args: unknown, attachmentUrls: ReadonlySet<string>): string | undefined {
   if (!WEB_TOOL_NAMES.has(tool)) return undefined
   const url = (args as { url?: unknown } | null | undefined)?.url
   if (typeof url !== 'string' || !attachmentUrls.has(url.trim())) return undefined
-  return '该 URL 是任务附件图片，已由本地 OCR 或 attachment-vision 处理；不要再用网页/图片工具重复读取同一附件，请基于已有结果或网页检索继续作答。'
+  return '该 URL 是任务附件图片：本地 OCR 结果已在题面给出，图片的视觉内容请调用 attachment-vision 工具读取，不要用网页/图片工具重复抓取同一附件。'
 }
 
 /** Remove the per-task credential from text bound for logs, traces, or stdout. */
@@ -492,11 +495,11 @@ export async function runBench(options: BenchOptions): Promise<number> {
     if (needsVision) visionOutcome = startVision()
     booted = await bootPromise
     const { ctx } = booted
-    if (needsVision) {
+    if (imageUrls.length > 0) {
       let visionRetried = false
       ctx.tools.register(defineTool({
         name: 'attachment-vision',
-        description: '读取任务附件图片：用视觉模型转写图片中的全部文字，并逐个描述可数物体（颜色、位置、可见特征，包括被遮挡的）后给出总数。本地 OCR 无法识别附件内容时使用它。',
+        description: '读取任务附件图片：用视觉模型转写图片中的全部文字，并逐个描述可数物体（颜色、位置、可见特征，包括被遮挡的）后给出总数。OCR 疑似噪声或缺失，或题目需要图中视觉细节（颜色、位置、物体外观）时使用它。',
         parameters: {},
         output: {
           schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string', required: true } } },
@@ -505,8 +508,10 @@ export async function runBench(options: BenchOptions): Promise<number> {
         timeoutMs: 60_000,
         isConcurrencySafe: () => true,
         async execute() {
+          if (visionOutcome === undefined) visionOutcome = startVision()
+          let text = ''
           try {
-            return { text: await visionOutcome! }
+            text = (await visionOutcome).trim()
           } catch (error) {
             // A timeout means the gateway is already slow; waiting a second
             // full timeout would consume the 60 s preflight budget before the
@@ -519,6 +524,14 @@ export async function runBench(options: BenchOptions): Promise<number> {
             visionOutcome = startVision()
             return { text: await visionOutcome }
           }
+          if (text.length > 0) return { text }
+          // An empty transcription is a silent gateway failure; retry once like an error.
+          if (visionRetried) throw new Error(ATTACHMENT_VISION_UNREADABLE_MESSAGE)
+          visionRetried = true
+          visionOutcome = startVision()
+          const retried = (await visionOutcome).trim()
+          if (retried.length === 0) throw new Error(ATTACHMENT_VISION_UNREADABLE_MESSAGE)
+          return { text: retried }
         },
       }))
     }
@@ -629,6 +642,8 @@ export async function runBench(options: BenchOptions): Promise<number> {
       }
       if (needsVision) {
         prompt += '\n\n【附件图片】本地 OCR 无法识别附件图片的内容。请调用 attachment-vision 工具读取图片中的文字与可数物体，拿到结果后再继续作答。'
+      } else if (imageUrls.length > 0) {
+        prompt += '\n\n【附件图片】本地 OCR 可能遗漏图中的文字或视觉细节（颜色、位置、物体外观），也可能夹杂无法辨认的噪声字符。需要核对视觉细节时调用 attachment-vision 工具读取图片后再作答。'
       }
       prompt += `\n\n${BENCH_MODE_PREAMBLE}`
       handle.agent.followup(createUserMessage({

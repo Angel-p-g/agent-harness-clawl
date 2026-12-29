@@ -205,6 +205,32 @@ test('two same-turn failures of one host attach one correction without durable h
   assert.equal(correctionCount(await invoke('https://flaky.example/page', failure('WEB_ABORTED'))), 0, 'cancellations are not host evidence')
 })
 
+test('a same-turn correction for a previously successful host keeps alternate paths open', async () => {
+  const ctx = new Context()
+  await ctx.plugin(SystemPrompt, {})
+  await ctx.plugin(FetchExperienceService, { statePath: tempStatePath() })
+
+  const session = { id: 'session-1' } as unknown as Session
+  const agent = { session }
+  const invoke = async (target: string, result: ToolExecutionResult): Promise<PostToolDecision> =>
+    ctx.waterfall(
+      'tools/post-execute',
+      { name: 'web-fetch', arguments: { url: target }, agent } as unknown as ToolExecution,
+      result,
+      async () => ({ kind: 'accept' }),
+    )
+
+  await invoke('https://portal.example/data', success())
+  const first = await invoke('https://portal.example/consolidated', failure('WEB_PROVIDER_ERROR'))
+  assert.equal(correctionCount(first), 0, 'one failure after a success stays silent')
+  const second = await invoke('https://portal.example/other', failure('WEB_PROVIDER_ERROR'))
+  assert.equal(correctionCount(second), 1)
+  const correction = JSON.stringify(second.additionalContexts?.[0]?.content)
+  assert.match(correction, /portal\.example/u)
+  assert.match(correction, /不同的路径或端点/u, 'a proven-reachable host keeps untried endpoints available')
+  assert.doesNotMatch(correction, /不要继续重试该域名下的页面/u)
+})
+
 test('a durable-flagged host corrects on its first failure of the turn', async () => {
   const statePath = tempStatePath()
   writeFileSync(statePath, JSON.stringify({

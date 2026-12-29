@@ -133,6 +133,10 @@ export function renderFetchCorrection(host: string, evidence: HostExperience): s
 
 /** Same-turn correction text for a host that keeps failing within one turn. */
 export function renderTurnCorrection(host: string, stats: TurnHostStats): string {
+  if (stats.ok > 0) {
+    return `web-fetch 在本轮对 ${host} 已失败 ${stats.fail} 次（成功 ${stats.ok} 次）。`
+      + `该域名此前已成功读到过正文，失败大概率限于个别页面或端点而不是整站：可以继续尝试 ${host} 下不同的路径或端点（例如数据下载地址、api 接口、其他栏目页），不要重试已失败的同一 URL；若新路径也失败，再更换其他公开来源。`
+  }
   return `web-fetch 在本轮对 ${host} 已失败 ${stats.fail} 次（成功 ${stats.ok} 次）。`
     + `请归类失败并更换其他公开来源或换检索维度，不要继续重试该域名下的页面；页面可达但缺字段时也不要重复抓同一页。`
 }
